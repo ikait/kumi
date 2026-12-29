@@ -11,7 +11,7 @@ runtimes = {tuple(map(int, m.groups())): found for name, found in devices.items(
 print(next(d["udid"] for version in sorted(runtimes, reverse=True)
            for d in runtimes[version] if d["name"].startswith("iPhone")))')"
 xcrun simctl bootstatus "$device" -b >&2
-# 書体の指定がない本文では、端末の言語によって漢字やかなの字形が変わる。基準画像と同じ日本語にする。
+# アプリのボタンや見出しなど、本文以外の文字は端末の言語によって字形が変わる。画面を日本語にそろえる。
 xcrun simctl spawn "$device" defaults write -g AppleLanguages -array ja-JP
 xcrun simctl spawn "$device" defaults write -g AppleLocale ja_JP
 xcrun simctl shutdown "$device" >&2
