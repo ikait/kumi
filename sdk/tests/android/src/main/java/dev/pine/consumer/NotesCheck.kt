@@ -318,7 +318,8 @@ class NotesCheck(private val activity: Activity, private val body: PineTextView,
     }
 
     private fun settle(done: () -> Boolean) {
-        repeat(250) {
+        // 起動直後のエミュレーターでは、新しい画面に入力先が移るまで 5 秒以上かかることがある。
+        repeat(1000) {
             if (ui(done)) return
             Thread.sleep(20)
         }

@@ -13,6 +13,9 @@ python3 scripts/make-test-epub.py "$build/epub"
 for book in "$build"/epub/*.epub; do
   adb shell -T run-as "$app" sh -c "'mkdir -p files && cat > files/${book##*/}'" <"$book"
 done
+# 起動直後の端末では、ほかのアプリの応答待ちを知らせる画面が前に出て、確認中の画面から入力先を奪うことがある。
+adb shell settings put global hide_error_dialogs 1
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null
 chapters=false
 if [[ -n "${PINE_CHAPTER_DIR:-}" ]]; then
   for chapter in 001 055 110; do
@@ -29,11 +32,15 @@ for mode in horizontal vertical columns-horizontal columns-vertical {note,moved,
   [[ "$mode" != *vertical ]] || flag=true
   adb shell run-as "$app" rm -f files/status
   adb shell am start -S -W -n "$app/.ConsumerActivity" --ez vertical "$flag" --ez chapters "$chapters" --ez columns "$sample" ${notes[@]+"${notes[@]}"}
-  for _ in $(seq 1 80); do
+  for _ in $(seq 1 160); do
     if adb shell run-as "$app" cat files/status 2>/dev/null | grep -q passed; then break; fi
     sleep 0.25
   done
-  adb shell run-as "$app" cat files/status | grep -q passed
+  if ! adb shell run-as "$app" cat files/status | grep -q passed; then
+    echo "failed: $mode" >&2
+    adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' >&2 || true
+    exit 1
+  fi
   sleep 0.6
   adb exec-out screencap -p >"$build/$mode.png"
 done
