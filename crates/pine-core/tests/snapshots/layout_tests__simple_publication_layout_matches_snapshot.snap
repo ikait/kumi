@@ -1,0 +1,254 @@
+---
+source: crates/pine-core/tests/layout_tests.rs
+expression: result
+---
+{
+  "document_version": 1,
+  "viewport": {
+    "width": 25.0,
+    "height": 600.0
+  },
+  "actions": [],
+  "chunks": [
+    {
+      "chunk_id": 0,
+      "section_id": 1,
+      "source": {
+        "start": 0,
+        "end": 6
+      },
+      "bounds": {
+        "origin": {
+          "x": 0.0,
+          "y": 0.0
+        },
+        "size": {
+          "width": 25.0,
+          "height": 72.0
+        }
+      },
+      "items": [
+        {
+          "TextRun": {
+            "source": {
+              "start": 0,
+              "end": 2
+            },
+            "text": "ab",
+            "rect": {
+              "origin": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "size": {
+                "width": 20.0,
+                "height": 24.0
+              }
+            },
+            "baseline": 12.8,
+            "style": {
+              "writing_mode": "HorizontalTb",
+              "font_family": "system",
+              "font_size": 16.0,
+              "font_weight": 400,
+              "line_height": 24.0,
+              "text_indent": 0.0,
+              "text_align": "Start",
+              "color_rgba": 255,
+              "line_break_mode": "Balanced"
+            }
+          }
+        },
+        {
+          "TextRun": {
+            "source": {
+              "start": 2,
+              "end": 4
+            },
+            "text": "cd",
+            "rect": {
+              "origin": {
+                "x": 0.0,
+                "y": 24.0
+              },
+              "size": {
+                "width": 20.0,
+                "height": 24.0
+              }
+            },
+            "baseline": 36.8,
+            "style": {
+              "writing_mode": "HorizontalTb",
+              "font_family": "system",
+              "font_size": 16.0,
+              "font_weight": 400,
+              "line_height": 24.0,
+              "text_indent": 0.0,
+              "text_align": "Start",
+              "color_rgba": 255,
+              "line_break_mode": "Balanced"
+            }
+          }
+        },
+        {
+          "TextRun": {
+            "source": {
+              "start": 4,
+              "end": 6
+            },
+            "text": "ef",
+            "rect": {
+              "origin": {
+                "x": 0.0,
+                "y": 48.0
+              },
+              "size": {
+                "width": 20.0,
+                "height": 24.0
+              }
+            },
+            "baseline": 60.8,
+            "style": {
+              "writing_mode": "HorizontalTb",
+              "font_family": "system",
+              "font_size": 16.0,
+              "font_weight": 400,
+              "line_height": 24.0,
+              "text_indent": 0.0,
+              "text_align": "Start",
+              "color_rgba": 255,
+              "line_break_mode": "Balanced"
+            }
+          }
+        }
+      ],
+      "hit_regions": [
+        {
+          "source": {
+            "start": 0,
+            "end": 2
+          },
+          "action_id": null,
+          "rects": [
+            {
+              "origin": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "size": {
+                "width": 20.0,
+                "height": 24.0
+              }
+            }
+          ],
+          "kind": "Text"
+        },
+        {
+          "source": {
+            "start": 2,
+            "end": 4
+          },
+          "action_id": null,
+          "rects": [
+            {
+              "origin": {
+                "x": 0.0,
+                "y": 24.0
+              },
+              "size": {
+                "width": 20.0,
+                "height": 24.0
+              }
+            }
+          ],
+          "kind": "Text"
+        },
+        {
+          "source": {
+            "start": 4,
+            "end": 6
+          },
+          "action_id": null,
+          "rects": [
+            {
+              "origin": {
+                "x": 0.0,
+                "y": 48.0
+              },
+              "size": {
+                "width": 20.0,
+                "height": 24.0
+              }
+            }
+          ],
+          "kind": "Text"
+        }
+      ],
+      "accessibility_ranges": [
+        {
+          "source": {
+            "start": 0,
+            "end": 2
+          },
+          "action_id": null,
+          "role": "Text",
+          "label": "ab",
+          "rects": [
+            {
+              "origin": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "size": {
+                "width": 20.0,
+                "height": 24.0
+              }
+            }
+          ]
+        },
+        {
+          "source": {
+            "start": 2,
+            "end": 4
+          },
+          "action_id": null,
+          "role": "Text",
+          "label": "cd",
+          "rects": [
+            {
+              "origin": {
+                "x": 0.0,
+                "y": 24.0
+              },
+              "size": {
+                "width": 20.0,
+                "height": 24.0
+              }
+            }
+          ]
+        },
+        {
+          "source": {
+            "start": 4,
+            "end": 6
+          },
+          "action_id": null,
+          "role": "Text",
+          "label": "ef",
+          "rects": [
+            {
+              "origin": {
+                "x": 0.0,
+                "y": 48.0
+              },
+              "size": {
+                "width": 20.0,
+                "height": 24.0
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

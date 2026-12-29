@@ -1,0 +1,371 @@
+use pine_core::{
+    display_list::{DisplayItem, LayoutResult},
+    error::Result,
+    geometry::Rect,
+    import::{DocumentAdapter, PlainTextAdapter, XhtmlAdapter},
+    layout::{LayoutEngine, ViewportSpec},
+    shaping::{MockShaper, ShapedRun, Shaper},
+    source::SourceRange,
+    style::{Kinsoku, ResolvedStyle, TextAlign},
+};
+
+// ネイティブと同様に一括描画し、測定した字幅をそのまま使う。
+struct Uniform;
+impl Shaper for Uniform {
+    fn supports_punctuation_compression(&self) -> bool {
+        false
+    }
+    fn shape(&self, text: &str, source: SourceRange, s: &ResolvedStyle) -> Result<ShapedRun> {
+        MockShaper::new(s.font_size).shape(text, source, s)
+    }
+}
+
+fn layout(text: &str, css: &str, vertical: bool, length: f32) -> LayoutResult {
+    let mode = if vertical {
+        "vertical-rl"
+    } else {
+        "horizontal-tb"
+    };
+    let html = format!("<body style='writing-mode:{mode};{css}'>{text}</body>");
+    let doc = XhtmlAdapter.import(&html).unwrap();
+    let view = if vertical {
+        ViewportSpec {
+            width: 240.,
+            height: length,
+        }
+    } else {
+        ViewportSpec {
+            width: length,
+            height: 240.,
+        }
+    };
+    LayoutEngine::new(Uniform)
+        .layout_publication(&doc, view)
+        .unwrap()
+}
+
+fn runs(l: &LayoutResult) -> Vec<(&str, Rect)> {
+    l.chunks
+        .iter()
+        .flat_map(|c| &c.items)
+        .filter_map(|i| match i {
+            DisplayItem::TextRun { text, rect, .. } => Some((text.as_str(), *rect)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn start(r: Rect, v: bool) -> f32 {
+    if v {
+        r.origin.y
+    } else {
+        r.origin.x
+    }
+}
+fn end(r: Rect, v: bool) -> f32 {
+    if v {
+        r.bottom()
+    } else {
+        r.right()
+    }
+}
+
+#[test]
+fn justify_after_kinsoku_keeps_the_last_line_ragged() {
+    for v in [false, true] {
+        let l = layout("<p>一二三四、五</p>", "text-align:justify", v, 64.);
+        let r = runs(&l);
+        assert_eq!(
+            r.iter().map(|(s, _)| *s).collect::<Vec<_>>(),
+            ["一", "二", "三", "四、五"]
+        );
+        assert_eq!(start(r[1].1, v), 24.);
+        assert_eq!(end(r[2].1, v), 64.);
+        assert_eq!(end(r[3].1, v), 48.);
+        let text = &l.chunks[0].accessibility_ranges;
+        assert_eq!(text[0].label.as_deref(), Some("一二三"));
+        assert_eq!(end(text[0].rects[0], v), 64.);
+        assert_eq!(text[1].label.as_deref(), Some("四、五"));
+    }
+}
+
+#[test]
+fn hanging_uses_reserved_margin_and_strictness_is_selectable() {
+    for v in [false, true] {
+        let l = layout(
+            "<p>一二三四、五六七八九</p>",
+            "hanging-punctuation:allow-end",
+            v,
+            80.,
+        );
+        assert_eq!(runs(&l)[0].0, "一二三四、");
+        assert_eq!(runs(&l)[1].0, "五六七八");
+        assert_eq!(
+            runs(&layout("<p>一二三四っ五</p>", "line-break:loose", v, 64.))[0].0,
+            "一二三四"
+        );
+        assert_eq!(
+            runs(&layout("<p>一二三四っ五</p>", "line-break:normal", v, 64.))[0].0,
+            "一二三"
+        );
+        assert_eq!(
+            runs(&layout("<p>一二三￥五</p>", "line-break:strict", v, 64.))[0].0,
+            "一二三"
+        );
+    }
+}
+
+#[test]
+fn brackets_have_separate_paragraph_and_wrap_rules() {
+    for v in [false, true] {
+        let l = layout(
+            "<p>「春の日「夏の日</p>",
+            "text-indent:1em;--pine-first-bracket:half-width;--pine-wrap-bracket:flush",
+            v,
+            64.,
+        );
+        let r = runs(&l);
+        assert_eq!(r.len(), 4);
+        assert_eq!(start(r[1].1, v), 16.);
+        assert_eq!(start(r[3].1, v), 8.);
+        let l = layout(
+            "<p>冬」「春</p>",
+            "--pine-punctuation:compress-adjacent",
+            v,
+            56.,
+        );
+        assert_eq!(end(runs(&l).last().unwrap().1, v), 56.);
+        assert_eq!(l.chunks[0].accessibility_ranges.len(), 1);
+    }
+}
+
+#[test]
+fn spacing_stays_with_graphemes_and_links() {
+    for v in [false, true] {
+        let l = layout(
+            "<p>あ<a href='test'>Aが</a>き</p>",
+            "letter-spacing:0.125em;--pine-mixed-spacing:0.25",
+            v,
+            150.,
+        );
+        let r = runs(&l);
+        assert_eq!(
+            r.iter().map(|(s, _)| *s).collect::<Vec<_>>(),
+            ["あ", "A", "が", "き"]
+        );
+        assert_eq!(start(r[1].1, v), 22.);
+        assert_eq!(start(r[2].1, v), 44.);
+        let link = l.chunks[0]
+            .hit_regions
+            .iter()
+            .find(|h| h.action_id.is_some())
+            .unwrap();
+        assert_eq!(start(link.rects[0], v), start(r[1].1, v));
+        let l = layout(
+            "<p>春</p><p>秋</p>",
+            "text-align:end;--pine-paragraph-spacing:0.5",
+            v,
+            64.,
+        );
+        let r = runs(&l);
+        assert_eq!(start(r[0].1, v), 48.);
+        assert_eq!(
+            if v {
+                r[0].1.origin.x - r[1].1.origin.x
+            } else {
+                r[1].1.origin.y - r[0].1.origin.y
+            },
+            32.
+        );
+        assert_eq!(
+            start(
+                runs(&layout("<p>春</p>", "text-align:center", v, 64.))[0].1,
+                v
+            ),
+            24.
+        );
+    }
+}
+
+#[test]
+fn ruby_size_and_gap_keep_the_same_pitch_across_the_section() {
+    for v in [false, true] {
+        let l = layout(
+            "<p>前</p><p><ruby>海<rt>うみ</rt></ruby></p><p>後</p>",
+            "--pine-ruby-scale:0.625;--pine-ruby-gap:0.125",
+            v,
+            160.,
+        );
+        let r = runs(&l);
+        let cross = |a: Rect| if v { -a.origin.x } else { a.origin.y };
+        assert_eq!(cross(r[1].1) - cross(r[0].1), 29.);
+        assert_eq!(cross(r[2].1) - cross(r[1].1), 29.);
+        let DisplayItem::RubyText {
+            base_rect: b,
+            ruby_rect: a,
+            ..
+        } = l.chunks[0].items[2]
+        else {
+            panic!()
+        };
+        assert_eq!(if v { a.size.width } else { a.size.height }, 10.);
+        assert_eq!(
+            if v {
+                a.origin.x - b.right()
+            } else {
+                b.origin.y - a.bottom()
+            },
+            2.
+        );
+    }
+}
+
+#[test]
+fn style_resolution_preserves_raw_source_offsets() {
+    let book=XhtmlAdapter.import(r#"<html><head><style>/* test */ .ignored{font-weight:100} body{ font-family:Mincho; font-size:18px; line-height:2; text-align:center; line-break:strict;color:#153658; font-weight:700 }</style></head><body style="font-size:20px;letter-spacing:NaN" data-pine-font-size="22"><p>本文</p></body></html>"#).unwrap();
+    let s = &book.sections[0].style;
+    assert_eq!(
+        (s.font_size, s.line_height, s.font_weight, s.color_rgba),
+        (22., 44., 700, 0x153658ff)
+    );
+    assert_eq!(s.font_family, "Mincho");
+    assert_eq!(s.text_align, TextAlign::Center);
+    assert_eq!(s.typography.kinsoku, Kinsoku::Strict);
+    assert_eq!(s.typography.letter_spacing, 0.);
+    let book=XhtmlAdapter.import(r#"<pine-source format="text" sheet="body{font-size:20px}" style="font-size:23"/>春<夏&秋"#).unwrap();
+    assert_eq!(
+        book.sections[0].blocks,
+        PlainTextAdapter.import("春<夏&秋").unwrap().sections[0].blocks
+    );
+    assert_eq!(book.sections[0].style.font_size, 23.);
+}
+
+#[test]
+fn paged_layout_obeys_widows_and_moves_hit_targets_with_the_text() {
+    for v in [false, true] {
+        let l = layout(
+            "<p><a href='book'>一二三四五六七八九十</a></p>",
+            "--pine-page-extent:100;widows:3;orphans:2",
+            v,
+            32.,
+        );
+        let r = runs(&l);
+        assert_eq!(r.len(), 5);
+        let pos = |r: Rect| if v { 240. - r.right() } else { r.origin.y };
+        assert_eq!(pos(r[2].1), 100.);
+        assert_eq!(pos(l.chunks[0].hit_regions[2].rects[0]), 100.);
+        assert_eq!(pos(l.chunks[0].accessibility_ranges[2].rects[0]), 100.);
+        let b = l.chunks[0].bounds;
+        assert_eq!(if v { b.size.width } else { b.size.height }, 200.);
+    }
+}
+
+#[test]
+fn ruby_and_link_end_before_extra_space() {
+    for v in [false, true] {
+        let l = layout(
+            "<p>あ<a href='word'><ruby>花<rt>は</rt></ruby></a>い</p>",
+            "letter-spacing:0.5em",
+            v,
+            144.,
+        );
+        let r = runs(&l);
+        let link = l.chunks[0]
+            .hit_regions
+            .iter()
+            .find(|h| h.action_id.is_some())
+            .unwrap();
+        let (base, ruby) = l.chunks[0]
+            .items
+            .iter()
+            .find_map(|i| match i {
+                DisplayItem::RubyText {
+                    base_rect,
+                    ruby_rect,
+                    ..
+                } => Some((*base_rect, *ruby_rect)),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(start(base, v), 24.);
+        assert_eq!(end(base, v), end(r[1].1, v));
+        assert_eq!(end(link.rects[0], v), 40.);
+        assert_eq!(end(ruby, v), 40.);
+        assert_eq!(start(r[2].1, v), 48.);
+    }
+}
+
+#[test]
+fn compact_opening_glyph_keeps_its_full_ink() {
+    struct Compact;
+    impl Shaper for Compact {
+        fn supports_punctuation_compression(&self) -> bool {
+            false
+        }
+        fn shape(&self, text: &str, source: SourceRange, s: &ResolvedStyle) -> Result<ShapedRun> {
+            let mut r = Uniform.shape(text, source, s)?;
+            r.glyphs[0].advance *= 0.5;
+            Ok(r)
+        }
+    }
+    let doc = XhtmlAdapter
+        .import("<body style='text-spacing-trim:trim-start'><p>「朝</p></body>")
+        .unwrap();
+    let l = LayoutEngine::new(Compact)
+        .layout_publication(
+            &doc,
+            ViewportSpec {
+                width: 100.,
+                height: 60.,
+            },
+        )
+        .unwrap();
+    let r = runs(&l);
+    assert_eq!(r[0].1.origin.x, 0.);
+    assert_eq!(r.last().unwrap().1.right(), 24.);
+}
+
+#[test]
+fn styled_text_never_goes_through_xml_decoding() {
+    use pine_core::import::MarkdownAdapter;
+    for raw in [
+        "一\u{c}二",
+        "x\u{0}\u{1}\u{b}\u{ffff}y",
+        "\r\n春 &lt;夏/>秋 <冬>",
+        "a/>b\n\nc",
+    ] {
+        for (format, adapter) in [
+            ("text", &PlainTextAdapter as &dyn DocumentAdapter),
+            ("markdown", &MarkdownAdapter),
+        ] {
+            let styled = format!("<pine-source format='{format}' style='font-size:20'/>{raw}");
+            let actual = XhtmlAdapter.import(&styled).unwrap();
+            assert_eq!(
+                actual.sections[0].blocks,
+                adapter.import(raw).unwrap().sections[0].blocks
+            );
+            assert_eq!(actual.sections[0].style.font_size, 20.);
+        }
+    }
+}
+
+#[test]
+fn keep_words_preserves_letter_spacing_without_justifying_inside_words() {
+    for vertical in [false, true] {
+        let result = layout(
+            "<p>ABCD山川</p>",
+            "word-break:keep-all;letter-spacing:0.25em;text-align:justify",
+            vertical,
+            84.,
+        );
+        let lines = runs(&result);
+        assert_eq!(
+            lines
+                .iter()
+                .find(|(text, _)| text.ends_with('D'))
+                .map(|(_, rect)| end(*rect, vertical)),
+            Some(76.),
+            "{lines:?}"
+        );
+    }
+}

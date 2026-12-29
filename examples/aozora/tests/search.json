@@ -1,0 +1,498 @@
+{
+ "cases": [
+  {
+   "name": "ルビの読みを含めず、親文字をまたいで一致する",
+   "body": "<ruby><rb>始発</rb><rp>（</rp><rt>しはつ</rt><rp>）</rp></ruby>の<ruby>汽笛<rt>きてき</rt></ruby>が鳴る",
+   "query": "発の汽",
+   "sections": [
+    "<html><body><p><ruby>始発<rt>しはつ</rt></ruby>の<ruby>汽笛<rt>きてき</rt></ruby>が鳴る</p></body></html>"
+   ],
+   "matches": [
+    {
+     "section": 0,
+     "start": 22,
+     "end": 50,
+     "excerpt": "始[発の汽]笛が鳴る"
+    }
+   ]
+  },
+  {
+   "name": "ルビの読みでは見つからない",
+   "body": "<ruby>始発<rt>しはつ</rt></ruby>が出る",
+   "query": "しはつ",
+   "sections": [
+    "<html><body><p><ruby>始発<rt>しはつ</rt></ruby>が出る</p></body></html>"
+   ],
+   "matches": []
+  },
+  {
+   "name": "文字参照を一文字として数える",
+   "body": "傘&amp;雨&lt;一&gt;と&#x96E8;傘と雨",
+   "query": "雨",
+   "sections": [
+    "<html><body><p>傘&amp;雨&lt;一&gt;と雨傘と雨</p></body></html>"
+   ],
+   "matches": [
+    {
+     "section": 0,
+     "start": 21,
+     "end": 22,
+     "excerpt": "傘&[雨]<一>と雨傘と雨"
+    },
+    {
+     "section": 0,
+     "start": 32,
+     "end": 33,
+     "excerpt": "傘&雨<一>と[雨]傘と雨"
+    },
+    {
+     "section": 0,
+     "start": 35,
+     "end": 36,
+     "excerpt": "傘&雨<一>と雨傘と[雨]"
+    }
+   ]
+  },
+  {
+   "name": "記号そのものを探す",
+   "body": "傘&amp;雨、&amp;amp;",
+   "query": "&",
+   "sections": [
+    "<html><body><p>傘&amp;雨、&amp;amp;</p></body></html>"
+   ],
+   "matches": [
+    {
+     "section": 0,
+     "start": 16,
+     "end": 21,
+     "excerpt": "傘[&]雨、&amp;"
+    },
+    {
+     "section": 0,
+     "start": 23,
+     "end": 28,
+     "excerpt": "傘&雨、[&]amp;"
+    }
+   ]
+  },
+  {
+   "name": "外字とサロゲートペア",
+   "body": "着物を<img class=\"gaiji\" src=\"../../../gaiji/1-84/1-84-77.png\" alt=\"※\"/>る𠮷野家の𠮷",
+   "query": "𠮷",
+   "sections": [
+    "<html><body><p>着物を挘る𠮷野家の𠮷</p></body></html>"
+   ],
+   "matches": [
+    {
+     "section": 0,
+     "start": 20,
+     "end": 21,
+     "excerpt": "着物を挘る[𠮷]野家の𠮷"
+    },
+    {
+     "section": 0,
+     "start": 24,
+     "end": 25,
+     "excerpt": "着物を挘る𠮷野家の[𠮷]"
+    }
+   ]
+  },
+  {
+   "name": "外字の後ろの位置",
+   "body": "𠮷<img src=\"../../../gaiji/1-84/1-84-77.png\" alt=\"※\"/>る手",
+   "query": "挘る",
+   "sections": [
+    "<html><body><p>𠮷挘る手</p></body></html>"
+   ],
+   "matches": [
+    {
+     "section": 0,
+     "start": 16,
+     "end": 18,
+     "excerpt": "𠮷[挘る]手"
+    }
+   ]
+  },
+  {
+   "name": "ひらがな、カタカナ、半角カナを区別しない",
+   "body": "ガラスとがらすとｶﾞﾗｽとか゛らす",
+   "query": "ガラス",
+   "sections": [
+    "<html><body><p>ガラスとがらすとｶﾞﾗｽとか゛らす</p></body></html>"
+   ],
+   "matches": [
+    {
+     "section": 0,
+     "start": 15,
+     "end": 18,
+     "excerpt": "[ガラス]とがらすとｶﾞﾗｽとか゛らす"
+    },
+    {
+     "section": 0,
+     "start": 19,
+     "end": 22,
+     "excerpt": "ガラスと[がらす]とｶﾞﾗｽとか゛らす"
+    },
+    {
+     "section": 0,
+     "start": 23,
+     "end": 27,
+     "excerpt": "ガラスとがらすと[ｶﾞﾗｽ]とか゛らす"
+    },
+    {
+     "section": 0,
+     "start": 28,
+     "end": 32,
+     "excerpt": "ガラスとがらすとｶﾞﾗｽと[か゛らす]"
+    }
+   ]
+  },
+  {
+   "name": "半角カナの検索語",
+   "body": "ヴァイオリンとゔぁいおりん",
+   "query": "ｳﾞｧｲｵﾘﾝ",
+   "sections": [
+    "<html><body><p>ヴァイオリンとゔぁいおりん</p></body></html>"
+   ],
+   "matches": [
+    {
+     "section": 0,
+     "start": 15,
+     "end": 21,
+     "excerpt": "[ヴァイオリン]とゔぁいおりん"
+    },
+    {
+     "section": 0,
+     "start": 22,
+     "end": 28,
+     "excerpt": "ヴァイオリンと[ゔぁいおりん]"
+    }
+   ]
+  },
+  {
+   "name": "清音は濁音に一致しない",
+   "body": "がかが",
+   "query": "か",
+   "sections": [
+    "<html><body><p>がかが</p></body></html>"
+   ],
+   "matches": [
+    {
+     "section": 0,
+     "start": 16,
+     "end": 17,
+     "excerpt": "が[か]が"
+    }
+   ]
+  },
+  {
+   "name": "結合文字を合成済みの文字と同じに扱う",
+   "body": "がらすとcafé",
+   "query": "がらす",
+   "sections": [
+    "<html><body><p>がらすとcafé</p></body></html>"
+   ],
+   "matches": [
+    {
+     "section": 0,
+     "start": 15,
+     "end": 19,
+     "excerpt": "[がらす]とcafé"
+    }
+   ]
+  },
+  {
+   "name": "全角と半角、大文字と小文字を区別しない",
+   "body": "ＫとkとKと１２",
+   "query": "ｋ",
+   "sections": [
+    "<html><body><p>ＫとkとKと１２</p></body></html>"
+   ],
+   "matches": [
+    {
+     "section": 0,
+     "start": 15,
+     "end": 16,
+     "excerpt": "[Ｋ]とkとKと１２"
+    },
+    {
+     "section": 0,
+     "start": 17,
+     "end": 18,
+     "excerpt": "Ｋと[k]とKと１２"
+    },
+    {
+     "section": 0,
+     "start": 19,
+     "end": 20,
+     "excerpt": "Ｋとkと[K]と１２"
+    }
+   ]
+  },
+  {
+   "name": "異体字の指定を無視する",
+   "body": "葛󠄀城と葛城",
+   "query": "葛城",
+   "sections": [
+    "<html><body><p>葛󠄀城と葛城</p></body></html>"
+   ],
+   "matches": [
+    {
+     "section": 0,
+     "start": 15,
+     "end": 18,
+     "excerpt": "[葛󠄀城]と葛城"
+    },
+    {
+     "section": 0,
+     "start": 19,
+     "end": 21,
+     "excerpt": "葛󠄀城と[葛城]"
+    }
+   ]
+  },
+  {
+   "name": "一文字に合わせた記号は全体だけに一致する",
+   "body": "㍻と平成",
+   "query": "平",
+   "sections": [
+    "<html><body><p>㍻と平成</p></body></html>"
+   ],
+   "matches": [
+    {
+     "section": 0,
+     "start": 17,
+     "end": 18,
+     "excerpt": "㍻と[平]成"
+    }
+   ]
+  },
+  {
+   "name": "一文字に合わせた記号の全体",
+   "body": "㍻と平成",
+   "query": "平成",
+   "sections": [
+    "<html><body><p>㍻と平成</p></body></html>"
+   ],
+   "matches": [
+    {
+     "section": 0,
+     "start": 15,
+     "end": 16,
+     "excerpt": "[㍻]と平成"
+    },
+    {
+     "section": 0,
+     "start": 17,
+     "end": 19,
+     "excerpt": "㍻と[平成]"
+    }
+   ]
+  },
+  {
+   "name": "前後の空白を除き、途中の空白は全角でも一致する",
+   "body": "　雨　傘　",
+   "query": "  雨 傘　",
+   "sections": [
+    "<html><body><p>　雨　傘　</p></body></html>"
+   ],
+   "matches": [
+    {
+     "section": 0,
+     "start": 16,
+     "end": 19,
+     "excerpt": "[雨 傘] "
+    }
+   ]
+  },
+  {
+   "name": "段落と区間の境目",
+   "body": "始発の雨<br/>傘を差す<br/>{long}<br/>雨<br/>傘",
+   "query": "雨",
+   "sections": [
+    "<html><body><p>始発の雨</p><p>傘を差す</p></body></html>",
+    "<html><body><p>{long}</p></body></html>",
+    "<html><body><p>雨</p><p>傘</p></body></html>"
+   ],
+   "matches": [
+    {
+     "section": 0,
+     "start": 18,
+     "end": 19,
+     "excerpt": "始発の[雨]"
+    },
+    {
+     "section": 2,
+     "start": 15,
+     "end": 16,
+     "excerpt": "[雨]"
+    }
+   ]
+  },
+  {
+   "name": "段落と区間をまたいで一致しない",
+   "body": "始発の雨<br/>傘を差す<br/>{long}雨<br/>傘",
+   "query": "雨傘",
+   "sections": [
+    "<html><body><p>始発の雨</p><p>傘を差す</p></body></html>",
+    "<html><body><p>{long}雨</p></body></html>",
+    "<html><body><p>傘</p></body></html>"
+   ],
+   "matches": []
+  },
+  {
+   "name": "区間の先頭と末尾",
+   "body": "{long}<br/>終",
+   "query": "終",
+   "sections": [
+    "<html><body><p>{long}</p></body></html>",
+    "<html><body><p>終</p></body></html>"
+   ],
+   "matches": [
+    {
+     "section": 1,
+     "start": 15,
+     "end": 16,
+     "excerpt": "[終]"
+    }
+   ]
+  },
+  {
+   "name": "見出しと底本",
+   "body": "<h3 class=\"o-midashi\">上　先生と私</h3>先生<h4><a>一</a></h4>私は先生と",
+   "query": "先生",
+   "sections": [
+    "<html><body><h3>上　先生と私</h3><p>先生</p><h4>一</h4><p>私は先生と</p></body></html>"
+   ],
+   "matches": [
+    {
+     "section": 0,
+     "start": 18,
+     "end": 20,
+     "excerpt": "上 [先生]と私"
+    },
+    {
+     "section": 0,
+     "start": 30,
+     "end": 32,
+     "excerpt": "[先生]"
+    },
+    {
+     "section": 0,
+     "start": 51,
+     "end": 53,
+     "excerpt": "私は[先生]と"
+    }
+   ]
+  },
+  {
+   "name": "重ならない一致だけを数える",
+   "body": "はははは",
+   "query": "はは",
+   "sections": [
+    "<html><body><p>はははは</p></body></html>"
+   ],
+   "matches": [
+    {
+     "section": 0,
+     "start": 15,
+     "end": 17,
+     "excerpt": "[はは]はは"
+    },
+    {
+     "section": 0,
+     "start": 17,
+     "end": 19,
+     "excerpt": "はは[はは]"
+    }
+   ]
+  },
+  {
+   "name": "前後を短くする",
+   "body": "一二三四五六七八九十一二三四五六七八九十傘雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨",
+   "query": "傘",
+   "sections": [
+    "<html><body><p>一二三四五六七八九十一二三四五六七八九十傘雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨</p></body></html>"
+   ],
+   "matches": [
+    {
+     "section": 0,
+     "start": 35,
+     "end": 36,
+     "excerpt": "…七八九十一二三四五六七八九十[傘]雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨雨…"
+    }
+   ]
+  },
+  {
+   "name": "空の検索語",
+   "body": "雨",
+   "query": "　 ",
+   "sections": [
+    "<html><body><p>雨</p></body></html>"
+   ],
+   "matches": []
+  }
+ ],
+ "books": [
+  {
+   "id": "773",
+   "query": "先生",
+   "count": 597,
+   "first": [
+    0,
+    18,
+    20
+   ],
+   "last": [
+    35,
+    1420,
+    1422
+   ]
+  },
+  {
+   "id": "773",
+   "query": "ｋ",
+   "count": 411,
+   "first": [
+    35,
+    634,
+    635
+   ],
+   "last": [
+    54,
+    449,
+    450
+   ]
+  },
+  {
+   "id": "773",
+   "query": "奥サン",
+   "count": 388,
+   "first": [
+    2,
+    499,
+    502
+   ],
+   "last": [
+    52,
+    2508,
+    2511
+   ]
+  },
+  {
+   "id": "773",
+   "query": "。",
+   "count": 4658,
+   "first": [
+    0,
+    83,
+    84
+   ],
+   "last": [
+    56,
+    405,
+    406
+   ]
+  }
+ ]
+}

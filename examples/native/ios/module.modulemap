@@ -1,0 +1,4 @@
+module PineFFI {
+  header "../../../crates/pine-ffi/include/pine_ffi.h"
+  export *
+}

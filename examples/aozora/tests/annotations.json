@@ -1,0 +1,580 @@
+{
+ "cases": [
+  {
+   "name": "同じ本文では保存した位置を使う",
+   "updated": false,
+   "before": [
+    "<html><body><p>静かな海辺の道を歩いていると、<ruby>始発<rt>しはつ</rt></ruby>&amp;の傘遠くから波の音が聞こえてきた。</p></body></html>"
+   ],
+   "select": [
+    [
+     0,
+     36,
+     64
+    ]
+   ],
+   "quote": "始発&の傘",
+   "after": [
+    "<html><body><p>静かな海辺の道を歩いていると、<ruby>始発<rt>しはつ</rt></ruby>&amp;の傘遠くから波の音が聞こえてきた。</p></body></html>"
+   ],
+   "expected": [
+    [
+     0,
+     36,
+     64
+    ]
+   ]
+  },
+  {
+   "name": "区間の分け方が変わると二つの区間に分けて表示する",
+   "updated": false,
+   "before": [
+    "<html><body><p>静かな海辺の道を歩いていると、</p><p>雨の朝である。</p><p>雪の夜である。</p><p>遠くから波の音が聞こえてきた。</p></body></html>"
+   ],
+   "select": [
+    [
+     0,
+     39,
+     54
+    ]
+   ],
+   "quote": "朝である。\n雪の夜",
+   "after": [
+    "<html><body><p>静かな海辺の道を歩いていると、</p><p>雨の朝である。</p></body></html>",
+    "<html><body><p>雪の夜である。</p><p>遠くから波の音が聞こえてきた。</p></body></html>"
+   ],
+   "expected": [
+    [
+     0,
+     39,
+     44
+    ],
+    [
+     1,
+     15,
+     18
+    ]
+   ]
+  },
+  {
+   "name": "二つの区間をまたぐ選択を一つの区間で表示する",
+   "updated": false,
+   "before": [
+    "<html><body><p>静かな海辺の道を歩いていると、</p><p>雨の朝である。</p></body></html>",
+    "<html><body><p>雪の夜である。</p><p>遠くから波の音が聞こえてきた。</p></body></html>"
+   ],
+   "select": [
+    [
+     0,
+     39,
+     44
+    ],
+    [
+     1,
+     15,
+     18
+    ]
+   ],
+   "quote": "朝である。\n雪の夜",
+   "after": [
+    "<html><body><p>静かな海辺の道を歩いていると、</p><p>雨の朝である。</p><p>雪の夜である。</p><p>遠くから波の音が聞こえてきた。</p></body></html>"
+   ],
+   "expected": [
+    [
+     0,
+     39,
+     54
+    ]
+   ]
+  },
+  {
+   "name": "前に文が増えても同じ言葉に付ける",
+   "updated": true,
+   "before": [
+    "<html><body><p>静かな海辺の道を歩いていると、青い傘を見た。遠くから波の音が聞こえてきた。</p></body></html>"
+   ],
+   "select": [
+    [
+     0,
+     30,
+     33
+    ]
+   ],
+   "quote": "青い傘",
+   "after": [
+    "<html><body><p>新しく加わった段落である。</p></body></html>",
+    "<html><body><p>静かな海辺の道を歩いていると、青い<ruby>傘<rt>かさ</rt></ruby>を見た。遠くから波の音が聞こえてきた。</p></body></html>"
+   ],
+   "expected": [
+    [
+     1,
+     30,
+     39
+    ]
+   ]
+  },
+  {
+   "name": "同じ言葉が複数あれば前後の文で選ぶ",
+   "updated": true,
+   "before": [
+    "<html><body><p>朝の駅で傘を買った。</p><p>夜の港で傘をなくした。</p></body></html>"
+   ],
+   "select": [
+    [
+     0,
+     36,
+     37
+    ]
+   ],
+   "quote": "傘",
+   "after": [
+    "<html><body><p>昼の店で傘を直した。</p><p>朝の駅で傘を買った。</p><p>夜の港で傘をなくした。</p></body></html>"
+   ],
+   "expected": [
+    [
+     0,
+     53,
+     54
+    ]
+   ]
+  },
+  {
+   "name": "前後の文も同じなら元の位置に近い方を選ぶ",
+   "updated": true,
+   "before": [
+    "<html><body><p>波が寄せては返す静かな夜の浜辺。</p><p>波が寄せては返す静かな夜の浜辺。</p><p>波が寄せては返す静かな夜の浜辺。</p><p>波が寄せては返す静かな夜の浜辺。</p><p>波が寄せては返す静かな夜の浜辺。</p><p>波が寄せては返す静かな夜の浜辺。</p><p>波が寄せては返す静かな夜の浜辺。</p></body></html>"
+   ],
+   "select": [
+    [
+     0,
+     92,
+     96
+    ]
+   ],
+   "quote": "静かな夜",
+   "after": [
+    "<html><body><p>波が寄せては返す静かな夜の浜辺。</p><p>波が寄せては返す静かな夜の浜辺。</p><p>波が寄せては返す静かな夜の浜辺。</p><p>波が寄せては返す静かな夜の浜辺。</p><p>波が寄せては返す静かな夜の浜辺。</p><p>波が寄せては返す静かな夜の浜辺。</p><p>波が寄せては返す静かな夜の浜辺。</p></body></html>"
+   ],
+   "expected": [
+    [
+     0,
+     92,
+     96
+    ]
+   ]
+  },
+  {
+   "name": "対象の言葉が直されていたら前後の文の間に付ける",
+   "updated": true,
+   "before": [
+    "<html><body><p>静かな海辺の道を歩いていると、青い傘を見た。遠くから波の音が聞こえてきた。</p></body></html>"
+   ],
+   "select": [
+    [
+     0,
+     30,
+     37
+    ]
+   ],
+   "quote": "青い傘を見た。",
+   "after": [
+    "<html><body><p>静かな海辺の道を歩いていると、蒼い傘を眺めた。遠くから波の音が聞こえてきた。</p></body></html>"
+   ],
+   "expected": [
+    [
+     0,
+     30,
+     38
+    ]
+   ]
+  },
+  {
+   "name": "対象の文章がなくなったら見つからない",
+   "updated": true,
+   "before": [
+    "<html><body><p>静かな海辺の道を歩いていると、青い傘を見た。遠くから波の音が聞こえてきた。</p></body></html>"
+   ],
+   "select": [
+    [
+     0,
+     30,
+     37
+    ]
+   ],
+   "quote": "青い傘を見た。",
+   "after": [
+    "<html><body><p>まったく別の文章に変わった。</p></body></html>"
+   ],
+   "expected": null
+  },
+  {
+   "name": "短い言葉だけの一致では別の場所に付けない",
+   "updated": true,
+   "before": [
+    "<html><body><p>静かな海辺の道を歩いていると、傘遠くから波の音が聞こえてきた。</p></body></html>"
+   ],
+   "select": [
+    [
+     0,
+     30,
+     31
+    ]
+   ],
+   "quote": "傘",
+   "after": [
+    "<html><body><p>昼の店で傘を直したという話だけが残っている。</p></body></html>"
+   ],
+   "expected": null
+  },
+  {
+   "name": "外字と結合文字の位置を保つ",
+   "updated": true,
+   "before": [
+    "<html><body><p>静かな海辺の道を歩いていると、𠮷野家がある遠くから波の音が聞こえてきた。</p></body></html>"
+   ],
+   "select": [
+    [
+     0,
+     30,
+     35
+    ]
+   ],
+   "quote": "𠮷野家が",
+   "after": [
+    "<html><body><p>追加𠮷。</p><p>静かな海辺の道を歩いていると、𠮷野家がある遠くから波の音が聞こえてきた。</p></body></html>"
+   ],
+   "expected": [
+    [
+     0,
+     41,
+     46
+    ]
+   ]
+  },
+  {
+   "name": "同じ版でも変換結果が変わったら探し直す",
+   "updated": false,
+   "before": [
+    "<html><body><p>静かな海辺の道を歩いていると、青い傘遠くから波の音が聞こえてきた。</p></body></html>"
+   ],
+   "select": [
+    [
+     0,
+     30,
+     33
+    ]
+   ],
+   "quote": "青い傘",
+   "after": [
+    "<html><body><p>〓</p><p>静かな海辺の道を歩いていると、青い傘遠くから波の音が聞こえてきた。</p></body></html>"
+   ],
+   "expected": [
+    [
+     0,
+     38,
+     41
+    ]
+   ]
+  },
+  {
+   "name": "短い作品では全文の一致で足りる",
+   "updated": true,
+   "before": [
+    "<html><body><p>雨。</p></body></html>"
+   ],
+   "select": [
+    [
+     0,
+     15,
+     16
+    ]
+   ],
+   "quote": "雨",
+   "after": [
+    "<html><body><p>雨。</p></body></html>"
+   ],
+   "expected": [
+    [
+     0,
+     15,
+     16
+    ]
+   ]
+  }
+ ],
+ "leads": [
+  {
+   "name": "続く挿絵の一枚目。前に段落が増えても同じ挿絵を指す",
+   "before": [
+    "<html><body><p>静かな海辺の道を歩いていた。</p><img alt=\"一\" width=\"00300.00\" height=\"00400.00\"/><img alt=\"二\" width=\"00300.00\" height=\"00400.00\"/><p>雨の朝である。</p><p>遠くから波の音が聞こえる。</p></body></html>"
+   ],
+   "section": 0,
+   "offset": 33,
+   "lead": [
+    15,
+    37,
+    2
+   ],
+   "parts": [
+    [
+     0,
+     33,
+     82
+    ]
+   ],
+   "after": [
+    "<html><body><p>雨の朝である。</p><p>静かな海辺の道を歩いていた。</p><img alt=\"一\" width=\"00300.00\" height=\"00400.00\"/><img alt=\"二\" width=\"00300.00\" height=\"00400.00\"/><p>雨の朝である。</p><p>遠くから波の音が聞こえる。</p></body></html>"
+   ],
+   "found": [
+    [
+     0,
+     47,
+     96
+    ]
+   ]
+  },
+  {
+   "name": "続く挿絵の二枚目",
+   "before": [
+    "<html><body><p>静かな海辺の道を歩いていた。</p><img alt=\"一\" width=\"00300.00\" height=\"00400.00\"/><img alt=\"二\" width=\"00300.00\" height=\"00400.00\"/><p>雨の朝である。</p><p>遠くから波の音が聞こえる。</p></body></html>"
+   ],
+   "section": 0,
+   "offset": 82,
+   "lead": [
+    15,
+    37,
+    1
+   ],
+   "parts": [
+    [
+     0,
+     82,
+     131
+    ]
+   ],
+   "after": [
+    "<html><body><p>静かな海辺の道を歩いていた。</p><img alt=\"一\" width=\"00300.00\" height=\"00400.00\"/><img alt=\"二\" width=\"00300.00\" height=\"00400.00\"/><p>雨の朝である。</p><p>遠くから波の音が聞こえる。</p></body></html>"
+   ],
+   "found": [
+    [
+     0,
+     82,
+     131
+    ]
+   ]
+  },
+  {
+   "name": "作品の先頭が挿絵",
+   "before": [
+    "<html><body><img alt=\"表紙\" width=\"00300.00\" height=\"00400.00\"/><p>静かな海辺の道を歩いていた。</p><p>遠くから波の音が聞こえる。</p></body></html>"
+   ],
+   "section": 0,
+   "offset": 0,
+   "lead": [
+    0,
+    29,
+    1
+   ],
+   "parts": [
+    [
+     0,
+     12,
+     62
+    ]
+   ],
+   "after": [
+    "<html><body><img alt=\"表紙\" width=\"00300.00\" height=\"00400.00\"/><p>静かな海辺の道を歩いていた。</p><p>遠くから波の音が聞こえる。</p></body></html>"
+   ],
+   "found": [
+    [
+     0,
+     12,
+     62
+    ]
+   ]
+  },
+  {
+   "name": "作品の末尾が挿絵",
+   "before": [
+    "<html><body><p>静かな海辺の道を歩いていた。</p><p>遠くから波の音が聞こえる。</p><img alt=\"終\" width=\"00300.00\" height=\"00400.00\"/></body></html>"
+   ],
+   "section": 0,
+   "offset": 53,
+   "lead": [
+    0,
+    29,
+    -1
+   ],
+   "parts": [
+    [
+     0,
+     53,
+     102
+    ]
+   ],
+   "after": [
+    "<html><body><p>雨の朝である。</p></body></html>",
+    "<html><body><p>静かな海辺の道を歩いていた。</p><p>遠くから波の音が聞こえる。</p><img alt=\"終\" width=\"00300.00\" height=\"00400.00\"/></body></html>"
+   ],
+   "found": [
+    [
+     1,
+     53,
+     102
+    ]
+   ]
+  },
+  {
+   "name": "挿絵がなくなったら、直後の本文を指す",
+   "before": [
+    "<html><body><p>静かな海辺の道を歩いていた。</p><img alt=\"一\" width=\"00300.00\" height=\"00400.00\"/><img alt=\"二\" width=\"00300.00\" height=\"00400.00\"/><p>雨の朝である。</p><p>遠くから波の音が聞こえる。</p></body></html>"
+   ],
+   "section": 0,
+   "offset": 33,
+   "lead": [
+    15,
+    37,
+    2
+   ],
+   "parts": [
+    [
+     0,
+     33,
+     82
+    ]
+   ],
+   "after": [
+    "<html><body><p>静かな海辺の道を歩いていた。</p><p>雨の朝である。</p><p>遠くから波の音が聞こえる。</p></body></html>"
+   ],
+   "found": [
+    [
+     0,
+     36,
+     63
+    ]
+   ]
+  },
+  {
+   "name": "挿絵より前の文字では本文を指す",
+   "before": [
+    "<html><body><p>静かな海辺の道を歩いていた。</p><img alt=\"一\" width=\"00300.00\" height=\"00400.00\"/><img alt=\"二\" width=\"00300.00\" height=\"00400.00\"/><p>雨の朝である。</p><p>遠くから波の音が聞こえる。</p></body></html>"
+   ],
+   "section": 0,
+   "offset": 23,
+   "lead": [
+    8,
+    37,
+    0
+   ],
+   "parts": [
+    [
+     0,
+     23,
+     161
+    ]
+   ],
+   "after": [
+    "<html><body><p>静かな海辺の道を歩いていた。</p><img alt=\"一\" width=\"00300.00\" height=\"00400.00\"/><img alt=\"二\" width=\"00300.00\" height=\"00400.00\"/><p>雨の朝である。</p><p>遠くから波の音が聞こえる。</p></body></html>"
+   ],
+   "found": [
+    [
+     0,
+     23,
+     161
+    ]
+   ]
+  },
+  {
+   "name": "区間の末尾の挿絵は、次の区間の本文から数える",
+   "before": [
+    "<html><body><p>静かな海辺の道を歩いていた。</p><img alt=\"境\" width=\"00300.00\" height=\"00400.00\"/></body></html>",
+    "<html><body><p>雨の朝である。</p><p>遠くから波の音が聞こえる。</p></body></html>"
+   ],
+   "section": 0,
+   "offset": 33,
+   "lead": [
+    15,
+    37,
+    1
+   ],
+   "parts": [
+    [
+     0,
+     33,
+     82
+    ]
+   ],
+   "after": [
+    "<html><body><p>静かな海辺の道を歩いていた。</p><img alt=\"境\" width=\"00300.00\" height=\"00400.00\"/></body></html>",
+    "<html><body><p>雨の朝である。</p><p>遠くから波の音が聞こえる。</p></body></html>"
+   ],
+   "found": [
+    [
+     0,
+     33,
+     82
+    ]
+   ]
+  }
+ ],
+ "files": [
+  {
+   "name": "二件",
+   "content": "{\"version\": 1, \"items\": [{\"id\": \"m1\", \"kind\": \"marker\", \"note\": \"一行目\\n二行目「引用」\", \"created\": 1798000000, \"anchor\": {\"revision\": \"2010-10-31\", \"start\": 12, \"end\": 15, \"total\": 300, \"quote\": \"青い傘\", \"before\": \"前の文\", \"after\": \"後の文\"}}, {\"id\": \"b1\", \"kind\": \"bookmark\", \"note\": \"\", \"created\": 1798000000, \"anchor\": {\"revision\": \"2010-10-31\", \"start\": 12, \"end\": 15, \"total\": 300, \"quote\": \"青い傘\", \"before\": \"前の文\", \"after\": \"後の文\"}}]}",
+   "ids": [
+    "m1",
+    "b1"
+   ],
+   "damaged": false
+  },
+  {
+   "name": "挿絵に付けたしおり",
+   "content": "{\"version\": 1, \"items\": [{\"id\": \"b1\", \"kind\": \"bookmark\", \"note\": \"\", \"created\": 1798000000, \"anchor\": {\"revision\": \"2010-10-31\", \"start\": 12, \"end\": 15, \"total\": 300, \"quote\": \"青い傘\", \"before\": \"前の文\", \"after\": \"後の文\", \"images\": 2}}]}",
+   "ids": [
+    "b1"
+   ],
+   "damaged": false
+  },
+  {
+   "name": "知らない項目は無視する",
+   "content": "{\"version\": 1, \"extra\": 1, \"items\": [{\"id\": \"m1\", \"kind\": \"marker\", \"note\": \"一行目\\n二行目「引用」\", \"created\": 1798000000, \"anchor\": {\"revision\": \"2010-10-31\", \"start\": 12, \"end\": 15, \"total\": 300, \"quote\": \"青い傘\", \"before\": \"前の文\", \"after\": \"後の文\"}, \"color\": \"red\"}]}",
+   "ids": [
+    "m1"
+   ],
+   "damaged": false
+  },
+  {
+   "name": "空のファイル",
+   "content": "",
+   "ids": [],
+   "damaged": true
+  },
+  {
+   "name": "途中で切れたファイル",
+   "content": "{\"version\":1,\"items\":[{\"id\":\"m1\"",
+   "ids": [],
+   "damaged": true
+  },
+  {
+   "name": "配列だけのファイル",
+   "content": "[]",
+   "ids": [],
+   "damaged": true
+  },
+  {
+   "name": "将来の形式",
+   "content": "{\"version\": 2, \"items\": [{\"id\": \"m1\", \"kind\": \"marker\", \"note\": \"一行目\\n二行目「引用」\", \"created\": 1798000000, \"anchor\": {\"revision\": \"2010-10-31\", \"start\": 12, \"end\": 15, \"total\": 300, \"quote\": \"青い傘\", \"before\": \"前の文\", \"after\": \"後の文\"}}]}",
+   "ids": [],
+   "damaged": true
+  },
+  {
+   "name": "一件だけ壊れたファイル",
+   "content": "{\"version\": 1, \"items\": [{\"id\": \"m1\", \"kind\": \"marker\", \"note\": \"一行目\\n二行目「引用」\", \"created\": 1798000000, \"anchor\": {\"revision\": \"2010-10-31\", \"start\": 12, \"end\": 15, \"total\": 300, \"quote\": \"青い傘\", \"before\": \"前の文\", \"after\": \"後の文\"}}, {\"id\": \"x\"}, 7, {\"id\": \"b1\", \"kind\": \"other\", \"note\": \"\", \"created\": 1798000000, \"anchor\": {\"revision\": \"2010-10-31\", \"start\": 12, \"end\": 15, \"total\": 300, \"quote\": \"青い傘\", \"before\": \"前の文\", \"after\": \"後の文\"}}, {\"id\": \"b1\", \"kind\": \"bookmark\", \"note\": \"\", \"created\": 1798000000, \"anchor\": {\"revision\": \"2010-10-31\", \"start\": 12, \"end\": 15, \"total\": 300, \"quote\": \"青い傘\", \"before\": \"前の文\", \"after\": \"後の文\"}}]}",
+   "ids": [
+    "m1",
+    "b1"
+   ],
+   "damaged": true
+  }
+ ]
+}

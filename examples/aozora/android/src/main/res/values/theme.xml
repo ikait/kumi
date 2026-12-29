@@ -1,0 +1,16 @@
+<resources>
+    <style name="LibraryTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:windowBackground">@color/paper</item>
+    </style>
+    <color name="paper">#ffffff</color>
+    <color name="ink">#172f43</color>
+    <color name="accent">#156883</color>
+    <color name="secondary">#607280</color>
+    <color name="mist">#f1f5f7</color>
+    <color name="divider">#e3e8ec</color>
+    <color name="found">#ffdc73</color>
+    <color name="marker">#c9ebdd</color>
+    <color name="note">#2f8f73</color>
+    <color name="danger">#c0362c</color>
+</resources>

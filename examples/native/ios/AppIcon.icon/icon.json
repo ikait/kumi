@@ -1,0 +1,48 @@
+{
+  "fill": {
+    "automatic-gradient": "extended-srgb:0.22353,0.20000,0.63137,1.00000"
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "image-name": "Type.svg",
+          "name": "Type"
+        }
+      ],
+      "name": "Type",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.36
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      },
+      "specular": true
+    },
+    {
+      "layers": [
+        {
+          "image-name": "Sheets.svg",
+          "name": "Sheets"
+        }
+      ],
+      "name": "Sheets",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.36
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      },
+      "specular": true
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "iOS"
+    ]
+  }
+}

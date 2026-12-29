@@ -1,0 +1,136 @@
+name: Pine
+on:
+  pull_request:
+  push:
+    branches: [master]
+permissions:
+  contents: read
+concurrency:
+  group: pine-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup update stable --no-self-update && rustup default stable
+      - run: rustup component add rustfmt clippy
+      - run: cargo fmt --check
+      - run: cargo test --locked --workspace
+      - run: cargo run --release --locked -p pine-core --example cache_soak
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: scripts/check-ffi-header.sh
+      - run: scripts/check-native-samples.sh
+  reading:
+    runs-on: macos-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup update stable --no-self-update && rustup default stable
+      - run: scripts/check-reading-layout.sh
+  sdk-ios:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build Swift package and exercise consumer in both directions
+        run: |
+          rustup update stable --no-self-update && rustup default stable
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+          device="$(scripts/boot-ios-simulator.sh)"
+          PINE_IOS_SIMULATOR_UDID="$device" scripts/check-sdk-ios.sh
+
+  demo-ios:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare Rust and simulator
+        run: |
+          rustup update stable --no-self-update && rustup default stable
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+          device="$(scripts/boot-ios-simulator.sh)"
+          echo "PINE_IOS_SIMULATOR_UDID=$device" >> "$GITHUB_ENV"
+      - name: Compare drawing with baselines
+        run: scripts/check-ios-native-goldens.sh
+      - name: Check typography gallery
+        if: ${{ !cancelled() && env.PINE_IOS_SIMULATOR_UDID != '' }}
+        run: scripts/check-ios-gallery.sh
+      # 手元に macOS がなくても、画面を確かめて基準画像を更新できるようにする。
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: demo-ios-screens
+          path: |
+            .tmp/native-goldens/ios/captures/
+            .tmp/gallery/ios/screens/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
+
+  sdk-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Prepare Android SDK and emulator
+        run: |
+          rustup update stable --no-self-update && rustup default stable
+          rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+          curl -fsSL --retry 3 https://services.gradle.org/distributions/gradle-8.14.3-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          echo "bd71102213493060956ec229d946beee57158dbd89d0e62b91bca0fa2c5f3531  $RUNNER_TEMP/gradle.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          rm "$RUNNER_TEMP/gradle.zip"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'ndk;27.0.12077973' 'cmake;3.22.1' 'emulator' 'system-images;android-35;google_apis;x86_64'
+          # 仮想端末は初回起動で 7 GB 以上を要求する。使い捨ての GitHub ランナーでだけ、
+          # ビルドで使わない別バージョンの NDK を外して空き容量を確保する。
+          if [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]; then
+            sudo find "${ANDROID_HOME:?}/ndk" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*' ! -name 27.0.12077973 -print -exec rm -rf -- {} +
+          fi
+          sudo chmod 666 /dev/kvm
+      - name: Build Android SDK and consumer
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.0.12077973"
+          export GRADLE_BIN="$RUNNER_TEMP/gradle-8.14.3/bin/gradle"
+          scripts/build-sdk.sh android
+          "$GRADLE_BIN" -p sdk/tests/android assembleDebug
+      - name: Exercise Android consumer in both directions
+        timeout-minutes: 10
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64" ANDROID_SERIAL=emulator-5554
+          export GRADLE_BIN="$RUNNER_TEMP/gradle-8.14.3/bin/gradle"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n pine -p "$ANDROID_AVD_HOME/pine.avd" -k 'system-images;android-35;google_apis;x86_64' -d pixel_7
+          test -s "$ANDROID_AVD_HOME/pine.avd/config.ini"
+          df -h "$ANDROID_AVD_HOME"
+          # ツールごとの既定の検索先に依存せず、同じ絶対パスから端末を開く。
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/pine.avd" > "$ANDROID_AVD_HOME/pine.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx pine
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd pine -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          trap 'tail -60 "$RUNNER_TEMP/emulator.log"; timeout 10 adb logcat -b crash -d || true' ERR
+          for n in {1..90}; do
+            kill -0 "$pid"
+            if timeout 4 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
+            sleep 2
+          done
+          timeout 5 adb shell getprop sys.boot_completed | grep -q 1
+          adb shell input keyevent 82
+          PINE_SDK_DIR="$PWD/dist/sdk" scripts/check-sdk-android.sh

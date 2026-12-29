@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 1,
+  "runId": "6f87b65e-6be6-4fb3-928f-8f70b6df0a11",
+  "status": "passed",
+  "error": null,
+  "platform": {
+    "name": "ios",
+    "osVersion": "26.5",
+    "deviceModel": "iPhone",
+    "isSimulatorOrEmulator": false
+  },
+  "profile": "scroll",
+  "fixture": {
+    "name": "long-xhtml-horizontal",
+    "repetitions": 64,
+    "utf8Sha256": "f195f468e11d59d06d2714374cfd4dacc8323d7e585c77f5a60015f69b1352d4"
+  },
+  "build": {
+    "gitRevision": "cbe0f21d7d52d6295d3de7fe67823317e8a6c750",
+    "gitTreeState": "clean",
+    "appVersion": "1.0",
+    "buildConfiguration": "Profile",
+    "ffiAbiVersion": 11,
+    "profileHarnessVersion": 1
+  },
+  "configuration": {
+    "warmupDurationNs": 2000000000,
+    "measureDurationNs": 10000000000,
+    "scrollSpeedLogicalPxPerSecond": 600.0,
+    "accessibilityCadenceNs": 250000000,
+    "sampleCapacity": 2944
+  },
+  "environment": {
+    "thermalState": "nominal",
+    "lowPowerMode": false,
+    "powerSource": "unknown"
+  },
+  "display": {
+    "maximumRefreshRateHz": 120.0,
+    "activeDisplayModeRefreshRateHz": null,
+    "observedEffectiveRefreshRateHz": 120.0,
+    "requestedFrameRateRangeHz": {
+      "min": 80.0,
+      "max": 120.0,
+      "preferred": 120.0
+    },
+    "cadenceSource": "target_timestamp",
+    "nominalPeriodNs": 8333333,
+    "callbackStartOffsetNs": [0, 8333000],
+    "callbackIntervalNs": [8333000],
+    "scheduledPeriodNs": [8333333, 8333333],
+    "displayModeId": [],
+    "displayModeRefreshRateHz": [],
+    "displayModeChangeCount": 0,
+    "sampleOverflowCount": 0,
+    "summaryMs": {"p50": 8.333, "p95": 8.333, "p99": 8.333, "max": 8.333},
+    "estimatedMissedPeriods": 0,
+    "missedEstimateUnavailableReason": null
+  },
+  "scroll": {
+    "viewportWidthLogicalPx": 390.0,
+    "viewportHeightLogicalPx": 844.0,
+    "contentHeightLogicalPx": 5000.0,
+    "startOffsetLogicalPx": 0.0,
+    "endOffsetLogicalPx": 1200.0,
+    "absoluteDistanceLogicalPx": 1200.0,
+    "drawStartOffsetNs": [1000, 2500001000, 5000001000, 7500001000],
+    "drawDurationNs": [2000000, 2000000, 2000000, 2000000],
+    "drawSampleOverflowCount": 0,
+    "drawSummaryMs": {"p50": 2.0, "p95": 2.0, "p99": 2.0, "max": 2.0},
+    "visibleLookupStartOffsetNs": [1100],
+    "visibleLookupDurationNs": [20000],
+    "visibleLookupSampleOverflowCount": 0,
+    "visibleLookupSummaryMs": {"p50": 0.02, "p95": 0.02, "p99": 0.02, "max": 0.02},
+    "drawCountByQuarter": [1, 1, 1, 1]
+  },
+  "accessibility": {
+    "queryPairCount": 0,
+    "queryPairStartOffsetNs": [],
+    "firstQueryDurationNs": [],
+    "cachedQueryDurationNs": [],
+    "itemCount": [],
+    "firstQueryExtractionDelta": [],
+    "cachedQueryExtractionDelta": [],
+    "sampleOverflowCount": 0,
+    "firstQuerySummaryMs": null,
+    "cachedQuerySummaryMs": null,
+    "extractionAttemptDelta": 0
+  },
+  "footprint": {
+    "metric": "phys_footprint",
+    "beforeWarmupBytes": 100000000,
+    "afterMeasurementBytes": 101000000,
+    "deltaBytes": 1000000
+  },
+  "counters": {
+    "coreRelayoutAttemptDelta": 0,
+    "hostShaperInvocationDelta": 0,
+    "visibleBufferResizeDelta": 0,
+    "verticalLayoutBuildDelta": 0,
+    "imageDrawCount": 1
+  },
+  "invariants": {
+    "noCoreRelayoutDuringMeasurement": true,
+    "noHostShapingDuringMeasurement": true,
+    "noAccessibilityExtractionInScrollProfile": true,
+    "noVisibleBufferGrowthAfterWarmup": true,
+    "displayAndDrawSamplesPresent": true,
+    "drawPresentInEveryQuarter": true,
+    "drawToCallbackRatioAtLeastHalf": true,
+    "scrollDistancePositive": true,
+    "accessibilityPairsPresentInEveryQuarter": null,
+    "firstQueriesExtractOneNonEmptyTree": null,
+    "cachedQueriesReuseExtraction": null
+  },
+  "baselineEligibility": {
+    "physicalDevice": true,
+    "lowPowerModeDisabled": true,
+    "cleanGitTree": true,
+    "displayModeStable": true,
+    "requestedOrScheduledCadenceAtLeast115Hz": true,
+    "eligibleFor120HzBaseline": true
+  },
+  "measurementNotes": [
+    "callback intervals are not panel presentation timestamps",
+    "probe overhead is not subtracted"
+  ]
+}

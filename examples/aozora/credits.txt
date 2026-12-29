@@ -1,0 +1,11 @@
+Pine の表示サンプルです。
+
+青空文庫の「公開中 作家別作品一覧拡充版」から対象作品を抽出し、著者・翻訳者を作品ごとに統合して検索用の読みを加えました。
+
+書誌情報　青空文庫
+https://www.aozora.gr.jp/index_pages/person_all.html
+
+CC BY 4.0
+https://creativecommons.org/licenses/by/4.0/
+
+本文は青空文庫のファイルから段落とルビを取り出して表示しています。底本・入力・校正などの情報は各作品の末尾で確認できます。

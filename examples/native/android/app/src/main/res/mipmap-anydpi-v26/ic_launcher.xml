@@ -1,0 +1,13 @@
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background>
+        <shape android:shape="rectangle">
+            <gradient android:angle="270" android:startColor="#5953DA" android:endColor="#1E195F"/>
+        </shape>
+    </background>
+    <foreground>
+        <inset android:drawable="@drawable/ic_pine_art" android:inset="16.67%"/>
+    </foreground>
+    <monochrome>
+        <inset android:drawable="@drawable/ic_pine_mono" android:inset="16.67%"/>
+    </monochrome>
+</adaptive-icon>

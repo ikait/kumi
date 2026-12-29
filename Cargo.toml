@@ -1,0 +1,8 @@
+[workspace]
+members = ["crates/pine-core", "crates/pine-ffi"]
+resolver = "2"
+
+# 最適化なしでは関数ごとのスタックが配布物の数倍になり、小さなスタックでの確認が解析器の中で
+# 異常終了する。手間の上限を確かめるテストも数分かかる。
+[profile.test]
+opt-level = 1

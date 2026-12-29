@@ -1,0 +1,344 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Pine native profile result version 1",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "runId",
+    "status",
+    "error",
+    "platform",
+    "profile",
+    "fixture",
+    "build",
+    "configuration",
+    "environment",
+    "display",
+    "scroll",
+    "accessibility",
+    "footprint",
+    "counters",
+    "invariants",
+    "baselineEligibility",
+    "measurementNotes"
+  ],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "runId": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"},
+    "status": {"type": "string", "enum": ["passed", "failed"]},
+    "error": {
+      "type": ["object", "null"],
+      "required": ["stage", "message"],
+      "properties": {
+        "stage": {
+          "type": "string",
+          "enum": [
+            "launch_configuration",
+            "layout",
+            "sample_overflow",
+            "draw",
+            "accessibility_query",
+            "lifecycle_interrupted",
+            "workload_integrity",
+            "json_encode",
+            "output_write"
+          ]
+        },
+        "message": {"type": "string", "pattern": ".+"}
+      },
+      "additionalProperties": false
+    },
+    "platform": {
+      "type": "object",
+      "required": ["name", "osVersion", "deviceModel", "isSimulatorOrEmulator"],
+      "properties": {
+        "name": {"type": "string", "enum": ["ios", "android"]},
+        "osVersion": {"type": "string", "pattern": ".+"},
+        "deviceModel": {"type": "string", "pattern": ".+"},
+        "isSimulatorOrEmulator": {"type": "boolean"}
+      },
+      "additionalProperties": false
+    },
+    "profile": {"type": ["string", "null"], "enum": ["scroll", "accessibility", null]},
+    "fixture": {
+      "type": "object",
+      "required": ["name", "repetitions", "utf8Sha256"],
+      "properties": {
+        "name": {"type": ["string", "null"], "enum": ["long-xhtml-horizontal", null]},
+        "repetitions": {"type": ["integer", "null"], "minimum": 1},
+        "utf8Sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"}
+      },
+      "additionalProperties": false
+    },
+    "build": {
+      "type": "object",
+      "required": ["gitRevision", "gitTreeState", "appVersion", "buildConfiguration", "ffiAbiVersion", "profileHarnessVersion"],
+      "properties": {
+        "gitRevision": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "gitTreeState": {"type": "string", "enum": ["clean", "dirty"]},
+        "appVersion": {"type": "string", "pattern": ".+"},
+        "buildConfiguration": {"type": "string", "pattern": ".+"},
+        "ffiAbiVersion": {"type": "integer", "minimum": 0},
+        "profileHarnessVersion": {"const": 1}
+      },
+      "additionalProperties": false
+    },
+    "configuration": {
+      "type": "object",
+      "required": ["warmupDurationNs", "measureDurationNs", "scrollSpeedLogicalPxPerSecond", "accessibilityCadenceNs", "sampleCapacity"],
+      "properties": {
+        "warmupDurationNs": {"type": ["integer", "null"], "minimum": 1},
+        "measureDurationNs": {"type": ["integer", "null"], "minimum": 1},
+        "scrollSpeedLogicalPxPerSecond": {"type": ["number", "null"], "minimum": 0},
+        "accessibilityCadenceNs": {"type": ["integer", "null"], "minimum": 1},
+        "sampleCapacity": {"type": ["integer", "null"], "minimum": 1}
+      },
+      "additionalProperties": false
+    },
+    "environment": {
+      "type": "object",
+      "required": ["thermalState", "lowPowerMode", "powerSource"],
+      "properties": {
+        "thermalState": {"type": ["string", "null"]},
+        "lowPowerMode": {"type": ["boolean", "null"]},
+        "powerSource": {"type": ["string", "null"]}
+      },
+      "additionalProperties": false
+    },
+    "display": {
+      "type": "object",
+      "required": [
+        "maximumRefreshRateHz",
+        "activeDisplayModeRefreshRateHz",
+        "observedEffectiveRefreshRateHz",
+        "requestedFrameRateRangeHz",
+        "cadenceSource",
+        "nominalPeriodNs",
+        "callbackStartOffsetNs",
+        "callbackIntervalNs",
+        "scheduledPeriodNs",
+        "displayModeId",
+        "displayModeRefreshRateHz",
+        "displayModeChangeCount",
+        "sampleOverflowCount",
+        "summaryMs",
+        "estimatedMissedPeriods",
+        "missedEstimateUnavailableReason"
+      ],
+      "properties": {
+        "maximumRefreshRateHz": {"type": ["number", "null"], "minimum": 0},
+        "activeDisplayModeRefreshRateHz": {"type": ["number", "null"], "minimum": 0},
+        "observedEffectiveRefreshRateHz": {"type": ["number", "null"], "minimum": 0},
+        "requestedFrameRateRangeHz": {
+          "type": "object",
+          "required": ["min", "max", "preferred"],
+          "properties": {
+            "min": {"type": ["number", "null"], "minimum": 0},
+            "max": {"type": ["number", "null"], "minimum": 0},
+            "preferred": {"type": ["number", "null"], "minimum": 0}
+          },
+          "additionalProperties": false
+        },
+        "cadenceSource": {"type": ["string", "null"], "enum": ["target_timestamp", "display_mode", null]},
+        "nominalPeriodNs": {"type": ["integer", "null"], "minimum": 0},
+        "callbackStartOffsetNs": {"type": "array", "items": {"type": "integer", "minimum": 0}, "maxItems": 8192},
+        "callbackIntervalNs": {"type": "array", "items": {"type": "integer", "minimum": 0}, "maxItems": 8192},
+        "scheduledPeriodNs": {"type": "array", "items": {"type": "integer", "minimum": 0}, "maxItems": 8192},
+        "displayModeId": {"type": "array", "items": {"type": "integer", "minimum": 0}, "maxItems": 8192},
+        "displayModeRefreshRateHz": {"type": "array", "items": {"type": "number", "minimum": 0}, "maxItems": 8192},
+        "displayModeChangeCount": {"type": ["integer", "null"], "minimum": 0},
+        "sampleOverflowCount": {"type": ["integer", "null"], "minimum": 0},
+        "summaryMs": {
+          "type": ["object", "null"],
+          "required": ["p50", "p95", "p99", "max"],
+          "properties": {
+            "p50": {"type": "number", "minimum": 0},
+            "p95": {"type": "number", "minimum": 0},
+            "p99": {"type": "number", "minimum": 0},
+            "max": {"type": "number", "minimum": 0}
+          },
+          "additionalProperties": false
+        },
+        "estimatedMissedPeriods": {"type": ["integer", "null"], "minimum": 0},
+        "missedEstimateUnavailableReason": {"type": ["string", "null"], "enum": ["cadence_mismatch", "mode_changed", null]}
+      },
+      "additionalProperties": false
+    },
+    "scroll": {
+      "type": "object",
+      "required": [
+        "viewportWidthLogicalPx",
+        "viewportHeightLogicalPx",
+        "contentHeightLogicalPx",
+        "startOffsetLogicalPx",
+        "endOffsetLogicalPx",
+        "absoluteDistanceLogicalPx",
+        "drawStartOffsetNs",
+        "drawDurationNs",
+        "drawSampleOverflowCount",
+        "drawSummaryMs",
+        "visibleLookupStartOffsetNs",
+        "visibleLookupDurationNs",
+        "visibleLookupSampleOverflowCount",
+        "visibleLookupSummaryMs",
+        "drawCountByQuarter"
+      ],
+      "properties": {
+        "viewportWidthLogicalPx": {"type": ["number", "null"], "minimum": 0},
+        "viewportHeightLogicalPx": {"type": ["number", "null"], "minimum": 0},
+        "contentHeightLogicalPx": {"type": ["number", "null"], "minimum": 0},
+        "startOffsetLogicalPx": {"type": ["number", "null"], "minimum": 0},
+        "endOffsetLogicalPx": {"type": ["number", "null"], "minimum": 0},
+        "absoluteDistanceLogicalPx": {"type": ["number", "null"], "minimum": 0},
+        "drawStartOffsetNs": {"type": "array", "items": {"type": "integer", "minimum": 0}, "maxItems": 8192},
+        "drawDurationNs": {"type": "array", "items": {"type": "integer", "minimum": 0}, "maxItems": 8192},
+        "drawSampleOverflowCount": {"type": ["integer", "null"], "minimum": 0},
+        "drawSummaryMs": {
+          "type": ["object", "null"],
+          "required": ["p50", "p95", "p99", "max"],
+          "properties": {
+            "p50": {"type": "number", "minimum": 0},
+            "p95": {"type": "number", "minimum": 0},
+            "p99": {"type": "number", "minimum": 0},
+            "max": {"type": "number", "minimum": 0}
+          },
+          "additionalProperties": false
+        },
+        "visibleLookupStartOffsetNs": {"type": "array", "items": {"type": "integer", "minimum": 0}, "maxItems": 8192},
+        "visibleLookupDurationNs": {"type": "array", "items": {"type": "integer", "minimum": 0}, "maxItems": 8192},
+        "visibleLookupSampleOverflowCount": {"type": ["integer", "null"], "minimum": 0},
+        "visibleLookupSummaryMs": {
+          "type": ["object", "null"],
+          "required": ["p50", "p95", "p99", "max"],
+          "properties": {
+            "p50": {"type": "number", "minimum": 0},
+            "p95": {"type": "number", "minimum": 0},
+            "p99": {"type": "number", "minimum": 0},
+            "max": {"type": "number", "minimum": 0}
+          },
+          "additionalProperties": false
+        },
+        "drawCountByQuarter": {"type": "array", "items": {"type": "integer", "minimum": 0}, "maxItems": 8192}
+      },
+      "additionalProperties": false
+    },
+    "accessibility": {
+      "type": "object",
+      "required": [
+        "queryPairCount",
+        "queryPairStartOffsetNs",
+        "firstQueryDurationNs",
+        "cachedQueryDurationNs",
+        "itemCount",
+        "firstQueryExtractionDelta",
+        "cachedQueryExtractionDelta",
+        "sampleOverflowCount",
+        "firstQuerySummaryMs",
+        "cachedQuerySummaryMs",
+        "extractionAttemptDelta"
+      ],
+      "properties": {
+        "queryPairCount": {"type": ["integer", "null"], "minimum": 0},
+        "queryPairStartOffsetNs": {"type": "array", "items": {"type": "integer", "minimum": 0}, "maxItems": 8192},
+        "firstQueryDurationNs": {"type": "array", "items": {"type": "integer", "minimum": 0}, "maxItems": 8192},
+        "cachedQueryDurationNs": {"type": "array", "items": {"type": "integer", "minimum": 0}, "maxItems": 8192},
+        "itemCount": {"type": "array", "items": {"type": "integer", "minimum": 0}, "maxItems": 8192},
+        "firstQueryExtractionDelta": {"type": "array", "items": {"type": "integer", "minimum": 0}, "maxItems": 8192},
+        "cachedQueryExtractionDelta": {"type": "array", "items": {"type": "integer", "minimum": 0}, "maxItems": 8192},
+        "sampleOverflowCount": {"type": ["integer", "null"], "minimum": 0},
+        "firstQuerySummaryMs": {
+          "type": ["object", "null"],
+          "required": ["p50", "p95", "p99", "max"],
+          "properties": {
+            "p50": {"type": "number", "minimum": 0},
+            "p95": {"type": "number", "minimum": 0},
+            "p99": {"type": "number", "minimum": 0},
+            "max": {"type": "number", "minimum": 0}
+          },
+          "additionalProperties": false
+        },
+        "cachedQuerySummaryMs": {
+          "type": ["object", "null"],
+          "required": ["p50", "p95", "p99", "max"],
+          "properties": {
+            "p50": {"type": "number", "minimum": 0},
+            "p95": {"type": "number", "minimum": 0},
+            "p99": {"type": "number", "minimum": 0},
+            "max": {"type": "number", "minimum": 0}
+          },
+          "additionalProperties": false
+        },
+        "extractionAttemptDelta": {"type": ["integer", "null"], "minimum": 0}
+      },
+      "additionalProperties": false
+    },
+    "footprint": {
+      "type": "object",
+      "required": ["metric", "beforeWarmupBytes", "afterMeasurementBytes", "deltaBytes"],
+      "properties": {
+        "metric": {"type": "string", "enum": ["phys_footprint", "pss", "unavailable"]},
+        "beforeWarmupBytes": {"type": ["integer", "null"], "minimum": 0},
+        "afterMeasurementBytes": {"type": ["integer", "null"], "minimum": 0},
+        "deltaBytes": {"type": ["integer", "null"]}
+      },
+      "additionalProperties": false
+    },
+    "counters": {
+      "type": "object",
+      "required": ["coreRelayoutAttemptDelta", "hostShaperInvocationDelta", "visibleBufferResizeDelta", "verticalLayoutBuildDelta", "imageDrawCount"],
+      "properties": {
+        "coreRelayoutAttemptDelta": {"type": ["integer", "null"], "minimum": 0},
+        "hostShaperInvocationDelta": {"type": ["integer", "null"], "minimum": 0},
+        "visibleBufferResizeDelta": {"type": ["integer", "null"], "minimum": 0},
+        "verticalLayoutBuildDelta": {"type": ["integer", "null"], "minimum": 0},
+        "imageDrawCount": {"type": ["integer", "null"], "minimum": 0}
+      },
+      "additionalProperties": false
+    },
+    "invariants": {
+      "type": "object",
+      "required": [
+        "noCoreRelayoutDuringMeasurement",
+        "noHostShapingDuringMeasurement",
+        "noAccessibilityExtractionInScrollProfile",
+        "noVisibleBufferGrowthAfterWarmup",
+        "displayAndDrawSamplesPresent",
+        "drawPresentInEveryQuarter",
+        "drawToCallbackRatioAtLeastHalf",
+        "scrollDistancePositive",
+        "accessibilityPairsPresentInEveryQuarter",
+        "firstQueriesExtractOneNonEmptyTree",
+        "cachedQueriesReuseExtraction"
+      ],
+      "properties": {
+        "noCoreRelayoutDuringMeasurement": {"type": ["boolean", "null"]},
+        "noHostShapingDuringMeasurement": {"type": ["boolean", "null"]},
+        "noAccessibilityExtractionInScrollProfile": {"type": ["boolean", "null"]},
+        "noVisibleBufferGrowthAfterWarmup": {"type": ["boolean", "null"]},
+        "displayAndDrawSamplesPresent": {"type": ["boolean", "null"]},
+        "drawPresentInEveryQuarter": {"type": ["boolean", "null"]},
+        "drawToCallbackRatioAtLeastHalf": {"type": ["boolean", "null"]},
+        "scrollDistancePositive": {"type": ["boolean", "null"]},
+        "accessibilityPairsPresentInEveryQuarter": {"type": ["boolean", "null"]},
+        "firstQueriesExtractOneNonEmptyTree": {"type": ["boolean", "null"]},
+        "cachedQueriesReuseExtraction": {"type": ["boolean", "null"]}
+      },
+      "additionalProperties": false
+    },
+    "baselineEligibility": {
+      "type": "object",
+      "required": ["physicalDevice", "lowPowerModeDisabled", "cleanGitTree", "displayModeStable", "requestedOrScheduledCadenceAtLeast115Hz", "eligibleFor120HzBaseline"],
+      "properties": {
+        "physicalDevice": {"type": ["boolean", "null"]},
+        "lowPowerModeDisabled": {"type": ["boolean", "null"]},
+        "cleanGitTree": {"type": ["boolean", "null"]},
+        "displayModeStable": {"type": ["boolean", "null"]},
+        "requestedOrScheduledCadenceAtLeast115Hz": {"type": ["boolean", "null"]},
+        "eligibleFor120HzBaseline": {"type": ["boolean", "null"]}
+      },
+      "additionalProperties": false
+    },
+    "measurementNotes": {"type": "array", "items": {"type": "string"}, "maxItems": 8192}
+  },
+  "additionalProperties": false
+}

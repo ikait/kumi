@@ -1,0 +1,24 @@
+.worktrees/
+/target/
+/dist/
+/.tmp/
+# 計測結果の検証で生成されるバイトコードが、次の計測でソースの変更と判定されるのを防ぐ。
+__pycache__/
+/examples/native/android/.gradle/
+/examples/native/android/.kotlin/
+/examples/native/android/build/
+/examples/native/android/app/.cxx/
+/examples/native/android/app/build/
+
+/sdk/**/.gradle/
+/sdk/**/.kotlin/
+/sdk/**/build/
+/sdk/**/.cxx/
+
+/examples/aozora/assets/
+/examples/aozora/.cache/
+/examples/aozora/ios/*.xcodeproj/
+/examples/aozora/android/.gradle/
+/examples/aozora/android/.kotlin/
+/examples/aozora/android/build/
+/examples/aozora/android/local.properties

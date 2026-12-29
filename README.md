@@ -1,0 +1,42 @@
+# Pine
+
+Pine は、日本語の縦書きと横書きを iOS と Android で表示するための読み取り専用 SDK です。Rust で書かれた共通のエンジンが組版し、各 OS の表示部品が端末のフォントで描画します。ルビ、縦中横、禁則処理、割注、段組、表、注、EPUB 3 に対応します。
+
+## 文書
+
+| 目的 | 文書 |
+|---|---|
+| アプリに組み込む | [SDK の使い方](sdk/README.md) |
+| 動く例を見る | [Pine文庫](examples/aozora/README.md)、[Pine Native Demo](examples/native/README.md) |
+| 開発に参加する | [開発の手引き](docs/development.md) |
+| 目指すものと対象範囲を知る | [目標と範囲](docs/project-goal.md) |
+| 設計の理由を知る | [設計判断](docs/design-decisions.md) |
+| C ABI を使う、変更する | [C ABI](docs/native-ffi-builds.md) |
+| 性能を測る | [性能の計測](docs/performance-benchmark.md) |
+| 配布物を作る | [SDK の配布](docs/sdk-release.md) |
+
+## フォルダーの構成
+
+| 場所 | 内容 |
+|---|---|
+| `crates/pine-core` | 文書の取り込み、改行、ルビ、縦書き、改ページなどの組版エンジン |
+| `crates/pine-ffi` | エンジンを iOS と Android から呼ぶための C ABI |
+| `sdk/apple`、`sdk/android` | アプリに組み込む表示部品 |
+| `sdk/tests` | SDK を外部のアプリとして使う検査 |
+| `examples/aozora` | 青空文庫の作品を読むアプリ「Pine文庫」 |
+| `examples/native` | 描画と組版を確かめるアプリ「Pine Native Demo」 |
+| `scripts` | ビルド、検査、計測のスクリプト |
+
+## はじめに試すこと
+
+Linux と Rust があれば、エンジンのテストを実行できます。
+
+```sh
+cargo test --workspace --locked
+```
+
+iOS のビルドと検査は GitHub Actions で行います。詳しくは[開発の手引き](docs/development.md)を参照してください。
+
+## ライセンス
+
+Pine のソースコードは [MIT ライセンス](LICENSE)で公開しています。SDK に含まれる外部ライブラリの条件は、配布物の `NOTICE.txt` に記載します。青空文庫などから取得する作品や端末のフォントには、それぞれの利用条件が適用されます。

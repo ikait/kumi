@@ -1,0 +1,12 @@
+// swift-tools-version: 5.9
+import PackageDescription
+
+let package = Package(
+    name: "Pine",
+    platforms: [.iOS(.v15)],
+    products: [.library(name: "Pine", targets: ["Pine"])],
+    targets: [
+        .binaryTarget(name: "PineFFI", path: "PineFFI.xcframework"),
+        .target(name: "Pine", dependencies: ["PineFFI"]),
+    ]
+)

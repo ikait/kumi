@@ -1,0 +1,27 @@
+{
+  "presets": [
+    {"name":"小説","values":{"writing-mode":"vertical-rl","font-family":"serif","font-size":"18","line-height":"1.75","text-align":"justify","--pine-punctuation":"compress-adjacent"}},
+    {"name":"文庫本","values":{"writing-mode":"vertical-rl","font-family":"serif","font-size":"15","line-height":"1.5","text-align":"justify","--pine-punctuation":"compress-adjacent","hanging-punctuation":"allow-end"}},
+    {"name":"Web記事","values":{"writing-mode":"horizontal-tb","font-family":"sans-serif","font-size":"17","line-height":"1.75","text-align":"start","--pine-mixed-spacing":"0.125"}}
+  ],
+  "fields": [
+    {"group":"書体と文字","id":"font-family","title":"書体","choices":["system","serif","sans-serif"],"labels":["標準","明朝体","ゴシック体"]},
+    {"id":"font-weight","title":"太さ","choices":["300","400","700"],"labels":["細字","標準","太字"],"initial":"400"},
+    {"id":"font-size","title":"文字サイズ","choices":["12","13","14","15","16","17","18","19","20","21","22","23","24","25","26","27","28","29","30","31","32"],"initial":"16"},
+    {"id":"letter-spacing","title":"字間","choices":["-0.05","0","0.05","0.1"],"labels":["狭い","標準","広い","より広い"],"initial":"0"},
+    {"id":"line-height","title":"行送り（文字サイズの倍率）","choices":["1.5","1.75","2.0","2.5"]},
+    {"group":"段落と組み方向","id":"writing-mode","title":"組み方向","choices":["horizontal-tb","vertical-rl"],"labels":["横書き","縦書き"]},
+    {"id":"text-align","title":"文字揃え","choices":["start","justify","center","end"],"labels":["行頭","両端","中央","行末"]},
+    {"id":"paragraphRows","title":"段落間隔","choices":["0","1","2"],"labels":["なし","1行","2行"]},
+    {"id":"text-indent","title":"字下げ（原文の空白に追加）","choices":["0","1","2"],"labels":["なし","1字","2字"]},
+    {"group":"日本語の組版","id":"line-break","title":"禁則処理","choices":["loose","normal","strict"],"labels":["緩い","標準","厳格"],"initial":"normal"},
+    {"id":"hanging-punctuation","title":"句読点のぶら下げ","choices":["none","allow-end"],"labels":["オフ","オン"]},
+    {"id":"--pine-punctuation","title":"連続する約物の詰め","choices":["full-width","compress-adjacent"],"labels":["オフ","オン"]},
+    {"id":"--pine-mixed-spacing","title":"和欧間の空き","choices":["0","0.125","0.25"],"labels":["なし","1/8字","1/4字"]},
+    {"id":"--pine-ruby-scale","title":"ルビの大きさ","choices":["0.375","0.4375","0.5","0.625"],"labels":["小","標準","半字","大"],"initial":"0.4375"},
+    {"id":"--pine-ruby-gap","title":"ルビと本文の間隔","choices":["0","0.0625","0.125"],"labels":["なし","1/16字","1/8字"]},
+    {"group":"表示と再生","id":"panes","title":"表示","choices":["0","1","2"],"labels":["スクロール","単ページ","見開き"]},
+    {"id":"copies","title":"文章量","choices":["1","10","100","1000"],"labels":["短編","1万字","10万字","100万字"]},
+    {"id":"speed","title":"自動スクロール","choices":["20","60","120","240"],"initial":"60"}
+  ]
+}

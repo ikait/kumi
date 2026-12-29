@@ -1,0 +1,69 @@
+name: PineLibrary
+options:
+  deploymentTarget:
+    iOS: "15.0"
+packages:
+  Pine:
+    path: ../../../dist/sdk/Pine
+targets:
+  PineLibrary:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+      - path: AppIcon.icon
+        buildPhase: resources
+      - ../../shared/ios/ReaderInteraction.swift
+      - path: ../assets
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: Pine
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.pine.aozora
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Pine文庫
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        SWIFT_VERSION: 5.0
+        TARGETED_DEVICE_FAMILY: "1,2"
+  PineLibraryTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - Tests
+      - path: ../tests/search.json
+        buildPhase: resources
+      - path: ../tests/annotations.json
+        buildPhase: resources
+    dependencies:
+      - target: PineLibrary
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.pine.aozora.tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: 5.0
+  PineLibraryUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: PineLibrary
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.pine.aozora.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: 5.0
+schemes:
+  PineLibrary:
+    build:
+      targets:
+        PineLibrary: all
+    test:
+      targets:
+        - PineLibraryTests
+        - PineLibraryUITests

@@ -1,0 +1,131 @@
+{
+  "schemaVersion": 1,
+  "runId": "dbde11eb-76f7-4bd7-a043-5fc71a59adbc",
+  "status": "failed",
+  "error": {
+    "stage": "layout",
+    "message": "native layout failed"
+  },
+  "platform": {
+    "name": "ios",
+    "osVersion": "26.5",
+    "deviceModel": "iPhone",
+    "isSimulatorOrEmulator": true
+  },
+  "profile": "scroll",
+  "fixture": {
+    "name": "long-xhtml-horizontal",
+    "repetitions": 64,
+    "utf8Sha256": "f195f468e11d59d06d2714374cfd4dacc8323d7e585c77f5a60015f69b1352d4"
+  },
+  "build": {
+    "gitRevision": "cbe0f21d7d52d6295d3de7fe67823317e8a6c750",
+    "gitTreeState": "clean",
+    "appVersion": "1.0",
+    "buildConfiguration": "Profile",
+    "ffiAbiVersion": 11,
+    "profileHarnessVersion": 1
+  },
+  "configuration": {
+    "warmupDurationNs": 2000000000,
+    "measureDurationNs": 10000000000,
+    "scrollSpeedLogicalPxPerSecond": 600.0,
+    "accessibilityCadenceNs": 250000000,
+    "sampleCapacity": 2944
+  },
+  "environment": {
+    "thermalState": null,
+    "lowPowerMode": null,
+    "powerSource": null
+  },
+  "display": {
+    "maximumRefreshRateHz": null,
+    "activeDisplayModeRefreshRateHz": null,
+    "observedEffectiveRefreshRateHz": null,
+    "requestedFrameRateRangeHz": {
+      "min": null,
+      "max": null,
+      "preferred": null
+    },
+    "cadenceSource": null,
+    "nominalPeriodNs": null,
+    "callbackStartOffsetNs": [],
+    "callbackIntervalNs": [],
+    "scheduledPeriodNs": [],
+    "displayModeId": [],
+    "displayModeRefreshRateHz": [],
+    "displayModeChangeCount": null,
+    "sampleOverflowCount": null,
+    "summaryMs": null,
+    "estimatedMissedPeriods": null,
+    "missedEstimateUnavailableReason": null
+  },
+  "scroll": {
+    "viewportWidthLogicalPx": null,
+    "viewportHeightLogicalPx": null,
+    "contentHeightLogicalPx": null,
+    "startOffsetLogicalPx": null,
+    "endOffsetLogicalPx": null,
+    "absoluteDistanceLogicalPx": null,
+    "drawStartOffsetNs": [],
+    "drawDurationNs": [],
+    "drawSampleOverflowCount": null,
+    "drawSummaryMs": null,
+    "visibleLookupStartOffsetNs": [],
+    "visibleLookupDurationNs": [],
+    "visibleLookupSampleOverflowCount": null,
+    "visibleLookupSummaryMs": null,
+    "drawCountByQuarter": []
+  },
+  "accessibility": {
+    "queryPairCount": null,
+    "queryPairStartOffsetNs": [],
+    "firstQueryDurationNs": [],
+    "cachedQueryDurationNs": [],
+    "itemCount": [],
+    "firstQueryExtractionDelta": [],
+    "cachedQueryExtractionDelta": [],
+    "sampleOverflowCount": null,
+    "firstQuerySummaryMs": null,
+    "cachedQuerySummaryMs": null,
+    "extractionAttemptDelta": null
+  },
+  "footprint": {
+    "metric": "unavailable",
+    "beforeWarmupBytes": null,
+    "afterMeasurementBytes": null,
+    "deltaBytes": null
+  },
+  "counters": {
+    "coreRelayoutAttemptDelta": null,
+    "hostShaperInvocationDelta": null,
+    "visibleBufferResizeDelta": null,
+    "verticalLayoutBuildDelta": null,
+    "imageDrawCount": null
+  },
+  "invariants": {
+    "noCoreRelayoutDuringMeasurement": null,
+    "noHostShapingDuringMeasurement": null,
+    "noAccessibilityExtractionInScrollProfile": null,
+    "noVisibleBufferGrowthAfterWarmup": null,
+    "displayAndDrawSamplesPresent": null,
+    "drawPresentInEveryQuarter": null,
+    "drawToCallbackRatioAtLeastHalf": null,
+    "scrollDistancePositive": null,
+    "accessibilityPairsPresentInEveryQuarter": null,
+    "firstQueriesExtractOneNonEmptyTree": null,
+    "cachedQueriesReuseExtraction": null
+  },
+  "baselineEligibility": {
+    "physicalDevice": null,
+    "lowPowerModeDisabled": null,
+    "cleanGitTree": null,
+    "displayModeStable": null,
+    "requestedOrScheduledCadenceAtLeast115Hz": null,
+    "eligibleFor120HzBaseline": null
+  },
+  "measurementNotes": [
+    "callback intervals are not panel presentation timestamps",
+    "probe overhead is not subtracted"
+  ]
+}
