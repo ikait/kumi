@@ -44,13 +44,17 @@ jobs:
           scripts/setup-ci-android.sh
           rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
       - name: Package SDK
-        run: scripts/package-sdk.sh
+        run: |
+          scripts/package-sdk.sh
+          # 成果物はワイルドカードより下の階層を保つため、版のフォルダーを外に出してから保存する。
+          mkdir -p dist/upload
+          cp dist/sdk/release-*/*.zip dist/upload/
       - name: Package unsigned iOS demo
         run: scripts/package-demo-ios.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sdk
-          path: dist/sdk/release-*/*.zip
+          path: dist/upload/*.zip
           if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
