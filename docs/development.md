@@ -143,6 +143,8 @@ gh run download 実行の番号 -n demo-ios-screens -D .tmp/ios-screens
 2. ファイル名の iOS の版に合わせて `examples/native/goldens/ios-版/` を作り、2枚を名前を変えずに置く。古い版のフォルダーは消す。
 3. コミットして push し、`demo-ios` と `reading` が通ることを確認する。
 
+基準画像は、端末の言語が日本語のときの画像である。日本語がない設定では、同じ文章でも漢字やかなの字形が変わり、比較に失敗する。CI では `scripts/boot-ios-simulator.sh` が日本語に設定する。
+
 CI の iOS と同じ版の基準画像がないときは、保存済みのうち最も新しい版と比べる。
 
 ## CI の安全
