@@ -13,7 +13,7 @@ Pine は、日本語の縦書きと横書きを iOS と Android で表示する�
 | 設計の理由を知る | [設計判断](docs/design-decisions.md) |
 | C ABI を使う、変更する | [C ABI](docs/native-ffi-builds.md) |
 | 性能を測る | [性能の計測](docs/performance-benchmark.md) |
-| 配布物を作る | [SDK の配布](docs/sdk-release.md) |
+| 配布物を作る | [SDK とデモの配布](docs/sdk-release.md) |
 
 ## フォルダーの構成
 
