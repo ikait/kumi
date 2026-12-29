@@ -245,6 +245,7 @@ enum PineNativeGoldenCapture {
             )
             try verifyDiffAlgorithm()
             try verifyVerticalMarks()
+            try verifyJapaneseGlyphs()
             try verifyStrictUtf8AndActionValidation()
             try verifyTouchActionsAndGenerationSafety()
             try verifyInteractiveAccessibilityActions()
@@ -1892,6 +1893,29 @@ enum PineNativeGoldenCapture {
                     throw GoldenError.message("縦書き \(family) \(mark) の墨が右上にない \(ink)")
                 }
             }
+        }
+    }
+
+    // 字形の違いは画面全体の画像差分の許容値に埋もれることがあるため、選ばれた書体も調べる。
+    private static func verifyJapaneseGlyphs() throws {
+        func fontName(_ attributes: [NSAttributedString.Key: Any]) throws -> String {
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: "直", attributes: attributes))
+            guard let run = (CTLineGetGlyphRuns(line) as NSArray).firstObject,
+                  let font = (CTRunGetAttributes(run as! CTRun) as NSDictionary)[kCTFontAttributeName] else {
+                throw GoldenError.message("漢字の書体を取得できない")
+            }
+            return CTFontCopyPostScriptName(font as! CTFont) as String
+        }
+        let language = Locale.preferredLanguages.first ?? ""
+        let plain = try fontName([.font: UIFont.systemFont(ofSize: 16)])
+        // 言語の設定が効いていなければ、この後の比較は何も確かめたことにならない。
+        guard plain.contains("Hira") == language.hasPrefix("ja") else {
+            throw GoldenError.message("言語 \(language) の設定が書体に反映されていない: \(plain)")
+        }
+        let body = try fontName(PineNativeTextView().textAttributes(
+            fontFamily: "system", fontSize: 16, fontWeight: 400, colorRgba: 0x0000_00ff))
+        guard body.contains("Hira") else {
+            throw GoldenError.message("言語 \(language) の本文が日本語の字形ではない: \(body)")
         }
     }
 

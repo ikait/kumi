@@ -96,24 +96,32 @@ done
 codesign --force --sign - "${APP_DIR}" >/dev/null
 xcrun simctl install "${DEVICE}" "${APP_DIR}"
 DATA_DIR="$(xcrun simctl get_app_container "${DEVICE}" "${BUNDLE_ID}" data)"
-rm -rf "${DATA_DIR}/Documents/native-goldens"
-
-xcrun simctl launch "${DEVICE}" "${BUNDLE_ID}" --pine-capture-goldens >/dev/null
-
 STATUS_FILE="${DATA_DIR}/Documents/native-goldens/status.json"
-for _ in $(seq 1 600); do
-  [[ -f "${STATUS_FILE}" ]] && break
-  sleep 0.1
+
+# 端末の言語に日本語がなくても、同じ基準画像と一致することを確かめる。
+FAILED=0
+for LANGUAGE in ja-JP en-US; do
+  rm -rf "${DATA_DIR}/Documents/native-goldens"
+  xcrun simctl launch --terminate-running-process "${DEVICE}" "${BUNDLE_ID}" \
+    --pine-capture-goldens -AppleLanguages "(${LANGUAGE})" >/dev/null
+  for _ in $(seq 1 600); do
+    [[ -f "${STATUS_FILE}" ]] && break
+    sleep 0.1
+  done
+  if [[ ! -f "${STATUS_FILE}" ]]; then
+    echo "iOS golden capture did not produce status.json (${LANGUAGE})" >&2
+    exit 1
+  fi
+  # 合わなかった画像も、確認と基準画像の更新に使えるように残す。
+  OUTPUT="${CAPTURE_DIR}"
+  [[ "${LANGUAGE}" == ja-JP ]] || OUTPUT="${CAPTURE_DIR}/${LANGUAGE}"
+  cp -R "${DATA_DIR}/Documents/native-goldens" "${OUTPUT}"
+  echo "${LANGUAGE}:"
+  cat "${STATUS_FILE}"
+  echo
+  [[ "$(plutil -extract status raw -o - "${STATUS_FILE}")" == "passed" ]] || FAILED=1
 done
-if [[ ! -f "${STATUS_FILE}" ]]; then
-  echo "iOS golden capture did not produce status.json" >&2
-  exit 1
-fi
-# 合わなかった画像も、確認と基準画像の更新に使えるように残す。
-cp -R "${DATA_DIR}/Documents/native-goldens" "${CAPTURE_DIR}"
-cat "${STATUS_FILE}"
-echo
-if [[ "$(plutil -extract status raw -o - "${STATUS_FILE}")" != "passed" ]]; then
+if [[ "${FAILED}" != 0 ]]; then
   exit 1
 fi
 
