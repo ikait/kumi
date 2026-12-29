@@ -65,6 +65,7 @@ class ConsumerActivity : Activity() {
         val attributed = dev.pine.PineAttributedText(value)
         check(attributed.xhtml.contains("傘&amp;雨") && attributed.spanned.toString() == value.toString())
         verifySystemTextSize()
+        verifyJapaneseGlyphs()
         verifyBook(intent.getBooleanExtra("vertical", false))
         verifyEpub(intent.getBooleanExtra("vertical", false))
         verifyScaledBook(intent.getBooleanExtra("vertical", false))
@@ -142,6 +143,40 @@ class ConsumerActivity : Activity() {
         if (intent.getBooleanExtra("chapters", false)) loadSample(0)
         else {
             start()
+        }
+    }
+
+    /** 端末の言語に日本語がなくても、本文は日本語の字形で表示する。 */
+    private fun verifyJapaneseGlyphs() {
+        val density = resources.displayMetrics.density
+        val side = (120 * density).toInt()
+        val exact = View.MeasureSpec.makeMeasureSpec(side, View.MeasureSpec.EXACTLY)
+        fun image(draw: (Canvas) -> Unit) =
+            Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888).also { draw(Canvas(it)) }
+        fun body(direction: PineTextStyle.Direction) = image { canvas ->
+            val view = PineTextView(this)
+            view.style = PineTextStyle(writingMode = direction)
+            view.setXhtml("<body><p>直<ruby>骨<rt>直</rt></ruby>、海。</p></body>")
+            view.measure(exact, exact)
+            view.layout(0, 0, side, side)
+            view.draw(canvas)
+        }
+        fun plain() = image { canvas ->
+            canvas.drawText("直", 0f, side / 2f, android.graphics.Paint().apply { textSize = 24 * density })
+        }
+        val original = android.os.LocaleList.getDefault()
+        try {
+            val (japanese, english) = listOf("ja-JP", "en-US").map { tag ->
+                android.os.LocaleList.setDefault(android.os.LocaleList.forLanguageTags(tag))
+                plain() to PineTextStyle.Direction.entries.map(::body)
+            }
+            // 言語を指定しない文字が変わらなければ、この確認は何も確かめたことにならない。
+            check(!japanese.first.sameAs(english.first)) { "the default locale does not affect glyphs" }
+            japanese.second.zip(english.second).forEachIndexed { index, (expected, actual) ->
+                check(expected.sameAs(actual)) { "${PineTextStyle.Direction.entries[index]}: glyphs depend on the locale" }
+            }
+        } finally {
+            android.os.LocaleList.setDefault(original)
         }
     }
 

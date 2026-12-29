@@ -19,6 +19,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeProvider
+import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -121,8 +122,10 @@ class PineNativeTextView @JvmOverloads constructor(
         )
     }
     private val hostShaper = PineNativeRendererSample.AndroidPaintHostShaper(displayDensity)
-    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    // 漢字の字形は端末の言語設定で変わる。計測と同じく、本文の言語を指定する。
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textLocale = Locale.JAPANESE }
     private val verticalTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textLocale = Locale.JAPANESE
         textAlign = Paint.Align.CENTER
         fontFeatureSettings = "'vert' 1"
     }

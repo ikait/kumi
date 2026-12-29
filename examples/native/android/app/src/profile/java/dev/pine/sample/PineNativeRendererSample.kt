@@ -3,6 +3,7 @@ package dev.pine.sample
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.Build
+import java.util.Locale
 
 class PineNativeRendererSample {
     data class AccessibilityItem(
@@ -79,7 +80,7 @@ class PineNativeRendererSample {
     class AndroidPaintHostShaper(
         private val displayDensity: Float = 1f,
     ) : HostShaper {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textLocale = Locale.JAPANESE }
 
         init {
             require(displayDensity > 0f)

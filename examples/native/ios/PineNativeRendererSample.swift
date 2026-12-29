@@ -2281,6 +2281,11 @@ public enum PineNativeRendererError: Error {
 #if canImport(CoreText)
 private let nativeShapeRun: PineShapeRunFn = coreTextShapeRun
 
+// 漢字やかなを含まない書体の代わりは、端末の言語設定で選ばれる。日本語がない端末でも
+// 日本語の字形になるよう、計測と描画の両方で本文の言語を指定する。
+private let languageKey = NSAttributedString.Key(kCTLanguageAttributeName as String)
+private let language = "ja"
+
 private let coreTextShapeRun: PineShapeRunFn = { request, glyphsPtr, glyphsCapacity, counter in
     counter?.assumingMemoryBound(to: Int.self).pointee += 1
     guard let text = try? strictString(
@@ -2303,6 +2308,7 @@ private let coreTextShapeRun: PineShapeRunFn = { request, glyphsPtr, glyphsCapac
                 for: request,
                 family: family
             ),
+            languageKey: language,
         ]
     )
     let line = CTLineCreateWithAttributedString(attributed)
@@ -3166,6 +3172,7 @@ public final class PineNativeTextView: UIView, PineNativeDrawSink {
         [
             .font: uiFont(family: fontFamily, size: fontSize, weight: fontWeight),
             .foregroundColor: uiColor(rgba: colorRgba),
+            languageKey: language,
         ]
     }
 
