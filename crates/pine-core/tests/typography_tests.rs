@@ -593,3 +593,14 @@ fn justification_widens_mixed_gaps_before_ideographs() {
         assert!((gap(1) - gap(0) - 4.).abs() < 0.01, "{r:?}");
     }
 }
+
+#[test]
+fn mixed_spacing_applies_only_next_to_japanese_text() {
+    let pen = |text: &str| {
+        let html = format!("<p>{text}</p>");
+        last_pen(&layout(&html, "text-autospace:normal", false, 160.), false)
+    };
+    assert_eq!(pen("A漢B"), 2.25);
+    assert_eq!(pen("A\u{f900}B"), 2.25);
+    assert_eq!(pen("A\u{ac00}B"), 2.);
+}
