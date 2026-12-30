@@ -1,4 +1,3 @@
-import CoreText
 import Pine
 import UIKit
 import SwiftUI
@@ -64,20 +63,6 @@ final class Consumer: UIResponder, UIWindowSceneDelegate {
 
     private struct Failure: Error { let message: String }
 
-    private func fontDiagnostics() -> [String] {
-        ["HiraginoSans-W3", "HiraMinProN-W3"].map { name in
-            guard let font = UIFont(name: name, size: 16) else { return "\(name): missing" }
-            func tags(_ table: Int) -> String {
-                guard let data = CTFontCopyTable(font as CTFont, CTFontTableTag(table), []) as Data? else { return "none" }
-                let found = ["kana", "hani", "DFLT", "JAN ", "palt", "vpal", "vert"].filter {
-                    data.range(of: Data($0.utf8)) != nil
-                }
-                return "\(data.count) bytes \(data.prefix(10).map { String($0, radix: 16) }) \(found)"
-            }
-            return "\(name): \(font.fontName) GPOS \(tags(kCTFontTableGPOS)) GSUB \(tags(kCTFontTableGSUB))"
-        }
-    }
-
     private func record(_ result: String) throws {
         let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         try result.write(to: url.appendingPathComponent("status"), atomically: true, encoding: .utf8)
@@ -104,23 +89,23 @@ final class Consumer: UIResponder, UIWindowSceneDelegate {
             try label.setXhtml("<body style='writing-mode:\(direction);column-count:2'><p>雨の停車場</p></body>")
             precondition(label.sizeThatFits(CGSize(width: 160, height: 160)) == CGSize(width: 160, height: 160))
         }
-        // 全角なら一行に入らない長さにし、書体の palt と vpal が読めて一行に収まることを確かめる。
-        var failures: [String] = []
+        // 書体の palt と vpal が読めていれば、一行に収まる長さが短くなる。
+        // Core Text は横書きの字間を kern で詰めるので、全角の合計とは比べない。
         for (direction, feature) in [("horizontal-tb", "palt"), ("vertical-rl", "vpal")] {
-            for (settings, expected) in [("normal", CGFloat(48)), ("\"\(feature)\"", 24)] {
+            let vertical = direction == "vertical-rl"
+            let lengths = try ["normal", "\"\(feature)\""].map { settings -> CGFloat in
                 label.style.styleSheet = """
                 body { writing-mode: \(direction); font-family: HiraginoSans-W3; font-feature-settings: \(settings) }
                 """
                 try label.setXhtml("<body><p>ノートイノートイノト</p></body>")
-                let vertical = direction == "vertical-rl"
-                let size = label.sizeThatFits(CGSize(width: vertical ? 0 : 158, height: vertical ? 158 : 0))
-                if (vertical ? size.width : size.height) != expected {
-                    failures.append("\(direction) \(settings): \(size)")
-                }
+                return stride(from: CGFloat(80), through: 176, by: 1).first { length in
+                    let size = label.sizeThatFits(CGSize(width: vertical ? 0 : length, height: vertical ? length : 0))
+                    return (vertical ? size.width : size.height) == 24
+                } ?? 0
             }
-        }
-        if !failures.isEmpty {
-            throw Failure(message: (failures + fontDiagnostics()).joined(separator: "\n"))
+            guard lengths[1] > 0, lengths[0] - lengths[1] >= 4 else {
+                throw Failure(message: "\(direction): \(lengths)")
+            }
         }
         label.style = PineTextStyle()
         let value = NSAttributedString(string: "傘&雨", attributes: [.link: "https://example.org/"])
