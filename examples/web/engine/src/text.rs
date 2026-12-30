@@ -20,6 +20,8 @@ pub struct Shaped {
     pub y: f32,
     /// 渡した文字列の先頭からのバイト数。
     pub at: usize,
+    /// この字形に結び付ける文字の終わり。一つの文字が複数の字形になるときは、最初の字形だけに結び付ける。
+    pub end: usize,
 }
 
 pub struct Face {
@@ -68,7 +70,7 @@ impl Face {
         }
         let em = f32::from(self.font.units_per_em().max(1));
         let glyphs = buffer.glyph_infos().iter().zip(buffer.glyph_positions());
-        glyphs
+        let mut shaped: Vec<_> = glyphs
             .map(|(info, position)| Shaped {
                 id: info.glyph_id,
                 advance: if vertical {
@@ -79,8 +81,20 @@ impl Face {
                 x: position.x_offset as f32 / em,
                 y: position.y_offset as f32 / em,
                 at: info.cluster as usize,
+                end: text.len(),
             })
-            .collect()
+            .collect();
+        // 濁点を結合した文字などは、複数の文字が一つの字形になる。
+        for i in 1..shaped.len() {
+            shaped[i - 1].end = shaped[i].at;
+        }
+        for i in (1..shaped.len()).rev() {
+            if shaped[i - 1].at == shaped[i].at {
+                shaped[i - 1].end = shaped[i].end;
+                shaped[i].end = shaped[i].at;
+            }
+        }
+        shaped
     }
 
     /// 縦書きで立てて置く文字か。横倒しの文字でも、縦組み用の字形があれば立てて置く。

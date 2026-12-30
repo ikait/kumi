@@ -127,16 +127,10 @@ impl Sheet<'_> {
         size: f32,
         sideways: bool,
     ) {
-        // 一つの文字が複数の字形になるときは、最初の字形だけに文字を結び付ける。
-        let first = self
-            .page
-            .glyphs
-            .last()
-            .is_none_or(|last| last.text.is_empty())
-            || glyph.advance != 0.;
-        let c = text[glyph.at..].chars().next();
+        let text = &text[glyph.at..glyph.end];
         if glyph.id == 0 {
-            self.missing.extend(c.filter(|c| !c.is_whitespace()));
+            self.missing
+                .extend(text.chars().filter(|c| !c.is_whitespace()));
         }
         let (dx, dy) = if sideways {
             (glyph.y, glyph.x)
@@ -150,7 +144,7 @@ impl Sheet<'_> {
             y: self.origin.1 + (y + dy * size) * self.scale,
             size: size * self.scale,
             sideways,
-            text: c.filter(|_| first).map(String::from).unwrap_or_default(),
+            text: text.into(),
         });
     }
 
@@ -360,6 +354,10 @@ fn stylesheet(options: &Options, body: &str) -> String {
     )
 }
 
+fn page_number_size(options: &Options) -> f32 {
+    (options.font_size * 0.85).clamp(6., 12.)
+}
+
 pub fn compose(options: &Options, faces: &Faces) -> Result<Composed, String> {
     let range = |value: f32, low: f32, high: f32, name: &str| {
         if (low..=high).contains(&value) {
@@ -379,6 +377,13 @@ pub fn compose(options: &Options, faces: &Faces) -> Result<Composed, String> {
         options.margin_side,
     ] {
         range(margin, 0., 200., "余白")?;
+    }
+    // 番号が本文に重なったり、用紙の端で切れたりしない余白を求める。
+    let needed = (page_number_size(options) * 1.5 / POINTS_PER_MM).ceil();
+    if options.page_numbers && options.margin_bottom < needed {
+        return Err(format!(
+            "ページ番号を付けるには、下の余白を {needed} mm 以上にしてください。"
+        ));
     }
     let (width, height) = (
         options.width * POINTS_PER_MM,
@@ -530,7 +535,7 @@ pub fn compose(options: &Options, faces: &Faces) -> Result<Composed, String> {
                 .get(body_face)
                 .map(|face| face.shape(&text, false, None))
                 .unwrap_or_default();
-            let size = (options.font_size * 0.85).clamp(6., 12.);
+            let size = page_number_size(options);
             let advance: f32 = glyphs.iter().map(|glyph| glyph.advance).sum::<f32>() * size;
             sheet.origin = (0., 0.);
             sheet.scale = 1.;

@@ -114,10 +114,30 @@ fn unusable_settings_are_explained() {
         (json!({ "width": -1 }), "用紙の幅"),
         (json!({ "fontSize": 100 }), "文字の大きさ"),
         (json!({ "marginSide": 80 }), "余白"),
+        (
+            json!({ "marginBottom": 0, "pageNumbers": true }),
+            "ページ番号",
+        ),
     ] {
         let options = serde_json::from_value(options("本文", changes)).unwrap();
         let error = compose(&options, &faces).map(|_| ()).unwrap_err();
         assert!(error.contains(message), "{error}");
+    }
+}
+
+#[test]
+fn joined_characters_keep_their_text() {
+    for vertical in [true, false] {
+        let changes = json!({ "vertical": vertical });
+        let options =
+            serde_json::from_value(options("か\u{3099}き《は\u{309a}》", changes)).unwrap();
+        let composed = compose(&options, &faces()).unwrap();
+        let text: String = composed.pages[0]
+            .glyphs
+            .iter()
+            .map(|glyph| glyph.text.as_str())
+            .collect();
+        assert!(text.contains("か\u{3099}") && text.contains('き'), "{text}");
     }
 }
 
