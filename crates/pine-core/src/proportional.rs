@@ -71,41 +71,72 @@ impl<'a> FontTables<'a> {
         vertical: bool,
     ) -> impl Iterator<Item = Trim> + 'b {
         let vert = if vertical {
-            subtables(self.gsub, b"vert", 1, 7)
+            lookups(self.gsub, b"vert", 1, 7)
         } else {
             vec![]
         };
         let tag = if vertical { b"vpal" } else { b"palt" };
-        let metrics = subtables(self.gpos, tag, 1, 9);
+        let metrics = lookups(self.gpos, tag, 1, 9);
         let em = f32::from(self.units_per_em.max(1));
         glyphs.iter().map(move |&glyph| {
             let Ok(glyph) = u16::try_from(glyph) else {
                 return Trim::default();
             };
-            let glyph = vert
+            // 一つの参照表では最初に合う副表だけを使い、別の参照表の結果は重ねる。
+            let glyph = vert.iter().fold(glyph, |glyph, tables| {
+                let found = tables.iter().find_map(|table| substitute(table, glyph));
+                found.unwrap_or(glyph)
+            });
+            let (placement, advance) = metrics
                 .iter()
-                .find_map(|table| substitute(table, glyph))
-                .unwrap_or(glyph);
-            metrics
-                .iter()
-                .find_map(|table| adjustment(table, glyph, vertical))
-                .map_or(Trim::default(), |(placement, advance)| Trim {
-                    start: -placement / em,
-                    end: (placement - advance) / em,
+                .filter_map(|tables| {
+                    tables
+                        .iter()
+                        .find_map(|table| adjustment(table, glyph, vertical))
                 })
+                .fold((0., 0.), |sum, value| (sum.0 + value.0, sum.1 + value.1));
+            Trim {
+                // 値がないときに -0 を返さない。
+                start: 0. - placement / em,
+                end: (placement - advance) / em,
+            }
         })
     }
 }
 
-/// 機能が使う参照表のうち、指定した種類の副表。拡張形式は中身まで進める。
-/// 文字体系と言語による違いは字幅の情報にないので、区別しない。
-fn subtables<'a>(data: &'a [u8], tag: &[u8; 4], kind: u16, extension: u16) -> Vec<&'a [u8]> {
-    let mut out = vec![];
-    let mut seen = vec![];
-    let (Some(features), Some(lookups)) = (table(data, 6), table(data, 8)) else {
-        return out;
+/// 日本語の文章に使う機能の番号。同じ機能でも、文字体系や言語ごとに別の参照表を持つ書体がある。
+/// すべてを合わせると二重に詰まるので、OS の字形処理と同じ優先順で一組だけを選ぶ。
+fn japanese_features(data: &[u8]) -> Option<Vec<usize>> {
+    let scripts = table(data, 4)?;
+    let find = |list: &'_ [u8], base: usize, count: u16, tag: &[u8; 4]| {
+        (0..usize::from(count))
+            .map(|i| base + 6 * i)
+            .find(|&at| list.get(at..at + 4) == Some(tag))
     };
-    for i in 0..usize::from(u16_at(features, 0).unwrap_or(0)) {
+    let count = u16_at(scripts, 0)?;
+    let record = [b"kana", b"hani", b"DFLT", b"latn"]
+        .into_iter()
+        .find_map(|tag| find(scripts, 2, count, tag))?;
+    let script = table(scripts, record + 4)?;
+    let language = match find(script, 4, u16_at(script, 2)?, b"JAN ") {
+        Some(record) => table(script, record + 4)?,
+        None if u16_at(script, 0)? != 0 => table(script, 0)?,
+        None => return None,
+    };
+    (0..usize::from(u16_at(language, 4)?))
+        .map(|i| u16_at(language, 6 + 2 * i).map(usize::from))
+        .collect()
+}
+
+/// 機能が使う参照表を適用する順に並べ、それぞれの副表を返す。拡張形式は中身まで進める。
+fn lookups<'a>(data: &'a [u8], tag: &[u8; 4], kind: u16, extension: u16) -> Vec<Vec<&'a [u8]>> {
+    let (Some(chosen), Some(features), Some(list)) =
+        (japanese_features(data), table(data, 6), table(data, 8))
+    else {
+        return vec![];
+    };
+    let mut indices = std::collections::BTreeSet::new();
+    for i in chosen {
         let record = 2 + 6 * i;
         if features.get(record..record + 4) != Some(tag) {
             continue;
@@ -113,29 +144,26 @@ fn subtables<'a>(data: &'a [u8], tag: &[u8; 4], kind: u16, extension: u16) -> Ve
         let Some(feature) = table(features, record + 4) else {
             continue;
         };
-        for j in 0..usize::from(u16_at(feature, 2).unwrap_or(0)) {
-            let Some(index) = u16_at(feature, 4 + 2 * j).filter(|index| !seen.contains(index))
-            else {
-                continue;
-            };
-            seen.push(index);
-            let Some(lookup) = table(lookups, 2 + 2 * usize::from(index)) else {
-                continue;
-            };
-            let found = u16_at(lookup, 0);
-            for k in 0..usize::from(u16_at(lookup, 4).unwrap_or(0)) {
-                let Some(sub) = table(lookup, 6 + 2 * k) else {
-                    continue;
-                };
-                if found == Some(kind) {
-                    out.push(sub);
-                } else if found == Some(extension) && u16_at(sub, 2) == Some(kind) {
-                    out.extend(u32_at(sub, 4).and_then(|at| sub.get(at..)));
-                }
-            }
-        }
+        let count = usize::from(u16_at(feature, 2).unwrap_or(0));
+        indices.extend((0..count).map_while(|j| u16_at(feature, 4 + 2 * j)));
     }
-    out
+    let subtables = |index: u16| {
+        let lookup = table(list, 2 + 2 * usize::from(index))?;
+        let found = u16_at(lookup, 0)?;
+        let count = usize::from(u16_at(lookup, 4)?);
+        let tables = (0..count).filter_map(|k| {
+            let sub = table(lookup, 6 + 2 * k)?;
+            if found == kind {
+                Some(sub)
+            } else if found == extension && u16_at(sub, 2) == Some(kind) {
+                sub.get(u32_at(sub, 4)?..)
+            } else {
+                None
+            }
+        });
+        Some(tables.collect())
+    };
+    indices.into_iter().filter_map(subtables).collect()
 }
 
 /// 字形が対象の一覧の何番目にあるか。
@@ -211,15 +239,58 @@ mod tests {
         values.iter().flat_map(|v| v.to_be_bytes()).collect()
     }
 
-    /// 機能を一つ、参照表を一つだけ持つ表。
-    fn layout(tag: &[u8; 4], kind: u16, sub: &[u16]) -> Vec<u8> {
-        let mut out = be(&[1, 0, 0, 10, 24, 1]);
-        out.extend(tag);
-        out.extend(be(&[8, 0, 1, 0]));
-        // 参照表の一覧。
-        out.extend(be(&[1, 4, kind, 0, 1, 8]));
-        out.extend(be(sub));
+    /// 日本語用と既定の文字体系を持つ表。日本語用は先頭の linked 個の参照表を使い、
+    /// 既定は最後の参照表だけを使う。
+    fn layout(tag: &[u8; 4], kind: u16, linked: u16, subs: &[&[u16]]) -> Vec<u8> {
+        let count = subs.len() as u16;
+        let mut scripts = be(&[2]);
+        scripts.extend(b"DFLT");
+        scripts.extend(be(&[14]));
+        scripts.extend(b"kana");
+        scripts.extend(be(&[26]));
+        for feature in [1, 0] {
+            scripts.extend(be(&[4, 0, 0, 0xffff, 1, feature]));
+        }
+        let mut features = be(&[2]);
+        for at in [14, 18 + 2 * linked] {
+            features.extend(tag);
+            features.extend(be(&[at]));
+        }
+        features.extend(be(&[0, linked]));
+        features.extend(be(&(0..linked).collect::<Vec<_>>()));
+        features.extend(be(&[0, 1, count - 1]));
+        let (mut offsets, mut tables) = (vec![count], vec![]);
+        for sub in subs {
+            offsets.push(2 + 2 * count + tables.len() as u16);
+            tables.extend(be(&[kind, 0, 1, 8]));
+            tables.extend(be(sub));
+        }
+        let feature_at = 10 + scripts.len() as u16;
+        let mut out = be(&[1, 0, 10, feature_at, feature_at + features.len() as u16]);
+        out.extend(scripts);
+        out.extend(features);
+        out.extend(be(&offsets));
+        out.extend(tables);
         out
+    }
+
+    #[test]
+    fn adds_lookups_of_the_japanese_script_only() {
+        // 日本語用の二つの参照表は重ね、既定の文字体系だけが使う三つめは加えない。
+        let sub = |advance: i16| [1, 8, 4, advance as u16, 1, 1, 5];
+        let gpos = layout(b"palt", 1, 2, &[&sub(-100), &sub(-200), &sub(-400)]);
+        let font = FontTables {
+            gpos: &gpos,
+            gsub: &[],
+            units_per_em: 1000,
+        };
+        assert_eq!(
+            font.trims(&[5], false).next(),
+            Some(Trim {
+                start: 0.,
+                end: 0.3
+            })
+        );
     }
 
     #[test]
@@ -228,7 +299,8 @@ mod tests {
         let gpos = layout(
             b"palt",
             1,
-            &[
+            1,
+            &[&[
                 2,
                 16,
                 5,
@@ -241,7 +313,7 @@ mod tests {
                 2,
                 5,
                 9,
-            ],
+            ]],
         );
         let font = FontTables {
             gpos: &gpos,
@@ -270,8 +342,13 @@ mod tests {
     #[test]
     fn vertical_values_belong_to_the_vertical_form() {
         // 縦組み用の字形 105 が、上へ 60、送りを 200 減らす値を持つ。
-        let gpos = layout(b"vpal", 1, &[1, 10, 10, 60, -200i16 as u16, 1, 1, 105]);
-        let gsub = layout(b"vert", 1, &[1, 6, 100, 2, 1, 5, 5, 0]);
+        let gpos = layout(
+            b"vpal",
+            1,
+            1,
+            &[&[1, 10, 10, 60, -200i16 as u16, 1, 1, 105]],
+        );
+        let gsub = layout(b"vert", 1, 1, &[&[1, 6, 100, 2, 1, 5, 5, 0]]);
         let font = FontTables {
             gpos: &gpos,
             gsub: &gsub,
@@ -288,7 +365,7 @@ mod tests {
 
     #[test]
     fn broken_tables_give_no_trim() {
-        let gpos = layout(b"palt", 1, &[2, 16, 5, 2, 1, 2, 3, 4, 1, 2, 5, 9]);
+        let gpos = layout(b"palt", 1, 1, &[&[2, 16, 5, 2, 1, 2, 3, 4, 1, 2, 5, 9]]);
         for len in 0..gpos.len() {
             let font = FontTables {
                 gpos: &gpos[..len],
