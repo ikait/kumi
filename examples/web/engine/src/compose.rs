@@ -1,0 +1,553 @@
+//! 文章と設定から、ページごとの字形の位置を決める。画面と PDF は、この結果だけを使って描く。
+
+use pine_core::display_list::DisplayItem;
+use pine_core::geometry::Rect;
+use pine_core::import::{DocumentAdapter, XhtmlAdapter};
+use pine_core::layout::{LayoutEngine, ViewportSpec};
+use pine_core::style::{ResolvedStyle, WritingMode};
+use serde::Deserialize;
+
+use crate::markup;
+use crate::text::{Faces, Shaped};
+
+const POINTS_PER_MM: f32 = 72. / 25.4;
+/// pine-core の CSS は文字の大きさを 12〜32 に限る。印刷では小さい文字も使うので、
+/// 本文を常にこの大きさで組み、紙面に置くときに拡大または縮小する。
+const BODY: f32 = 16.;
+/// 段と段の間。本文の文字の大きさに対する倍率。
+const COLUMN_GAP: f32 = 2.;
+/// 区切りの線の太さ。
+const RULE: f32 = 0.4;
+/// 横書きの文字の、行の中央から基線までの距離。
+const BASELINE: f32 = 0.38;
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Options {
+    pub text: String,
+    pub vertical: bool,
+    /// 紙面の寸法と余白は mm、文字の大きさは pt。
+    pub width: f32,
+    pub height: f32,
+    pub margin_top: f32,
+    pub margin_bottom: f32,
+    pub margin_side: f32,
+    pub font_size: f32,
+    pub line_height: f32,
+    pub columns: usize,
+    pub sans: bool,
+    pub sans_headings: bool,
+    pub justify: bool,
+    pub indent: bool,
+    pub proportional: bool,
+    pub hanging: bool,
+    pub page_numbers: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            text: String::new(),
+            vertical: true,
+            width: 148.,
+            height: 210.,
+            margin_top: 20.,
+            margin_bottom: 20.,
+            margin_side: 18.,
+            font_size: 10.,
+            line_height: 1.75,
+            columns: 1,
+            sans: false,
+            sans_headings: false,
+            justify: true,
+            indent: true,
+            proportional: false,
+            hanging: false,
+            page_numbers: true,
+        }
+    }
+}
+
+/// 紙面に置いた一つの字形。位置は紙面の左上から測った pt。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Placed {
+    pub face: usize,
+    pub glyph: u32,
+    pub x: f32,
+    pub y: f32,
+    pub size: f32,
+    /// 右に 90 度倒す。
+    pub sideways: bool,
+    pub text: String,
+}
+
+#[derive(Debug, Default)]
+pub struct Page {
+    pub glyphs: Vec<Placed>,
+    /// 区切りの線。左、上、幅、高さ。
+    pub rules: Vec<[f32; 4]>,
+}
+
+#[derive(Debug)]
+pub struct Composed {
+    pub width: f32,
+    pub height: f32,
+    pub title: Option<String>,
+    pub pages: Vec<Page>,
+    /// 書体に字形がない文字。
+    pub missing: Vec<char>,
+}
+
+/// 一行の中の一文字が占める枠の中央。傍点を付けるために使う。
+struct Cell {
+    x: f32,
+    y: f32,
+    size: f32,
+    mark: bool,
+}
+
+struct Sheet<'a> {
+    faces: &'a Faces,
+    page: Page,
+    cells: Vec<Cell>,
+    missing: &'a mut std::collections::BTreeSet<char>,
+    origin: (f32, f32),
+    scale: f32,
+}
+
+impl Sheet<'_> {
+    #[allow(clippy::too_many_arguments)]
+    fn put(
+        &mut self,
+        face: usize,
+        text: &str,
+        glyph: &Shaped,
+        x: f32,
+        y: f32,
+        size: f32,
+        sideways: bool,
+    ) {
+        let text = &text[glyph.at..glyph.end];
+        if glyph.id == 0 {
+            self.missing
+                .extend(text.chars().filter(|c| !c.is_whitespace()));
+        }
+        let (dx, dy) = if sideways {
+            (glyph.y, glyph.x)
+        } else {
+            (glyph.x, -glyph.y)
+        };
+        self.page.glyphs.push(Placed {
+            face,
+            glyph: glyph.id,
+            x: self.origin.0 + (x + dx * size) * self.scale,
+            y: self.origin.1 + (y + dy * size) * self.scale,
+            size: size * self.scale,
+            sideways,
+            text: text.into(),
+        });
+    }
+
+    fn run(&mut self, text: &str, rect: &Rect, style: &ResolvedStyle) {
+        let index = Faces::index(style);
+        let Some(face) = self.faces.get(index) else {
+            return;
+        };
+        let vertical = style.writing_mode == WritingMode::VerticalRl;
+        let size = style.font_size;
+        let (center_x, center_y) = center(rect);
+        let mut pen = 0.;
+        for (_, part, upright) in face.runs(text, vertical) {
+            for glyph in face.shape(part, upright, None) {
+                let advance = glyph.advance * size;
+                let (x, y) = match (vertical, upright) {
+                    (true, true) => (center_x, rect.origin.y + pen),
+                    (true, false) => (center_x - BASELINE * size, rect.origin.y + pen),
+                    _ => (rect.origin.x + pen, center_y + BASELINE * size),
+                };
+                self.put(index, part, &glyph, x, y, size, vertical && !upright);
+                let c = part[glyph.at..].chars().next().unwrap_or(' ');
+                let middle = pen + advance / 2.;
+                self.cells.push(Cell {
+                    x: if vertical {
+                        center_x
+                    } else {
+                        rect.origin.x + middle
+                    },
+                    y: if vertical {
+                        rect.origin.y + middle
+                    } else {
+                        center_y
+                    },
+                    size,
+                    mark: c.is_alphanumeric() || matches!(c, 'ー' | '々' | '〇'),
+                });
+                pen += advance;
+            }
+        }
+    }
+
+    /// 読みの各文字は、等分した枠の中央に置く。
+    fn ruby(&mut self, text: &str, rect: &Rect, style: &ResolvedStyle) {
+        let index = Faces::index(style);
+        let Some(face) = self.faces.get(index) else {
+            return;
+        };
+        let vertical = style.writing_mode == WritingMode::VerticalRl;
+        let (long, thick) = if vertical {
+            (rect.size.height, rect.size.width)
+        } else {
+            (rect.size.width, rect.size.height)
+        };
+        let count = text.chars().count().max(1) as f32;
+        let size = thick.min(long / count);
+        let (center_x, center_y) = center(rect);
+        for (start, part, upright) in face.runs(text, vertical) {
+            for glyph in face.shape(part, upright, None) {
+                let order = text[..start + glyph.at].chars().count() as f32;
+                let at = long * (order + 0.5) / count - glyph.advance * size / 2.;
+                let (x, y) = match (vertical, upright) {
+                    (true, true) => (center_x, rect.origin.y + at),
+                    (true, false) => (center_x - BASELINE * size, rect.origin.y + at),
+                    _ => (rect.origin.x + at, center_y + BASELINE * size),
+                };
+                self.put(index, part, &glyph, x, y, size, vertical && !upright);
+            }
+        }
+    }
+
+    /// 縦中横は半角幅の字形を使い、枠の中央にそろえる。
+    fn together(&mut self, text: &str, rect: &Rect, style: &ResolvedStyle) {
+        if style.writing_mode == WritingMode::HorizontalTb {
+            return self.run(text, rect, style);
+        }
+        let index = Faces::index(style);
+        let Some(face) = self.faces.get(index) else {
+            return;
+        };
+        let size = style.font_size;
+        let glyphs = face.shape(text, false, (text.len() > 1).then_some(b"hwid"));
+        let width: f32 = glyphs.iter().map(|glyph| glyph.advance).sum::<f32>() * size;
+        let (center_x, center_y) = center(rect);
+        let mut x = center_x - width / 2.;
+        for glyph in &glyphs {
+            self.put(
+                index,
+                text,
+                glyph,
+                x,
+                center_y + BASELINE * size,
+                size,
+                false,
+            );
+            x += glyph.advance * size;
+        }
+    }
+
+    /// 傍点は、縦書きではゴマ点を右に、横書きでは黒丸を上に、一文字ずつ付ける。
+    fn emphasis(&mut self, rect: &Rect, face: usize, vertical: bool) {
+        let mark = if vertical { "﹅" } else { "•" };
+        let Some(shape) = self
+            .faces
+            .get(face)
+            .map(|face| face.shape(mark, false, None))
+        else {
+            return;
+        };
+        let Some(glyph) = shape.first().filter(|glyph| glyph.id != 0) else {
+            return;
+        };
+        let targets: Vec<_> = self
+            .cells
+            .iter()
+            .filter(|cell| {
+                let (along, start, length, across, edge) = if vertical {
+                    (
+                        cell.y,
+                        rect.origin.y,
+                        rect.size.height,
+                        cell.x,
+                        rect.origin.x,
+                    )
+                } else {
+                    (
+                        cell.x,
+                        rect.origin.x,
+                        rect.size.width,
+                        cell.y,
+                        rect.bottom(),
+                    )
+                };
+                cell.mark
+                    && along > start
+                    && along < start + length
+                    && (across - edge).abs() < cell.size * 1.5
+            })
+            .map(|cell| (cell.x, cell.y, cell.size))
+            .collect();
+        for (x, y, size) in targets {
+            let small = size * 0.5;
+            let (x, y) = if vertical {
+                (x + size * 0.72, y)
+            } else {
+                (x, y - size * 0.72)
+            };
+            self.put(
+                face,
+                mark,
+                glyph,
+                x - glyph.advance * small / 2.,
+                y + BASELINE * small,
+                small,
+                false,
+            );
+            // 傍点は本文の文字ではないので、PDF から取り出す文章に含めない。
+            if let Some(last) = self.page.glyphs.last_mut() {
+                last.text.clear();
+            }
+        }
+    }
+}
+
+fn center(rect: &Rect) -> (f32, f32) {
+    (
+        rect.origin.x + rect.size.width / 2.,
+        rect.origin.y + rect.size.height / 2.,
+    )
+}
+
+fn stylesheet(options: &Options, body: &str) -> String {
+    let family = |sans| if sans { "sans" } else { "serif" };
+    format!(
+        "<html><head><style>\
+         body{{writing-mode:{mode};font-family:{family};font-size:{BODY}px;line-height:{line};\
+         text-align:{align};text-indent:{indent}em;hanging-punctuation:{hanging};\
+         text-autospace:normal;word-break:keep-all;\
+         --pine-first-bracket:{bracket};--pine-wrap-bracket:flush;\
+         font-feature-settings:{features}}}\
+         h1,h2,h3{{font-family:{heading};font-weight:bold;text-indent:0;text-align:start}}\
+         h1{{font-size:1.7em;line-height:1.5;margin-block-start:1em;margin-block-end:1em}}\
+         h2{{font-size:1.25em;margin-block-start:1.2em;margin-block-end:.4em}}\
+         h3{{font-size:1em;margin-block-start:.8em}}\
+         </style></head><body>{body}</body></html>",
+        mode = if options.vertical {
+            "vertical-rl"
+        } else {
+            "horizontal-tb"
+        },
+        family = family(options.sans),
+        heading = family(options.sans || options.sans_headings),
+        line = options.line_height,
+        align = if options.justify { "justify" } else { "start" },
+        indent = u8::from(options.indent),
+        bracket = if options.indent {
+            "half-width"
+        } else {
+            "flush"
+        },
+        hanging = if options.hanging { "allow-end" } else { "none" },
+        features = if options.proportional {
+            "\"palt\",\"vpal\""
+        } else {
+            "normal"
+        },
+    )
+}
+
+fn page_number_size(options: &Options) -> f32 {
+    (options.font_size * 0.85).clamp(6., 12.)
+}
+
+pub fn compose(options: &Options, faces: &Faces) -> Result<Composed, String> {
+    let range = |value: f32, low: f32, high: f32, name: &str| {
+        if (low..=high).contains(&value) {
+            Ok(())
+        } else {
+            Err(format!("{name}は {low}〜{high} の範囲で指定してください。"))
+        }
+    };
+    range(options.width, 50., 600., "用紙の幅")?;
+    range(options.height, 50., 600., "用紙の高さ")?;
+    range(options.font_size, 5., 40., "文字の大きさ")?;
+    range(options.line_height, 1.5, 2.5, "行送り")?;
+    range(options.columns as f32, 1., 4., "段数")?;
+    for margin in [
+        options.margin_top,
+        options.margin_bottom,
+        options.margin_side,
+    ] {
+        range(margin, 0., 200., "余白")?;
+    }
+    // 番号が本文に重なったり、用紙の端で切れたりしない余白を求める。
+    let needed = (page_number_size(options) * 1.5 / POINTS_PER_MM).ceil();
+    if options.page_numbers && options.margin_bottom < needed {
+        return Err(format!(
+            "ページ番号を付けるには、下の余白を {needed} mm 以上にしてください。"
+        ));
+    }
+    let (width, height) = (
+        options.width * POINTS_PER_MM,
+        options.height * POINTS_PER_MM,
+    );
+    let (left, top) = (
+        options.margin_side * POINTS_PER_MM,
+        options.margin_top * POINTS_PER_MM,
+    );
+    let inner_width = width - 2. * left;
+    let inner_height = height - top - options.margin_bottom * POINTS_PER_MM;
+    let columns = options.columns as f32;
+    // 一行に 5 字、ページに 3 行は入る大きさを求める。
+    let along = if options.vertical {
+        inner_height
+    } else {
+        inner_width
+    };
+    let across = if options.vertical {
+        inner_width
+    } else {
+        inner_height
+    };
+    if (along - COLUMN_GAP * (columns - 1.) * options.font_size) / columns < 5. * options.font_size
+        || across < 3. * options.font_size * options.line_height
+    {
+        return Err(
+            "文字を置く場所が足りません。余白、文字の大きさ、段数を小さくしてください。".into(),
+        );
+    }
+
+    let document = markup::parse(&options.text, options.vertical, options.indent);
+    let mut composed = Composed {
+        width,
+        height,
+        title: document.title,
+        pages: vec![],
+        missing: vec![],
+    };
+    if document.body.is_empty() {
+        composed.pages.push(Page::default());
+        return Ok(composed);
+    }
+    let failed =
+        |error: pine_core::error::PineCoreError| format!("組版できませんでした（{error}）。");
+    let publication = XhtmlAdapter
+        .import(&stylesheet(options, &document.body))
+        .map_err(failed)?;
+    let scale = options.font_size / BODY;
+    // 段の一つずつを、pine-core には一ページとして組ませる。
+    let gap = COLUMN_GAP * BODY;
+    let column = (along / scale - gap * (columns - 1.)) / columns;
+    let viewport = if options.vertical {
+        ViewportSpec {
+            width: inner_width / scale,
+            height: column,
+        }
+    } else {
+        ViewportSpec {
+            width: column,
+            height: inner_height / scale,
+        }
+    };
+    let chapter = LayoutEngine::new(faces)
+        .layout_chapter(&publication, viewport)
+        .map_err(failed)?;
+    let mut missing = Default::default();
+    let body_face = 2 * usize::from(options.sans);
+    let items: Vec<_> = chapter
+        .layout
+        .chunks
+        .iter()
+        .flat_map(|chunk| &chunk.items)
+        .collect();
+    for (number, columns_of_page) in chapter.pages.chunks(options.columns).enumerate() {
+        let mut sheet = Sheet {
+            faces,
+            page: Page::default(),
+            cells: vec![],
+            missing: &mut missing,
+            origin: (0., 0.),
+            scale,
+        };
+        for (position, page) in columns_of_page.iter().enumerate() {
+            let shift = (column + gap) * position as f32 * scale;
+            // 縦書きは右端から、横書きは上端から詰める。
+            sheet.origin = if options.vertical {
+                (
+                    left + inner_width - page.clip.right() * scale,
+                    top + shift - page.clip.origin.y * scale,
+                )
+            } else {
+                (
+                    left + shift - page.clip.origin.x * scale,
+                    top - page.clip.origin.y * scale,
+                )
+            };
+            for item in &items {
+                let rect = match item {
+                    DisplayItem::TextRun { rect, .. }
+                    | DisplayItem::TateChuYoko { rect, .. }
+                    | DisplayItem::Rule { rect, .. }
+                    | DisplayItem::Decoration { rect, .. } => rect,
+                    // ルビはページの端の外に出ることがあるので、親文字の位置でページを決める。
+                    DisplayItem::RubyText { base_rect, .. } => base_rect,
+                    _ => continue,
+                };
+                let (x, y) = center(rect);
+                let inside = if options.vertical {
+                    x >= page.clip.origin.x && x < page.clip.right()
+                } else {
+                    y >= page.clip.origin.y && y < page.clip.bottom()
+                };
+                if !inside {
+                    continue;
+                }
+                match item {
+                    DisplayItem::TextRun { text, style, .. } => sheet.run(text, rect, style),
+                    DisplayItem::TateChuYoko { text, style, .. } => {
+                        sheet.together(text, rect, style)
+                    }
+                    DisplayItem::RubyText {
+                        ruby_text,
+                        ruby_rect,
+                        style,
+                        ..
+                    } => sheet.ruby(ruby_text, ruby_rect, style),
+                    DisplayItem::Decoration { .. } => {
+                        sheet.emphasis(rect, body_face, options.vertical)
+                    }
+                    DisplayItem::Rule { .. } => {
+                        // 枠の中央に細い線を引く。
+                        let (x, y) = (sheet.origin.0 + x * scale, sheet.origin.1 + y * scale);
+                        sheet.page.rules.push(if options.vertical {
+                            let length = rect.size.height * scale;
+                            [x - RULE / 2., y - length / 2., RULE, length]
+                        } else {
+                            let length = rect.size.width * scale;
+                            [x - length / 2., y - RULE / 2., length, RULE]
+                        });
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if options.page_numbers {
+            let text = (number + 1).to_string();
+            let glyphs = faces
+                .get(body_face)
+                .map(|face| face.shape(&text, false, None))
+                .unwrap_or_default();
+            let size = page_number_size(options);
+            let advance: f32 = glyphs.iter().map(|glyph| glyph.advance).sum::<f32>() * size;
+            sheet.origin = (0., 0.);
+            sheet.scale = 1.;
+            let mut x = (width - advance) / 2.;
+            let y = height - options.margin_bottom * POINTS_PER_MM / 2. + BASELINE * size;
+            for glyph in &glyphs {
+                sheet.put(body_face, &text, glyph, x, y, size, false);
+                x += glyph.advance * size;
+            }
+        }
+        composed.pages.push(sheet.page);
+    }
+    composed.missing = missing.into_iter().collect();
+    Ok(composed)
+}

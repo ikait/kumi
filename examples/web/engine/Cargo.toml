@@ -1,0 +1,27 @@
+[package]
+name = "pine-web-engine"
+version = "0.0.0"
+license = "MIT"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+harfrust = "0.16"
+krilla = { version = "0.8", default-features = false }
+pine-core = { path = "../../../crates/pine-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+skrifa = "0.42"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# SDK の依存とロックファイルに影響しないよう、独立したワークスペースにする。
+[workspace]
