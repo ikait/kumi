@@ -41,7 +41,10 @@ for mode in horizontal vertical columns-horizontal columns-vertical {note,moved,
         [[ -f "$data/Documents/status" ]] && break
         sleep 0.2
     done
-    grep -q '^passed$' "$data/Documents/status"
+    if ! grep -q '^passed$' "$data/Documents/status"; then
+        echo "$mode: $(cat "$data/Documents/status" 2>/dev/null || echo '結果が記録されていません')" >&2
+        exit 1
+    fi
     sleep 0.8
     xcrun simctl io "$device" screenshot "$build/$mode.png"
 done

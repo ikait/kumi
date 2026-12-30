@@ -1,3 +1,4 @@
+import CoreText
 import Pine
 import UIKit
 import SwiftUI
@@ -56,7 +57,24 @@ final class Consumer: UIResponder, UIWindowSceneDelegate {
         do {
             try record(verify(root))
         } catch {
+            try? record("\(error)")
             fatalError("SDK smoke failed \(error)")
+        }
+    }
+
+    private struct Failure: Error { let message: String }
+
+    private func fontDiagnostics() -> [String] {
+        ["HiraginoSans-W3", "HiraMinProN-W3"].map { name in
+            guard let font = UIFont(name: name, size: 16) else { return "\(name): missing" }
+            func tags(_ table: Int) -> String {
+                guard let data = CTFontCopyTable(font as CTFont, CTFontTableTag(table), []) as Data? else { return "none" }
+                let found = ["kana", "hani", "DFLT", "JAN ", "palt", "vpal", "vert"].filter {
+                    data.range(of: Data($0.utf8)) != nil
+                }
+                return "\(data.count) bytes \(data.prefix(10).map { String($0, radix: 16) }) \(found)"
+            }
+            return "\(name): \(font.fontName) GPOS \(tags(kCTFontTableGPOS)) GSUB \(tags(kCTFontTableGSUB))"
         }
     }
 
@@ -87,6 +105,7 @@ final class Consumer: UIResponder, UIWindowSceneDelegate {
             precondition(label.sizeThatFits(CGSize(width: 160, height: 160)) == CGSize(width: 160, height: 160))
         }
         // 全角なら一行に入らない長さにし、書体の palt と vpal が読めて一行に収まることを確かめる。
+        var failures: [String] = []
         for (direction, feature) in [("horizontal-tb", "palt"), ("vertical-rl", "vpal")] {
             for (settings, expected) in [("normal", CGFloat(48)), ("\"\(feature)\"", 24)] {
                 label.style.styleSheet = """
@@ -95,8 +114,13 @@ final class Consumer: UIResponder, UIWindowSceneDelegate {
                 try label.setXhtml("<body><p>ノートイノートイノト</p></body>")
                 let vertical = direction == "vertical-rl"
                 let size = label.sizeThatFits(CGSize(width: vertical ? 0 : 158, height: vertical ? 158 : 0))
-                precondition((vertical ? size.width : size.height) == expected, "\(direction) \(settings): \(size)")
+                if (vertical ? size.width : size.height) != expected {
+                    failures.append("\(direction) \(settings): \(size)")
+                }
             }
+        }
+        if !failures.isEmpty {
+            throw Failure(message: (failures + fontDiagnostics()).joined(separator: "\n"))
         }
         label.style = PineTextStyle()
         let value = NSAttributedString(string: "傘&雨", attributes: [.link: "https://example.org/"])
