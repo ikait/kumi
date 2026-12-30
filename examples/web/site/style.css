@@ -87,8 +87,9 @@ a { color: var(--accent); }
   textarea, .grid select, .grid input { font-size: 16px; }
   .toolbar, #pages { padding-inline: 14px; }
 }
-.insert { display: flex; gap: 8px; margin-top: 8px; }
-.insert button { flex: 1; }
+.insert { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 8px; }
+.insert > * { min-height: 40px; padding: 0 4px; font-size: 13px; }
+#add-image, #add-table { grid-column: span 2; }
 #images { margin: 8px 0 0; padding: 0; list-style: none; font-size: 13px; }
 #images:empty { display: none; }
 #images li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

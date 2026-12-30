@@ -6,7 +6,7 @@ const assets = JSON.parse($('assets').textContent);
 const STORE = 'pine-web-demo';
 const CSS_PIXELS_PER_POINT = 96 / 72;
 
-const COMMON = { columns: '1', headings: 'same', lineHeight: '1.75', justify: true, indent: true, proportional: false, hanging: false, pageNumbers: true, width: '148', height: '210' };
+const COMMON = { headingColor: '#000000', columns: '1', headings: 'same', lineHeight: '1.75', justify: true, indent: true, proportional: false, hanging: false, pageNumbers: true, width: '148', height: '210' };
 const PRESETS = {
   booklet: { ...COMMON, direction: 'vertical', paper: '148x210', family: 'serif', fontSize: '10', marginTop: '20', marginBottom: '20', marginSide: '18' },
   report: { ...COMMON, direction: 'horizontal', paper: '210x297', family: 'sans', fontSize: '10.5', marginTop: '25', marginBottom: '25', marginSide: '25' },
@@ -73,7 +73,7 @@ async function loadFonts(options) {
   // 書体は一つ 5 MB 前後あるので、紙面に使うものだけを読み込む。
   const needed = [options.sans ? 2 : 0];
   if (/^#{1,3}[ 　]/m.test(options.text)) needed.push(options.sans || options.sansHeadings ? 3 : 1);
-  if (/^\s*\|/m.test(options.text)) needed.push(options.sans ? 3 : 1);
+  if (/^\s*\||\*\*/m.test(options.text)) needed.push(options.sans ? 3 : 1);
   for (const slot of new Set(needed)) {
     if (loadedFonts.has(slot)) continue;
     fontBytes[slot] ??= await download(assets.fonts[slot], '書体');
@@ -174,11 +174,50 @@ function insertLines(lines) {
   const { text } = form.elements;
   const end = text.value.indexOf('\n', text.selectionEnd);
   const at = end < 0 ? text.value.length : end;
+  replaceText(at, at, `${at ? '\n' : ''}${lines}`);
+}
+
+function replaceText(start, end, added) {
+  const { text } = form.elements;
   text.focus();
-  text.setSelectionRange(at, at);
-  const added = `${at ? '\n' : ''}${lines}`;
-  if (!document.execCommand('insertText', false, added)) text.setRangeText(added, at, at, 'end');
+  text.setSelectionRange(start, end);
+  if (!document.execCommand('insertText', false, added)) text.setRangeText(added, start, end, 'end');
   changed(0);
+}
+
+/** 選んだ文字を記号で囲む。段落をまたぐ書式はないので、行ごとに囲む。 */
+function wrapSelection(open, close) {
+  const { text } = form.elements;
+  const { selectionStart: start, selectionEnd: end } = text;
+  const chosen = text.value.slice(start, end) || '文字';
+  const wrapped = chosen.split('\n').map((line) => {
+    // 見出しや箇条書きの記号は、囲みの外に残す。
+    const [, mark, content] = line.match(/^(\s*(?:#{1,3}[ 　]|[-*+] |\d{1,3}[.)] )?)(.*)$/);
+    return content.trim() ? `${mark}${open}${content}${close}` : line;
+  }).join('\n');
+  replaceText(start, end, wrapped);
+  if (start === end) text.setSelectionRange(start + open.length, start + open.length + chosen.length);
+  else text.setSelectionRange(start, start + wrapped.length);
+}
+
+/** 選んだ行を箇条書きにする。すべての行に同じ記号があるときは外す。 */
+function toggleList(kind) {
+  const { text } = form.elements;
+  const start = text.value.lastIndexOf('\n', text.selectionStart - 1) + 1;
+  const next = text.value.indexOf('\n', text.selectionEnd);
+  const end = next < 0 ? text.value.length : next;
+  const lines = text.value.slice(start, end).split('\n');
+  const mark = kind === 'number' ? /^(\s*)\d{1,3}[.)] / : /^(\s*)[-*+] /;
+  const remove = lines.every((line) => !line.trim() || mark.test(line)) && lines.some((line) => line.trim());
+  let number = 0;
+  const changedLines = lines.map((line) => {
+    if (!line.trim() && lines.length > 1) return line;
+    if (remove) return line.replace(mark, '$1');
+    const [, space, content] = line.match(/^(\s*)(?:[-*+] |\d{1,3}[.)] )?(.*)$/);
+    return `${space}${kind === 'number' ? `${++number}.` : '-'} ${content}`;
+  }).join('\n');
+  replaceText(start, end, changedLines);
+  if (lines.length > 1) text.setSelectionRange(start, start + changedLines.length);
 }
 
 async function loadImages(options) {
@@ -245,6 +284,7 @@ function engineOptions(values) {
     proportional: values.proportional,
     hanging: values.hanging,
     pageNumbers: values.pageNumbers,
+    headingColor: values.headingColor,
   };
 }
 
@@ -332,8 +372,10 @@ function draw(canvas, page, cssWidth) {
     if (image) context.drawImage(image.bitmap, x, y, width, height);
   }
   for (const [x, y, width, height] of page.rules) context.fillRect(x, y, width, height);
-  const { glyphs } = page;
+  const { glyphs, colors } = page;
+  let nextColor = 0;
   for (let i = 0; i < glyphs.length; i += 6) {
+    if (colors[nextColor]?.[0] === i / 6) context.fillStyle = colors[nextColor++][1];
     const path = outlines.get(`${glyphs[i]}/${glyphs[i + 1]}`);
     if (!path) continue;
     const [x, y] = [glyphs[i + 2] * scale, glyphs[i + 3] * scale];
@@ -464,6 +506,18 @@ $('image-file').addEventListener('change', async ({ target }) => {
   await addImages([...target.files]);
   target.value = '';
 });
+$('bold').addEventListener('click', () => wrapSelection('**', '**'));
+$('text').addEventListener('keydown', (event) => {
+  if (event.key.toLowerCase() !== 'b' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+  event.preventDefault();
+  wrapSelection('**', '**');
+});
+$('color').addEventListener('change', ({ target }) => {
+  const color = target.value;
+  target.value = '';
+  if (color) wrapSelection('[', `]{${color}}`);
+});
+for (const button of form.querySelectorAll('[data-list]')) button.addEventListener('click', () => toggleList(button.dataset.list));
 $('add-table').addEventListener('click', () => insertLines('| 項目 | 内容 | 数 |\n|---|---|--:|\n| 一つ目 |  | 1 |\n| 二つ目 |  | 2 |'));
 
 const pictures = (transfer) => [...(transfer?.files ?? [])].filter((file) => file.type.startsWith('image/'));

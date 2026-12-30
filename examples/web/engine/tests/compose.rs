@@ -73,7 +73,7 @@ fn every_character_stays_inside_the_sheet() {
                     let source: Vec<char> = text
                         .replace("--:", "")
                         .chars()
-                        .filter(|c| !c.is_whitespace() && !"#《》｜-|".contains(*c))
+                        .filter(|c| !c.is_whitespace() && !"#《》｜-|*".contains(*c))
                         .collect();
                     for c in source.iter().copied() {
                         assert_eq!(count(c, &source), count(c, &found), "{case}: {c}");
@@ -108,6 +108,36 @@ fn pdf_has_the_composed_pages() {
         .any(|part| part == count.as_bytes()));
 }
 
+/// 番号、入れ子、太字、色の位置を、字形から確かめる。
+#[test]
+fn lists_and_styles_are_placed() {
+    let text = "段落の文。\n1. 甲《こう》の**太字**\n  - 乙\n1. [赤]{赤}丙\n《《点》》";
+    for vertical in [true, false] {
+        let changes = json!({ "vertical": vertical, "headingColor": "青" });
+        let options = serde_json::from_value(options(text, changes)).unwrap();
+        let composed = compose(&options, &faces(), &Default::default()).unwrap();
+        let glyphs = &composed.pages[0].glyphs;
+        let find = |text: &str| {
+            let found = glyphs.iter().find(|glyph| glyph.text == text);
+            found.unwrap_or_else(|| panic!("{text}"))
+        };
+        let along = |text: &str| if vertical { find(text).y } else { find(text).x };
+        let across = |text: &str| if vertical { find(text).x } else { find(text).y };
+        // 項目の文章は、深さに応じて下がる。
+        assert!(along("段") < along("甲") && along("甲") < along("乙"));
+        assert!((along("甲") - along("赤")).abs() < 0.01);
+        for (mark, item) in [("1", "甲"), ("2", "赤")] {
+            assert!(along(mark) < along(item));
+            assert!((across(mark) - across(item)).abs() < 10. * 0.6, "{mark}");
+        }
+        assert_eq!((find("太").face, find("甲").face), (1, 0));
+        assert_eq!((find("赤").color, find("丙").color), ([192, 0, 0], [0; 3]));
+        // 傍点は「点」だけに付く。
+        let dots = glyphs.iter().filter(|glyph| glyph.text.is_empty()).count();
+        assert_eq!(dots, 1);
+    }
+}
+
 #[test]
 fn unusable_settings_are_explained() {
     let faces = faces();
@@ -115,6 +145,7 @@ fn unusable_settings_are_explained() {
         (json!({ "width": -1 }), "用紙の幅"),
         (json!({ "fontSize": 100 }), "文字の大きさ"),
         (json!({ "marginSide": 80 }), "余白"),
+        (json!({ "headingColor": "#12" }), "見出しの色"),
         (
             json!({ "marginBottom": 0, "pageNumbers": true }),
             "ページ番号",
@@ -184,6 +215,9 @@ fn agent_can_check_and_see_pages() {
             );
         }
     }
+    // 段の終わりの太字を、離れた見出しと取り違えない。
+    let bold = check(&"**太字の段落**\n".repeat(200), json!({}));
+    assert!(!kinds(&bold).contains(&"stranded_heading".into()), "{bold}");
     let columns = format!("|{}\n", " 項目の名前 |".repeat(12));
     let narrow = check(&columns, json!({ "vertical": false }));
     assert_eq!(kinds(&narrow), ["narrow_table"]);

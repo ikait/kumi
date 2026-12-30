@@ -157,6 +157,13 @@ pub enum Inline {
         note_id: String,
         source: SourceRange,
     },
+    /// 前後と文字の太さか色が違う部分。指定のない書式は外側から引き継ぐ。
+    Styled {
+        font_weight: Option<u16>,
+        color_rgba: Option<u32>,
+        inlines: Vec<Inline>,
+        source: SourceRange,
+    },
 }
 
 impl Inline {
@@ -170,7 +177,8 @@ impl Inline {
             | Inline::Link { source, .. }
             | Inline::InlineImage { source, .. }
             | Inline::Span { source, .. }
-            | Inline::NoteRef { source, .. } => *source,
+            | Inline::NoteRef { source, .. }
+            | Inline::Styled { source, .. } => *source,
         }
     }
 }

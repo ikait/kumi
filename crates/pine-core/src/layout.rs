@@ -252,7 +252,7 @@ impl<S: Shaper> LayoutEngine<S> {
                                 line_metrics,
                                 viewport,
                                 inlines,
-                                0.0,
+                                heading.map_or(0., |h| h.indent),
                                 &mut y,
                                 &mut column_offset,
                                 &mut items,
@@ -692,6 +692,40 @@ impl<S: Shaper> LayoutEngine<S> {
         Ok(extent)
     }
 
+    /// 太さの違う部分は書体が変わるので、分けて測ってからつなぐ。
+    fn shape_runs(
+        &self,
+        text: &str,
+        source: SourceRange,
+        runs: &[StyleRun],
+    ) -> Result<crate::shaping::ShapedRun> {
+        let mut shaped: Option<crate::shaping::ShapedRun> = None;
+        let mut rest = text;
+        for runs in runs.chunk_by(|a, b| a.style.font_weight == b.style.font_weight) {
+            let (first, last) = (&runs[0], &runs[runs.len() - 1]);
+            let count = last.end - first.start;
+            let split = rest
+                .char_indices()
+                .nth(count)
+                .map_or(rest.len(), |(at, _)| at);
+            let (part, next) = rest.split_at(split);
+            rest = next;
+            let source = SourceRange::new(source.start + first.start as u32, source.end);
+            let run = self.shaper.shape(part, source, &first.style)?;
+            if let Some(shaped) = &mut shaped {
+                shaped.glyphs.extend(run.glyphs);
+                shaped.ascent = shaped.ascent.max(run.ascent);
+                shaped.descent = shaped.descent.max(run.descent);
+            } else {
+                shaped = Some(run);
+            }
+        }
+        let mut shaped = shaped.ok_or(PineCoreError::Layout("paragraph has no text"))?;
+        shaped.text = text.into();
+        shaped.source = source;
+        Ok(shaped)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn layout_inlines(
         &self,
@@ -719,7 +753,8 @@ impl<S: Shaper> LayoutEngine<S> {
         let text = paragraph.text.clone();
         let source =
             inline_source(inlines).ok_or(PineCoreError::Layout("paragraph has no source"))?;
-        let mut shaped = self.shaper.shape(&text, source, style)?;
+        let runs = paragraph.style_runs(style);
+        let mut shaped = self.shape_runs(&text, source, &runs)?;
         paragraph.apply_inline_advances(&mut shaped, style.font_size);
         for note in &paragraph.notes {
             if let Some(glyph) = shaped
@@ -876,7 +911,7 @@ impl<S: Shaper> LayoutEngine<S> {
                     text: segment.text,
                     rect: segment.rect,
                     baseline: segment.rect.origin.y + style.font_size * 0.8,
-                    style: style.clone(),
+                    style: style_at(&runs, segment.start).clone(),
                 });
             }
             if reserved > 0. {
@@ -948,7 +983,7 @@ impl<S: Shaper> LayoutEngine<S> {
                     base_rect: segment.base_rect,
                     ruby_text: segment.ruby_text,
                     ruby_rect: segment.ruby_rect,
-                    style: style.clone(),
+                    style: style_at(&runs, segment.text_start).clone(),
                 });
             }
 
@@ -990,7 +1025,7 @@ impl<S: Shaper> LayoutEngine<S> {
                     source: segment.source,
                     text: segment.text,
                     rect: segment.rect,
-                    style: style.clone(),
+                    style: style_at(&runs, segment.text_start).clone(),
                 });
                 if !paragraph.text_range_is_linked(segment.text_start, segment.text_len) {
                     accessibility_ranges.push(AccessibilityRange {
@@ -1208,6 +1243,7 @@ fn blocks_have_ruby(blocks: &[Block], table_depth: usize) -> bool {
         match inline {
             Inline::Ruby { .. } => true,
             Inline::Span { inlines, .. }
+            | Inline::Styled { inlines, .. }
             | Inline::Link { inlines, .. }
             | Inline::Emphasis { inlines, .. } => inlines.iter().any(has_ruby),
             _ => false,
@@ -1406,9 +1442,59 @@ struct FlattenedParagraph {
     char_sources: Vec<SourceRange>,
     segments: Vec<InlineSegment>,
     notes: Vec<SplitNote>,
+    /// 太さか色を変える範囲。内側の指定を後に置く。
+    styles: Vec<(Range<usize>, Option<u16>, Option<u32>)>,
+}
+
+/// 同じ書式が続く、文字の範囲。
+struct StyleRun {
+    start: usize,
+    end: usize,
+    style: ResolvedStyle,
+}
+
+fn style_at(runs: &[StyleRun], offset: usize) -> &ResolvedStyle {
+    let index = runs.partition_point(|run| run.end <= offset);
+    &runs[index.min(runs.len() - 1)].style
 }
 
 impl FlattenedParagraph {
+    /// 段落全体を、書式の変わる位置で分ける。
+    fn style_runs(&self, style: &ResolvedStyle) -> Vec<StyleRun> {
+        let mut edges = vec![0, self.char_sources.len()];
+        edges.extend(
+            self.styles
+                .iter()
+                .flat_map(|(range, ..)| [range.start, range.end]),
+        );
+        edges.sort_unstable();
+        edges.dedup();
+        // 範囲は入れ子にしかならないので、始まりの順に積み、終わったものから外す。
+        let mut next = self.styles.iter().peekable();
+        let mut open: Vec<(usize, ResolvedStyle)> = vec![(usize::MAX, style.clone())];
+        edges
+            .windows(2)
+            .map(|edge| {
+                while open.last().is_some_and(|(end, _)| *end <= edge[0]) {
+                    open.pop();
+                }
+                while let Some((range, weight, color)) =
+                    next.next_if(|(range, ..)| range.start <= edge[0])
+                {
+                    let mut inner = open.last().map_or(style, |(_, style)| style).clone();
+                    inner.font_weight = weight.unwrap_or(inner.font_weight);
+                    inner.color_rgba = color.unwrap_or(inner.color_rgba);
+                    open.push((range.end, inner));
+                }
+                StyleRun {
+                    start: edge[0],
+                    end: edge[1],
+                    style: open.last().map_or(style, |(_, style)| style).clone(),
+                }
+            })
+            .collect()
+    }
+
     fn can_break_at(&self, offset: usize, split_ruby: bool) -> bool {
         !self.segments.iter().any(|segment| match segment {
             InlineSegment::Ruby {
@@ -1617,6 +1703,31 @@ impl FlattenedParagraph {
             text_ranges.push((cursor, line_text_end));
         }
 
+        if !exclude_links && !self.styles.is_empty() {
+            let mut edges: Vec<_> = self
+                .styles
+                .iter()
+                .flat_map(|(range, ..)| [range.start, range.end])
+                .collect();
+            edges.sort_unstable();
+            edges.dedup();
+            text_ranges = text_ranges
+                .into_iter()
+                .flat_map(|(start, end)| {
+                    let inside = edges.partition_point(|edge| *edge <= start)
+                        ..edges.partition_point(|edge| *edge < end);
+                    let points: Vec<_> = std::iter::once(start)
+                        .chain(edges[inside].iter().copied())
+                        .chain(std::iter::once(end))
+                        .collect();
+                    points
+                        .windows(2)
+                        .map(|pair| (pair[0], pair[1]))
+                        .collect::<Vec<_>>()
+                })
+                .collect();
+        }
+
         // UIKit / Canvas は一つの文字列内で Rust が決めた字間を再現できない。
         // 送りが変化した境界だけで描画を分け、読み上げやリンクは元のまとまりを保つ。
         if !exclude_links {
@@ -1663,6 +1774,7 @@ impl FlattenedParagraph {
                                 let text = chars.by_ref().take(stop - begin).collect();
                                 consumed = stop;
                                 spans.push(TextLineSegment {
+                                    start: begin,
                                     source: self.source_for_text_range(begin, stop),
                                     text,
                                     rect: inline_segment_rect(
@@ -1693,6 +1805,7 @@ impl FlattenedParagraph {
                 let advance_before = advance_for_char_range(shaped, line_text_start, start);
                 let advance = span_advance(shaped, start, end);
                 TextLineSegment {
+                    start,
                     source: self.source_for_text_range(start, end),
                     text: self.text.chars().skip(start).take(end - start).collect(),
                     rect: inline_segment_rect(
@@ -1779,6 +1892,7 @@ impl FlattenedParagraph {
                     };
 
                     Some(RubyLineSegment {
+                        text_start: start,
                         source,
                         base_rect,
                         ruby_text: reading.to_owned(),
@@ -2146,6 +2260,7 @@ struct InteractiveOwner {
 
 #[derive(Debug)]
 struct RubyLineSegment {
+    text_start: usize,
     source: SourceRange,
     base_rect: Rect,
     ruby_text: String,
@@ -2154,6 +2269,7 @@ struct RubyLineSegment {
 
 #[derive(Debug)]
 struct TextLineSegment {
+    start: usize,
     source: SourceRange,
     text: String,
     rect: Rect,
@@ -2323,6 +2439,7 @@ fn flatten_paragraph(
         char_sources: Vec::new(),
         segments: Vec::new(),
         notes: Vec::new(),
+        styles: Vec::new(),
     };
     append_inlines(
         inlines,
@@ -2463,7 +2580,19 @@ fn append_inlines(
                     });
                 }
             }
-            Inline::Span { inlines, .. } => {
+            Inline::Span { inlines, .. } | Inline::Styled { inlines, .. } => {
+                let start = paragraph.char_sources.len();
+                let index = paragraph.styles.len();
+                if let Inline::Styled {
+                    font_weight,
+                    color_rgba,
+                    ..
+                } = inline
+                {
+                    paragraph
+                        .styles
+                        .push((start..start, *font_weight, *color_rgba));
+                }
                 append_inlines(
                     inlines,
                     paragraph,
@@ -2474,6 +2603,14 @@ fn append_inlines(
                     inside_link,
                     owner.clone(),
                 )?;
+                if matches!(inline, Inline::Styled { .. }) {
+                    let end = paragraph.char_sources.len();
+                    if end > start {
+                        paragraph.styles[index].0.end = end;
+                    } else {
+                        paragraph.styles.truncate(index);
+                    }
+                }
             }
             Inline::InlineImage {
                 asset_id,
@@ -2570,7 +2707,9 @@ fn collect_link_text(inlines: &[Inline], text: &mut String) {
             | Inline::Warichu { text: value, .. }
             | Inline::TateChuYoko { text: value, .. } => text.push_str(value),
             Inline::Ruby { base, .. } => text.push_str(base),
-            Inline::Emphasis { inlines, .. } | Inline::Span { inlines, .. } => {
+            Inline::Emphasis { inlines, .. }
+            | Inline::Span { inlines, .. }
+            | Inline::Styled { inlines, .. } => {
                 collect_link_text(inlines, text);
             }
             Inline::Link { .. } | Inline::InlineImage { .. } | Inline::NoteRef { .. } => {}

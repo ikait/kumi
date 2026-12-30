@@ -15,6 +15,28 @@ fn color(s: &str) -> Option<u32> {
     }
 }
 
+/// 文中の一部に指定できる、文字の太さと色を読む。
+pub(crate) fn inline_style(input: &str) -> (Option<u16>, Option<u32>) {
+    let (mut weight, mut rgba) = (None, None);
+    for (name, value) in input.split(';').filter_map(|entry| entry.split_once(':')) {
+        let value = value.trim().to_ascii_lowercase();
+        match name.trim().to_ascii_lowercase().as_str() {
+            "font-weight" => weight = font_weight(&value).or(weight),
+            "color" => rgba = color(&value).or(rgba),
+            _ => {}
+        }
+    }
+    (weight, rgba)
+}
+
+fn font_weight(value: &str) -> Option<u16> {
+    match value {
+        "bold" => Some(700),
+        "normal" => Some(400),
+        _ => value.parse().ok().filter(|n| (100..=900).contains(n)),
+    }
+}
+
 pub(crate) fn declarations(style: &mut ResolvedStyle, input: &str) {
     let mut spacing = style.line_height / style.font_size;
     for entry in input.split(';') {
@@ -53,15 +75,7 @@ pub(crate) fn declarations(style: &mut ResolvedStyle, input: &str) {
                     style.font_family = names
                 }
             }
-            "font-weight" => match v {
-                "bold" => style.font_weight = 700,
-                "normal" => style.font_weight = 400,
-                _ => {
-                    if let Ok(n @ 100..=900) = v.parse::<u16>() {
-                        style.font_weight = n
-                    }
-                }
-            },
+            "font-weight" => style.font_weight = font_weight(v).unwrap_or(style.font_weight),
             "color" => {
                 if let Some(x) = color(v) {
                     style.color_rgba = x
@@ -322,13 +336,15 @@ pub(crate) struct HeadingStyle {
     pub text: ResolvedStyle,
     pub before: f32,
     pub after: f32,
+    /// 行の始まりの側の余白。
+    pub indent: f32,
     pub new_page: bool,
 }
 
 impl HeadingStyle {
     pub fn resolve(body: &ResolvedStyle, rules: &str) -> Self {
         let mut text = body.clone();
-        let (mut before, mut after, mut new_page) = (0., 0., false);
+        let (mut before, mut after, mut indent, mut new_page) = (0., 0., 0., false);
         for rule in rules.split(';') {
             let Some((key, value)) = rule.split_once(':') else {
                 continue;
@@ -359,6 +375,7 @@ impl HeadingStyle {
                 | "hanging-punctuation" => declarations(&mut text, rule),
                 "margin-block-start" => before = margin().unwrap_or(before),
                 "margin-block-end" => after = margin().unwrap_or(after),
+                "margin-inline-start" => indent = margin().unwrap_or(indent),
                 "break-before" if value == "page" || value == "auto" => new_page = value == "page",
                 _ => {}
             }
@@ -366,6 +383,7 @@ impl HeadingStyle {
         Self {
             before: before * text.font_size,
             after: after * text.font_size,
+            indent: indent * text.font_size,
             text,
             new_page,
         }
@@ -378,6 +396,7 @@ impl HeadingStyle {
             text: self.text.scaled(),
             before: self.before * scale,
             after: self.after * scale,
+            indent: self.indent * scale,
             new_page: self.new_page,
         }
     }

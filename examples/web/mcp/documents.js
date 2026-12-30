@@ -20,6 +20,7 @@ const settingShape = {
   columns: z.int().min(1).max(4).describe('段数'),
   bodyFont: z.enum(['mincho', 'gothic']).describe('本文の書体。mincho は明朝、gothic はゴシック'),
   headingFont: z.enum(['mincho', 'gothic']).describe('見出しの書体。本文がゴシックのときは常にゴシック'),
+  headingColor: z.string().regex(/^#[0-9a-fA-F]{6}$/, '#0b5d4e のような形で指定してください').describe('見出しの色。#0b5d4e のような形で指定する'),
   fontSize: z.number().min(5).max(40).describe('本文の文字の大きさ（pt）。見出しは本文に比例する'),
   lineHeight: z.number().min(1.5).max(2.5).describe('行送り。文字の大きさに対する倍率'),
   justify: z.boolean().describe('行の両端をそろえる'),
@@ -32,7 +33,7 @@ export const Settings = z.strictObject(settingShape);
 /** 一部だけを変えるときの設定。 */
 export const SomeSettings = Settings.partial();
 
-const COMMON = { columns: 1, lineHeight: 1.75, justify: true, indent: true, proportional: false, hanging: false, pageNumbers: true };
+const COMMON = { headingColor: '#000000', columns: 1, lineHeight: 1.75, justify: true, indent: true, proportional: false, hanging: false, pageNumbers: true };
 export const TEMPLATES = {
   report: {
     title: '横書きの報告書（A4）',
@@ -56,7 +57,9 @@ export const Name = z.string().trim().min(1).max(60)
   .refine((name) => !/^\.|\.$/.test(name), '名前の最初と最後にピリオドは使えません')
   .describe('文書の名前。保存するファイルの名前にもなる');
 
-const Stored = z.object({ format: z.literal('pine-document'), version: z.literal(1), settings: Settings, text: z.string(), pdfHash: z.string().nullable().default(null) });
+// 後から加えた設定は、それより前に保存した文書では初めの値にする。
+const StoredSettings = z.preprocess((settings) => ({ headingColor: COMMON.headingColor, ...settings }), Settings);
+const Stored = z.object({ format: z.literal('pine-document'), version: z.literal(1), settings: StoredSettings, text: z.string(), pdfHash: z.string().nullable().default(null) });
 
 /** エンジンに渡す形にする。 */
 export function engineOptions({ settings, text }) {
@@ -78,13 +81,13 @@ export function applyEdits(text, edits) {
 /** 原稿の記法で表せない Markdown を挙げる。 */
 export function unsupported(text) {
   const checks = [
-    [/\*\*[^*\n]+\*\*/, '太字（**）'],
     [/^(?!([ \t　]*!\[[^\]\n]*\]\([^)\n]*\)(\{[^}\n]*\})?)+[ \t　]*$).*!\[[^\]\n]*\]\([^)\n]*\)/m, '文の途中の画像'],
     [/(?<!!)\[[^\]\n]+\]\([^)\n]+\)/, 'リンク'],
     [/^```/m, 'コードの枠'],
     [/^#{4,} /m, '4 段目以下の見出し'],
-    [/^[ \t　]+- /m, '入れ子の箇条書き'],
-    [/^(\* |> )/m, '「*」の箇条書きか「>」の引用'],
+    [/^> /m, '引用（>）'],
+    [/\[[^\]\n]+\]\{(?!\s*(?:赤|青|緑|橙|紫|茶|灰|red|blue|green|orange|purple|brown|gray|#[0-9a-fA-F]{6})\s*\})[^}\n]*\}/, '使えない色'],
+    [/<\/?(?:b|strong|em|i|u|br|span|div|p|table)\b[^>\n]*>/i, 'HTML'],
   ];
   return checks.flatMap(([pattern, name]) => {
     const found = text.match(pattern);

@@ -63,7 +63,7 @@ fn draw(
             picture.paint(&mut image, placed.rect.map(|value| value * scale));
         }
     }
-    let paint = Paint::default();
+    let mut paint = Paint::default();
     for &[x, y, width, height] in &content.rules {
         if let Some(rect) = Rect::from_xywh(x, y, width, height) {
             image.fill_rect(rect, &paint, Transform::from_scale(scale, scale), None);
@@ -74,6 +74,8 @@ fn draw(
             continue;
         };
         let (unit, x, y) = (glyph.size * scale, glyph.x * scale, glyph.y * scale);
+        let [red, green, blue] = glyph.color;
+        paint.set_color_rgba8(red, green, blue, 255);
         // 輪郭は上向きを正とする。
         let place = if glyph.sideways {
             Transform::from_row(0., unit, unit, 0., x, y)

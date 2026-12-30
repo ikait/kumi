@@ -1,8 +1,10 @@
 //! 紙面に置いた字形を PDF に書き出す。
 
+use krilla::color::rgb;
 use krilla::geom::{PathBuilder, Point, Rect, Transform};
 use krilla::metadata::Metadata;
 use krilla::page::PageSettings;
+use krilla::paint::Fill;
 use krilla::surface::Surface;
 use krilla::text::{Font, GlyphId, KrillaGlyph};
 use krilla::{Data, Document};
@@ -24,6 +26,7 @@ fn follows(before: &Placed, after: &Placed, vertical: bool) -> bool {
         after.x - before.x
     };
     before.face == after.face
+        && before.color == after.color
         && before.size == after.size
         && before.sideways == after.sideways
         && (level.0 - level.1).abs() < 0.001
@@ -65,6 +68,11 @@ fn draw(surface: &mut Surface<'_>, glyphs: &[Placed], font: &Font, vertical: boo
             )
         })
         .collect();
+    let [red, green, blue] = first.color;
+    surface.set_fill(Some(Fill {
+        paint: rgb::Color::new(red, green, blue).into(),
+        ..Fill::default()
+    }));
     let mut at = Point::from_xy(first.x, first.y);
     if first.sideways {
         surface.push_transform(&Transform::from_row(0., 1., -1., 0., first.x, first.y));

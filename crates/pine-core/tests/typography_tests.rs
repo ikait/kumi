@@ -721,3 +721,102 @@ fn lines_never_start_with_a_combining_mark() {
         assert!(runs(&l).iter().all(|(t, _)| !t.starts_with('\u{309a}')));
     }
 }
+
+/// 太い文字を広く測る。
+struct Weighted;
+impl Shaper for Weighted {
+    fn shape(&self, text: &str, source: SourceRange, s: &ResolvedStyle) -> Result<ShapedRun> {
+        let width = if s.font_weight >= 600 { 1.5 } else { 1. };
+        MockShaper::new(s.font_size * width).shape(text, source, s)
+    }
+}
+
+#[test]
+fn spans_change_weight_and_color_without_moving_the_text_around() {
+    let text = "<p>前<span data-pine-style='font-weight:bold'>太<ruby>字<rt>じ</rt></ruby>\
+        <span data-pine-style='color:#cc0000;font-weight:900'>赤</span>太</span>後\
+        <span data-pine-style='color:#0000cc'>青<span data-pine-tcy='true'>12</span></span>\
+        <span data-pine-style='font-size:30px'>同</span></p>";
+    for mode in ["vertical-rl", "horizontal-tb"] {
+        for align in ["start", "justify"] {
+            let html = format!(
+                "<body style='writing-mode:{mode};text-align:{align};font-size:20px'>{text}</body>"
+            );
+            let doc = XhtmlAdapter.import(&html).unwrap();
+            // 行の途中でも、書式の途中でも折り返す。
+            for length in [60., 100., 400.] {
+                let view = ViewportSpec {
+                    width: length,
+                    height: length,
+                };
+                let layout = LayoutEngine::new(Weighted)
+                    .layout_publication(&doc, view)
+                    .unwrap();
+                let items: Vec<_> = layout.chunks.iter().flat_map(|c| &c.items).collect();
+                let mut found = String::new();
+                for item in &items {
+                    let (text, style) = match item {
+                        DisplayItem::TextRun { text, style, .. }
+                        | DisplayItem::TateChuYoko { text, style, .. } => (text, style),
+                        DisplayItem::RubyText { style, .. } => {
+                            assert_eq!(style.font_weight, 700);
+                            continue;
+                        }
+                        _ => continue,
+                    };
+                    for c in text.chars() {
+                        let expected = match c {
+                            '太' | '字' => (700, 0x000000ff),
+                            '赤' => (900, 0xcc0000ff),
+                            '青' | '1' | '2' => (400, 0x0000ccff),
+                            _ => (400, 0x000000ff),
+                        };
+                        assert_eq!((style.font_weight, style.color_rgba), expected, "{c}");
+                        assert_eq!(style.font_size, 20.);
+                    }
+                    found.push_str(text);
+                }
+                let mut found: Vec<_> = found.split_whitespace().flat_map(str::chars).collect();
+                let mut all: Vec<_> = "前太字赤太後青12同".chars().collect();
+                found.sort_unstable();
+                all.sort_unstable();
+                assert_eq!(found, all);
+            }
+        }
+    }
+}
+
+#[test]
+fn styled_text_follows_the_measured_width() {
+    let html = "<body style='font-size:20px'>\
+        <p>前<span data-pine-style='font-weight:bold'>太字</span>後</p></body>";
+    let doc = XhtmlAdapter.import(html).unwrap();
+    let view = ViewportSpec {
+        width: 400.,
+        height: 100.,
+    };
+    let layout = LayoutEngine::new(Weighted)
+        .layout_publication(&doc, view)
+        .unwrap();
+    let rects: Vec<_> = runs(&layout)
+        .iter()
+        .map(|(text, rect)| (*text, rect.origin.x, rect.size.width))
+        .collect();
+    assert_eq!(
+        rects,
+        [("前", 0., 20.), ("太字", 20., 60.), ("後", 80., 20.)]
+    );
+}
+
+#[test]
+fn paragraphs_can_start_away_from_the_edge() {
+    for vertical in [true, false] {
+        let text = "<p style='margin-inline-start:2em'>あいうえおかきくけこ</p><p>さ</p>";
+        let layout = layout(text, "font-size:20px", vertical, 160.);
+        let starts: Vec<_> = runs(&layout)
+            .iter()
+            .map(|(text, rect)| (text.chars().count(), start(*rect, vertical)))
+            .collect();
+        assert_eq!(starts, [(6, 40.), (4, 40.), (1, 0.)]);
+    }
+}
