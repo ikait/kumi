@@ -57,7 +57,7 @@ test('どのひな形でも、見本の原稿を問題なく組める', async ()
 
 test('原稿から作り、直し、見て、PDF にする', async () => {
   const name = '議事録';
-  const first = await value('create_document', { name, template: 'report', text: '# 議事録\n**決定**は次のとおりです。\n- 予算を承認する😀' });
+  const first = await value('create_document', { name, template: 'report', text: '# 議事録\n**決定**は次のとおりです。\n\n- 予算を承認する😀' });
   assert.deepEqual(first.issues.map(({ kind }) => kind), ['unsupported_markup', 'missing_glyph']);
   const second = await value('update_document', {
     name,
@@ -78,9 +78,14 @@ test('原稿から作り、直し、見て、PDF にする', async () => {
   await call('export_pdf', { name });
   assert.match(execFileSync('pdfinfo', [path]).toString(), /Page size:\s+419/);
 
+  // 同じ場所に置かれた別の PDF は残す。
+  writeFileSync(path, 'ほかの PDF');
+  await refused('export_pdf', { name }, /この文書から作ったものではない/);
+  assert.equal(readFileSync(path, 'utf8'), 'ほかの PDF');
+
   const saved = await value('get_document', { name });
   assert.equal(saved.settings.paper, 'A5');
-  assert.equal(saved.text, '# 議事録\n《《決定》》は次のとおりです。\n- 予算を承認する。');
+  assert.equal(saved.text, '# 議事録\n《《決定》》は次のとおりです。\n\n- 予算を承認する。');
   assert.deepEqual(readdirSync(folder).filter((file) => file.endsWith('.tmp')), []);
 });
 
@@ -101,6 +106,6 @@ test('使えない指定は理由を示し、ファイルを変えない', async
 
   const other = join(folder, `${name}.pdf`);
   writeFileSync(other, 'ほかの PDF');
-  await refused('export_pdf', { name }, /別の PDF/);
+  await refused('export_pdf', { name }, /この文書から作ったものではない/);
   assert.equal(readFileSync(other, 'utf8'), 'ほかの PDF');
 });

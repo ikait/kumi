@@ -1,6 +1,6 @@
 // 文書の設定、ひな形、ファイルへの保存。
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { z } from 'zod';
 
@@ -55,7 +55,7 @@ export const Name = z.string().trim().min(1).max(60)
   .refine((name) => !/^\.|\.$/.test(name), '名前の最初と最後にピリオドは使えません')
   .describe('文書の名前。保存するファイルの名前にもなる');
 
-const Stored = z.object({ format: z.literal('pine-document'), version: z.literal(1), settings: Settings, text: z.string(), exported: z.boolean() });
+const Stored = z.object({ format: z.literal('pine-document'), version: z.literal(1), settings: Settings, text: z.string(), pdfHash: z.string().nullable().default(null) });
 
 /** エンジンに渡す形にする。 */
 export function engineOptions({ settings, text }) {
@@ -83,7 +83,7 @@ export function unsupported(text) {
     [/(?<!!)\[[^\]\n]+\]\([^)\n]+\)/, 'リンク'],
     [/^```/m, 'コードの枠'],
     [/^#{4,} /m, '4 段目以下の見出し'],
-    [/^\s+- /m, '入れ子の箇条書き'],
+    [/^[ \t　]+- /m, '入れ子の箇条書き'],
     [/^(\* |> )/m, '「*」の箇条書きか「>」の引用'],
   ];
   return checks.flatMap(([pattern, name]) => {
@@ -103,7 +103,7 @@ export class Documents {
 
   async create(name, content) {
     await mkdir(this.folder, { recursive: true });
-    const document = { format: 'pine-document', version: 1, ...content, exported: false };
+    const document = { format: 'pine-document', version: 1, ...content, pdfHash: null };
     try {
       await writeFile(this.#path(name, '.pine.json'), JSON.stringify(document, null, 2), { flag: 'wx' });
     } catch (error) {
@@ -134,17 +134,17 @@ export class Documents {
 
   async writePdf(name, document, bytes) {
     const path = this.#path(name, '.pdf');
-    if (document.exported) {
-      await this.#replace(path, bytes);
-      return path;
-    }
-    try {
-      await writeFile(path, bytes, { flag: 'wx' });
-    } catch (error) {
-      if (error.code === 'EEXIST') throw new Error(`${path} には別の PDF があります。上書きしないので、文書を別の名前で作り直してください。`);
+    const hash = (content) => createHash('sha256').update(content).digest('hex');
+    // 利用者が同じ場所に置いた別の PDF を失わないよう、前に書き出した内容のままのときだけ置き換える。
+    const existing = await readFile(path).catch((error) => {
+      if (error.code === 'ENOENT') return null;
       throw error;
+    });
+    if (existing && hash(existing) !== document.pdfHash) {
+      throw new Error(`${path} には、この文書から作ったものではない PDF か、後から変更した PDF があります。上書きしないので、その PDF を移すか名前を変えてから、もう一度保存してください。`);
     }
-    await this.write(name, { ...document, exported: true });
+    await this.#replace(path, bytes);
+    await this.write(name, { ...document, pdfHash: hash(bytes) });
     return path;
   }
 
