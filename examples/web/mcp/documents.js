@@ -1,0 +1,157 @@
+// 文書の設定、ひな形、ファイルへの保存。
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import { z } from 'zod';
+
+const PAPERS = { A4: [210, 297], 'A4-landscape': [297, 210], A5: [148, 210], A6: [105, 148], B5: [182, 257], B6: [128, 182] };
+
+const margin = (side) => z.number().min(0).max(200).describe(`${side}の余白（mm）`);
+const settingShape = {
+  direction: z.enum(['vertical', 'horizontal']).describe('組み方向。vertical は縦書き、horizontal は横書き'),
+  paper: z.union([
+    z.enum(Object.keys(PAPERS)),
+    z.object({ width: z.number().min(50).max(600), height: z.number().min(50).max(600) }),
+  ]).describe('用紙。B5 と B6 は JIS。そのほかの寸法は幅と高さ（mm）で指定する'),
+  marginTop: margin('上'),
+  marginBottom: margin('下'),
+  marginSide: margin('左右'),
+  columns: z.int().min(1).max(4).describe('段数'),
+  bodyFont: z.enum(['mincho', 'gothic']).describe('本文の書体。mincho は明朝、gothic はゴシック'),
+  headingFont: z.enum(['mincho', 'gothic']).describe('見出しの書体。本文がゴシックのときは常にゴシック'),
+  fontSize: z.number().min(5).max(40).describe('本文の文字の大きさ（pt）。見出しは本文に比例する'),
+  lineHeight: z.number().min(1.5).max(2.5).describe('行送り。文字の大きさに対する倍率'),
+  justify: z.boolean().describe('行の両端をそろえる'),
+  indent: z.boolean().describe('段落の先頭を一字下げる'),
+  proportional: z.boolean().describe('かなの間を詰める'),
+  hanging: z.boolean().describe('句読点を行末にぶら下げる'),
+  pageNumbers: z.boolean().describe('ページ番号を付ける'),
+};
+export const Settings = z.strictObject(settingShape);
+/** 一部だけを変えるときの設定。 */
+export const SomeSettings = Settings.partial();
+
+const COMMON = { columns: 1, lineHeight: 1.75, justify: true, indent: true, proportional: false, hanging: false, pageNumbers: true };
+export const TEMPLATES = {
+  report: {
+    title: '横書きの報告書（A4）',
+    use: '報告書、議事録、提案書、説明資料',
+    settings: { ...COMMON, direction: 'horizontal', paper: 'A4', marginTop: 25, marginBottom: 25, marginSide: 25, bodyFont: 'gothic', headingFont: 'gothic', fontSize: 10.5 },
+  },
+  booklet: {
+    title: '縦書きの冊子（A5）',
+    use: '小説、随筆、文集、読み物',
+    settings: { ...COMMON, direction: 'vertical', paper: 'A5', marginTop: 20, marginBottom: 20, marginSide: 18, bodyFont: 'mincho', headingFont: 'mincho', fontSize: 10 },
+  },
+  notice: {
+    title: '横書きの案内（A4 一枚）',
+    use: 'お知らせ、掲示、催しの案内',
+    settings: { ...COMMON, direction: 'horizontal', paper: 'A4', marginTop: 35, marginBottom: 30, marginSide: 30, bodyFont: 'mincho', headingFont: 'gothic', fontSize: 14, lineHeight: 1.9, indent: false, pageNumbers: false },
+  },
+};
+
+export const Name = z.string().trim().min(1).max(60)
+  .regex(/^[^\\/:*?"<>|\p{C}]+$/u, '名前に使えない記号があります')
+  .refine((name) => !/^\.|\.$/.test(name), '名前の最初と最後にピリオドは使えません')
+  .describe('文書の名前。保存するファイルの名前にもなる');
+
+const Stored = z.object({ format: z.literal('pine-document'), version: z.literal(1), settings: Settings, text: z.string(), exported: z.boolean() });
+
+/** エンジンに渡す形にする。 */
+export function engineOptions({ settings, text }) {
+  const { direction, paper, bodyFont, headingFont, ...rest } = settings;
+  const [width, height] = typeof paper === 'string' ? PAPERS[paper] : [paper.width, paper.height];
+  return { ...rest, text, width, height, vertical: direction === 'vertical', sans: bodyFont === 'gothic', sansHeadings: headingFont === 'gothic' };
+}
+
+/** 一か所だけに一致する文字列を、順に置き換える。 */
+export function applyEdits(text, edits) {
+  for (const { find, replace } of edits) {
+    const count = text.split(find).length - 1;
+    if (count !== 1) throw new Error(`「${find.slice(0, 40)}」は原稿に ${count} か所あります。一か所だけに一致するように、前後の文も含めて指定してください。`);
+    text = text.replace(find, () => replace);
+  }
+  return text;
+}
+
+/** 原稿の記法で表せない Markdown を挙げる。 */
+export function unsupported(text) {
+  const checks = [
+    [/^\s*\|.*\|\s*$/m, '表'],
+    [/\*\*[^*\n]+\*\*/, '太字（**）'],
+    [/!\[[^\]\n]*\]\([^)\n]*\)/, '画像'],
+    [/(?<!!)\[[^\]\n]+\]\([^)\n]+\)/, 'リンク'],
+    [/^```/m, 'コードの枠'],
+    [/^#{4,} /m, '4 段目以下の見出し'],
+    [/^\s+- /m, '入れ子の箇条書き'],
+    [/^(\* |> )/m, '「*」の箇条書きか「>」の引用'],
+  ];
+  return checks.flatMap(([pattern, name]) => {
+    const found = text.match(pattern);
+    return found ? [{ kind: 'unsupported_markup', text: found[0].trim().slice(0, 60), message: `${name}の記法には対応していません。記号がそのまま紙面に出るので、別の書き方にしてください。` }] : [];
+  });
+}
+
+export class Documents {
+  constructor(folder) {
+    this.folder = folder;
+  }
+
+  #path(name, extension) {
+    return join(this.folder, `${name}${extension}`);
+  }
+
+  async create(name, content) {
+    await mkdir(this.folder, { recursive: true });
+    const document = { format: 'pine-document', version: 1, ...content, exported: false };
+    try {
+      await writeFile(this.#path(name, '.pine.json'), JSON.stringify(document, null, 2), { flag: 'wx' });
+    } catch (error) {
+      if (error.code === 'EEXIST') throw new Error(`「${name}」という文書はすでにあります。別の名前にするか、update_document で変更してください。`);
+      throw error;
+    }
+    return document;
+  }
+
+  async read(name) {
+    let source;
+    try {
+      source = await readFile(this.#path(name, '.pine.json'), 'utf8');
+    } catch (error) {
+      if (error.code === 'ENOENT') throw new Error(`「${name}」という文書はありません。create_document で作ってください。`);
+      throw error;
+    }
+    try {
+      return Stored.parse(JSON.parse(source));
+    } catch {
+      throw new Error(`「${name}」のファイルの内容が正しくありません。`);
+    }
+  }
+
+  async write(name, document) {
+    await this.#replace(this.#path(name, '.pine.json'), JSON.stringify(document, null, 2));
+  }
+
+  async writePdf(name, document, bytes) {
+    const path = this.#path(name, '.pdf');
+    if (document.exported) {
+      await this.#replace(path, bytes);
+      return path;
+    }
+    try {
+      await writeFile(path, bytes, { flag: 'wx' });
+    } catch (error) {
+      if (error.code === 'EEXIST') throw new Error(`${path} には別の PDF があります。上書きしないので、文書を別の名前で作り直してください。`);
+      throw error;
+    }
+    await this.write(name, { ...document, exported: true });
+    return path;
+  }
+
+  /** 途中で止まっても元のファイルが残るよう、書き終えてから入れ替える。 */
+  async #replace(path, content) {
+    const temporary = `${path}.${randomUUID()}.tmp`;
+    await writeFile(temporary, content, { flag: 'wx' });
+    await rename(temporary, path);
+  }
+}

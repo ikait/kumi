@@ -100,6 +100,7 @@ scripts/check-native-samples.sh
 | 組版見本 | `ANDROID_SERIAL=emulator-5554 scripts/check-android-gallery.sh` | エミュレーター |
 | Pine文庫の Android アプリ | `"$GRADLE_BIN" -p examples/aozora/android connectedDebugAndroidTest` | エミュレーター |
 | ブラウザーのデモ | [ビルドと検査の手順](../examples/web/README.md#検査) | Rust、Node.js、Poppler |
+| 組版の MCP サーバー | [ビルドと検査の手順](../examples/web/mcp/README.md#ビルドと検査) | Rust、Node.js、Poppler |
 
 `emulator-5554` は、`adb devices` に表示された名前に置き換える。
 
@@ -114,7 +115,7 @@ PR の作成と更新、`master` への push で [Pine ワークフロー](../.g
 | `sdk-ios` | macOS | Swift Package のビルドと、独立したアプリからの利用（シミュレーター） |
 | `demo-ios` | macOS | デモのビルド、本文の描画と基準画像の比較、組版見本の全画面の検査（シミュレーター） |
 | `sdk-android` | Linux | AAR のビルドと、独立したアプリからの利用（エミュレーター） |
-| `web` | Linux | ブラウザーのデモのビルドと、Chromium、Firefox、WebKit での検査。一つの HTML にまとめたデモを `web-demo` として14日間保存する |
+| `web` | Linux | ブラウザーのデモのビルドと、Chromium、Firefox、WebKit での検査。MCP サーバーのビルドと、クライアントからの利用。一つの HTML にまとめたデモと Claude Desktop 用のファイルを `web-demo` として14日間保存する |
 
 配布に関わるファイルを変えた PR では、[Release ワークフロー](sdk-release.md#ワークフローの内容)も配布物を作って検査する。
 
@@ -125,6 +126,7 @@ SDK の検査では、縦書きと横書きの本文、ラベルの採寸、選�
 - Android のデモの描画と組版見本、Pine文庫の Android アプリ。上の表のスクリプトを、エミュレーターで実行する。
 - Pine文庫の iOS アプリのビルドと操作
 - ブラウザーのデモの、実際の印刷と macOS・iOS の Safari での操作
+- 組版の MCP サーバーの、Claude Desktop への導入と AI による操作
 - 両 OS の実機での操作、読み上げ、120 Hz での表示
 
 関係する部分を変えたときは、確認できていないことを PR に書く。

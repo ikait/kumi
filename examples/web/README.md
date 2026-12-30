@@ -2,6 +2,8 @@
 
 文章を貼り付けると、縦書きや横書きの紙面に組み、PDF の保存と印刷ができるブラウザーのデモ。組版には、iOS と Android の SDK と同じ `crates/pine-core` を使う。文章はブラウザーの中だけで処理し、外部に送らない。
 
+AI エージェントから同じ紙面を作るには、[MCP サーバー](mcp/README.md)を使う。
+
 ## 使い方
 
 1. 「縦書きの冊子（A5）」か「横書きの報告書（A4）」を選ぶ。
@@ -19,6 +21,7 @@
 | `漢字《かんじ》` | 直前の漢字にルビを付ける |
 | `｜ABC《エービーシー》` | `｜` から後ろにルビを付ける |
 | `《《強調》》` | 傍点を付ける |
+| `- 項目` | 箇条書き |
 | `---` | 区切りの線 |
 
 縦書きでは、1〜2桁の半角数字を縦中横にする。
@@ -55,6 +58,7 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory dist/web
 | `engine/src/text.rs` | 書体の読み込みと文字の計測 |
 | `engine/src/compose.rs` | 用紙、余白、段への配置 |
 | `engine/src/pdf.rs` | PDF の書き出し |
+| `engine/src/agent.rs` | [MCP サーバー](mcp/README.md)が使う、紙面の検査と画像の書き出し |
 | `engine/src/lib.rs` | ブラウザーから呼ぶ関数 |
 | `site` | 画面、別スレッドの処理、見本の文章 |
 
@@ -63,7 +67,7 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory dist/web
 ビルドした後に実行する。`npx playwright install` は、検査に使うブラウザーを取得する。
 
 ```sh
-(cd examples/web/engine && cargo fmt --check && cargo test --release --locked && cargo clippy --locked --all-targets -- -D warnings)
+(cd examples/web/engine && cargo fmt --check && cargo test --release --locked --features agent && cargo clippy --locked --all-targets --features agent -- -D warnings)
 cd examples/web/tests
 npm ci
 npx playwright install --with-deps chromium firefox webkit

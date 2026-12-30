@@ -146,3 +146,40 @@ fn empty_text_makes_a_blank_page() {
     let options = serde_json::from_value(options(" \n\n", json!({}))).unwrap();
     assert_eq!(compose(&options, &faces()).unwrap().pages.len(), 1);
 }
+
+#[cfg(feature = "agent")]
+#[test]
+fn agent_can_check_and_see_pages() {
+    let mut engine = Engine::default();
+    for (slot, name) in FONTS.iter().enumerate() {
+        engine.add_font(slot, font(name)).unwrap();
+    }
+    let mut check = |text: &str, changes: Value| -> Value {
+        engine.compose(&options(text, changes).to_string()).unwrap();
+        serde_json::from_str(&engine.check().unwrap()).unwrap()
+    };
+    let kinds = |result: &Value| -> Vec<String> {
+        let issues = result["issues"].as_array().unwrap();
+        issues
+            .iter()
+            .map(|issue| issue["kind"].as_str().unwrap().into())
+            .collect()
+    };
+    for text in [BOOKLET, REPORT] {
+        for vertical in [true, false] {
+            let result = check(text, json!({ "vertical": vertical }));
+            let found = kinds(&result);
+            assert!(
+                found.iter().all(|kind| kind == "short_last_page"),
+                "{found:?}"
+            );
+        }
+    }
+    let wide = check(&"W".repeat(200), json!({ "vertical": false }));
+    let rare = check("本文\u{1f600}", json!({}));
+    assert_eq!(kinds(&rare), ["missing_glyph"]);
+    assert!(wide["pages"] == 1, "{wide}");
+    let png = engine.png(1, 400).unwrap();
+    assert!(png.starts_with(b"\x89PNG"));
+    assert!(engine.png(2, 400).is_err() && engine.png(0, 400).is_err());
+}

@@ -1,0 +1,139 @@
+//! AI エージェントが紙面を確かめるための、検査と PNG の書き出し。
+
+use serde_json::{json, Value};
+use skrifa::instance::{LocationRef, Size};
+use skrifa::outline::{DrawSettings, OutlinePen};
+use skrifa::MetadataProvider;
+use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Rect, Transform};
+
+use crate::compose::{Composed, Placed};
+use crate::text::Faces;
+use crate::Engine;
+
+struct Pen(PathBuilder);
+
+impl OutlinePen for Pen {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.0.move_to(x, y);
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.0.line_to(x, y);
+    }
+    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+        self.0.quad_to(x1, y1, x, y);
+    }
+    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+        self.0.cubic_to(x1, y1, x2, y2, x, y);
+    }
+    fn close(&mut self) {
+        self.0.close();
+    }
+}
+
+fn outline(faces: &Faces, glyph: &Placed) -> Option<tiny_skia::Path> {
+    let font = skrifa::FontRef::new(&faces.get(glyph.face)?.bytes).ok()?;
+    let shape = font
+        .outline_glyphs()
+        .get(skrifa::GlyphId::new(glyph.glyph))?;
+    let mut pen = Pen(PathBuilder::new());
+    let settings = DrawSettings::unhinted(Size::new(1.), LocationRef::default());
+    shape.draw(settings, &mut pen).ok()?;
+    pen.0.finish()
+}
+
+fn draw(composed: &Composed, faces: &Faces, page: usize, width: u32) -> Result<Vec<u8>, String> {
+    let count = composed.pages.len();
+    let content = page
+        .checked_sub(1)
+        .and_then(|index| composed.pages.get(index))
+        .ok_or_else(|| format!("{page} ページ目はありません。全 {count} ページです。"))?;
+    let scale = width as f32 / composed.width;
+    let mut image = Pixmap::new(width, (composed.height * scale).round() as u32)
+        .ok_or("画像の幅が正しくありません。")?;
+    image.fill(Color::WHITE);
+    let paint = Paint::default();
+    for &[x, y, width, height] in &content.rules {
+        if let Some(rect) = Rect::from_xywh(x, y, width, height) {
+            image.fill_rect(rect, &paint, Transform::from_scale(scale, scale), None);
+        }
+    }
+    for glyph in &content.glyphs {
+        let Some(path) = outline(faces, glyph) else {
+            continue;
+        };
+        let (unit, x, y) = (glyph.size * scale, glyph.x * scale, glyph.y * scale);
+        // 輪郭は上向きを正とする。
+        let place = if glyph.sideways {
+            Transform::from_row(0., unit, unit, 0., x, y)
+        } else {
+            Transform::from_row(unit, 0., 0., -unit, x, y)
+        };
+        image.fill_path(&path, &paint, FillRule::Winding, place, None);
+    }
+    image
+        .encode_png()
+        .map_err(|error| format!("画像を作れませんでした（{error}）。"))
+}
+
+/// 直すべき点を、ページと対象の文字とともに挙げる。
+fn issues(composed: &Composed) -> Vec<Value> {
+    let mut issues = vec![];
+    if !composed.missing.is_empty() {
+        let text: String = composed.missing.iter().collect();
+        issues.push(json!({
+            "kind": "missing_glyph", "text": text,
+            "message": "書体に字形がなく、紙面に出ない文字です。別の文字に替えてください。",
+        }));
+    }
+    for (index, page) in composed.pages.iter().enumerate() {
+        for text in &page.overflow {
+            issues.push(json!({
+                "kind": "overflow", "page": index + 1, "text": text,
+                "message": "行に収まらず、余白にはみ出しています。語を短くするか、文字を小さくしてください。",
+            }));
+        }
+        for text in &page.stranded {
+            issues.push(json!({
+                "kind": "stranded_heading", "page": index + 1, "text": text,
+                "message": "見出しが段の最後に残り、本文と離れています。前後の文章の量か余白を変えてください。",
+            }));
+        }
+    }
+    let count = composed.pages.len();
+    if let Some(page) = composed
+        .pages
+        .last()
+        .filter(|page| count > 1 && page.fill < 0.2)
+    {
+        issues.push(json!({
+            "kind": "short_last_page", "page": count,
+            "message": format!(
+                "最後のページは {}% しか埋まっていません。文章を減らすか、余白や行送りを詰めると前のページに収まることがあります。",
+                (page.fill * 100.).round()
+            ),
+        }));
+    }
+    issues
+}
+
+impl Engine {
+    pub fn check(&self) -> Result<String, String> {
+        let (composed, _) = self.composed.as_ref().ok_or("先に紙面を組んでください。")?;
+        Ok(json!({
+            "pages": composed.pages.len(),
+            "lastPageFill": composed.pages.last().map(|page| (f64::from(page.fill) * 100.).round() / 100.),
+            "issues": issues(composed),
+        })
+        .to_string())
+    }
+
+    /// 1 から数えたページを、指定した画素数の幅で描く。
+    pub fn png(&self, page: usize, width: u32) -> Result<Vec<u8>, String> {
+        let (composed, _) = self.composed.as_ref().ok_or("先に紙面を組んでください。")?;
+        let faces = self
+            .faces
+            .as_ref()
+            .ok_or("書体がまだ読み込まれていません。")?;
+        draw(composed, faces, page, width.clamp(200, 2400))
+    }
+}

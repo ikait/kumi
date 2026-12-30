@@ -114,8 +114,9 @@ jobs:
           CARGO_TARGET_DIR: ${{ github.workspace }}/target/web
         run: |
           cargo fmt --check
-          cargo test --release --locked
+          cargo test --release --locked --features agent
           cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --all-targets --features agent -- -D warnings
       - name: Exercise demo in three browsers
         working-directory: examples/web/tests
         run: |
@@ -123,10 +124,17 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium firefox webkit
           npm test
+      - name: Build and exercise MCP server
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/build-web-mcp.sh
+          npm --prefix examples/web/mcp test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: web-demo
-          path: dist/pine-web-demo.html
+          path: |
+            dist/pine-web-demo.html
+            dist/pine.mcpb
           if-no-files-found: warn
           retention-days: 14

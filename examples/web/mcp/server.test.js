@@ -1,0 +1,106 @@
+// ビルドしたサーバーを、AI エージェントと同じように標準入出力で使って確かめる。
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { Client } from '@modelcontextprotocol/client';
+import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+const folder = mkdtempSync(join(tmpdir(), 'pine-mcp-'));
+const client = new Client({ name: 'pine-test', version: '1.0.0' });
+await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(root, 'dist/mcp/server.js'), folder] }));
+after(async () => {
+  await client.close();
+  rmSync(folder, { recursive: true });
+});
+
+async function call(name, args) {
+  const result = await client.callTool({ name, arguments: args });
+  assert.ok(!result.isError, result.content[0]?.text);
+  return result;
+}
+const value = async (...args) => (await call(...args)).structuredContent;
+async function refused(name, args, message) {
+  let text;
+  try {
+    const result = await client.callTool({ name, arguments: args });
+    assert.ok(result.isError);
+    text = result.content[0].text;
+  } catch (error) {
+    if (error instanceof assert.AssertionError) throw error;
+    text = error.message;
+  }
+  assert.match(text, message);
+}
+const sample = (name) => readFileSync(join(root, `examples/web/site/samples/${name}.txt`), 'utf8');
+
+test('道具と使い方を伝える', async () => {
+  const { tools } = await client.listTools();
+  const manifest = JSON.parse(readFileSync(join(root, 'dist/mcp/manifest.json')));
+  assert.deepEqual(tools.map((tool) => tool.name), manifest.tools.map((tool) => tool.name));
+  assert.match(client.getInstructions(), /render_preview/);
+});
+
+test('どのひな形でも、見本の原稿を問題なく組める', async () => {
+  const { templates } = await value('list_templates', {});
+  for (const { id } of templates) {
+    for (const name of ['booklet', 'report']) {
+      const { issues } = await value('create_document', { name: `${id} ${name}`, template: id, text: sample(name) });
+      assert.deepEqual(issues.filter(({ kind }) => kind !== 'short_last_page'), []);
+    }
+  }
+});
+
+test('原稿から作り、直し、見て、PDF にする', async () => {
+  const name = '議事録';
+  const first = await value('create_document', { name, template: 'report', text: '# 議事録\n**決定**は次のとおりです。\n- 予算を承認する😀' });
+  assert.deepEqual(first.issues.map(({ kind }) => kind), ['unsupported_markup', 'missing_glyph']);
+  const second = await value('update_document', {
+    name,
+    settings: { direction: 'vertical', paper: { width: 100, height: 150 } },
+    edits: [{ find: '**決定**', replace: '《《決定》》' }, { find: '😀', replace: '。' }],
+  });
+  assert.deepEqual(second.issues, []);
+  const { content } = await call('render_preview', { name, width: 500 });
+  const image = Buffer.from(content[1].data, 'base64');
+  assert.deepEqual([image.readUInt32BE(16), image.readUInt32BE(20)], [500, 750]);
+
+  const { path } = await value('export_pdf', { name });
+  assert.equal(path, join(folder, '議事録.pdf'));
+  assert.match(execFileSync('pdfinfo', [path]).toString(), /Pages:\s+1\n[^]*Page size:\s+283\.4\d* x 425\.1/);
+  assert.match(execFileSync('pdftotext', ['-raw', path, '-']).toString().replace(/\s/g, ''), /予算を承認する。/);
+  // 直した後の PDF で、前の PDF を置き換える。
+  await call('update_document', { name, settings: { paper: 'A5' } });
+  await call('export_pdf', { name });
+  assert.match(execFileSync('pdfinfo', [path]).toString(), /Page size:\s+419/);
+
+  const saved = await value('get_document', { name });
+  assert.equal(saved.settings.paper, 'A5');
+  assert.equal(saved.text, '# 議事録\n《《決定》》は次のとおりです。\n- 予算を承認する。');
+  assert.deepEqual(readdirSync(folder).filter((file) => file.endsWith('.tmp')), []);
+});
+
+test('使えない指定は理由を示し、ファイルを変えない', async () => {
+  const name = '確認';
+  await call('create_document', { name, template: 'booklet', text: '春。春。' });
+  const before = readFileSync(join(folder, `${name}.pine.json`), 'utf8');
+  await refused('create_document', { name, template: 'booklet', text: '別の原稿' }, /すでにあります/);
+  await refused('update_document', { name, edits: [{ find: '春', replace: '夏' }] }, /2 か所/);
+  await refused('update_document', { name, settings: { marginSide: 70 } }, /余白/);
+  await refused('update_document', { name, settings: { font: 'x' } }, /font/);
+  await refused('render_preview', { name, pages: [2] }, /全 1 ページ/);
+  assert.equal(readFileSync(join(folder, `${name}.pine.json`), 'utf8'), before);
+  await refused('create_document', { name: '失敗', template: 'booklet', text: '本文', settings: { marginBottom: 0 } }, /ページ番号/);
+  assert.ok(!existsSync(join(folder, '失敗.pine.json')));
+  await refused('get_document', { name: '../外' }, /記号/);
+  await refused('get_document', { name: 'ない' }, /ありません/);
+
+  const other = join(folder, `${name}.pdf`);
+  writeFileSync(other, 'ほかの PDF');
+  await refused('export_pdf', { name }, /別の PDF/);
+  assert.equal(readFileSync(other, 'utf8'), 'ほかの PDF');
+});

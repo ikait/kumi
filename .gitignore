@@ -23,4 +23,4 @@ __pycache__/
 /examples/aozora/android/build/
 /examples/aozora/android/local.properties
 
-/examples/web/tests/node_modules/
+/examples/web/*/node_modules/

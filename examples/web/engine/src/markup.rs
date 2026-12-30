@@ -100,12 +100,25 @@ pub struct Document {
     pub title: Option<String>,
 }
 
-/// 一行を一段落にする。`#` で始まる行は見出し、`---` だけの行は区切りの線にする。
+/// 一行を一段落にする。`#` で始まる行は見出し、`- ` で始まる行は箇条書き、
+/// `---` だけの行は区切りの線にする。
 pub fn parse(text: &str, vertical: bool, indented: bool) -> Document {
     let (mut body, mut title) = (String::new(), None);
+    let mut listing = false;
     for line in text.lines() {
         let line = line.trim_end();
         if line.trim().is_empty() {
+            continue;
+        }
+        let item = line.strip_prefix("- ").map(str::trim);
+        if item.is_some() != listing {
+            body.push_str(if listing { "</ul>" } else { "<ul>" });
+            listing = !listing;
+        }
+        if let Some(item) = item {
+            body.push_str("<li>");
+            inlines(&mut body, item, vertical);
+            body.push_str("</li>");
             continue;
         }
         if line == "---" {
@@ -132,6 +145,9 @@ pub fn parse(text: &str, vertical: bool, indented: bool) -> Document {
             title = Some(without_marks(content));
         }
         body.push_str(&format!("<{tag}>{inner}</{tag}>"));
+    }
+    if listing {
+        body.push_str("</ul>");
     }
     Document { body, title }
 }
@@ -177,6 +193,14 @@ mod tests {
             "<p>この<ruby>漢字<rt>かんじ</rt></ruby>と<ruby>ＡＢ<rt>エービー</rt></ruby></p>"
         );
         assert_eq!(body("《《傍点》》だ"), "<p><em>傍点</em>だ</p>");
+    }
+
+    #[test]
+    fn items_make_lists() {
+        assert_eq!(
+            body("前\n- 一\n\n- 二《に》\n後\n- 三\n-四"),
+            "<p>前</p><ul><li>一</li><li><ruby>二<rt>に</rt></ruby></li></ul><p>後</p><ul><li>三</li></ul><p>-四</p>"
+        );
     }
 
     #[test]
