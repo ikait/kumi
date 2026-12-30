@@ -1,7 +1,8 @@
 // 文書の設定、ひな形、ファイルへの保存。
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
-import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { basename, extname, join, resolve } from 'node:path';
 import { z } from 'zod';
 
 const PAPERS = { A4: [210, 297], 'A4-landscape': [297, 210], A5: [148, 210], A6: [105, 148], B5: [182, 257], B6: [128, 182] };
@@ -77,9 +78,8 @@ export function applyEdits(text, edits) {
 /** 原稿の記法で表せない Markdown を挙げる。 */
 export function unsupported(text) {
   const checks = [
-    [/^\s*\|.*\|\s*$/m, '表'],
     [/\*\*[^*\n]+\*\*/, '太字（**）'],
-    [/!\[[^\]\n]*\]\([^)\n]*\)/, '画像'],
+    [/^(?!([ \t　]*!\[[^\]\n]*\]\([^)\n]*\)(\{[^}\n]*\})?)+[ \t　]*$).*!\[[^\]\n]*\]\([^)\n]*\)/m, '文の途中の画像'],
     [/(?<!!)\[[^\]\n]+\]\([^)\n]+\)/, 'リンク'],
     [/^```/m, 'コードの枠'],
     [/^#{4,} /m, '4 段目以下の見出し'],
@@ -90,6 +90,13 @@ export function unsupported(text) {
     const found = text.match(pattern);
     return found ? [{ kind: 'unsupported_markup', text: found[0].trim().slice(0, 60), message: `${name}の記法には対応していません。記号がそのまま紙面に出るので、別の書き方にしてください。` }] : [];
   });
+}
+
+const IMAGE_LIMIT = 30e6;
+
+function imageType(bytes) {
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) return '.jpg';
+  return bytes.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])) ? '.png' : undefined;
 }
 
 export class Documents {
@@ -146,6 +153,50 @@ export class Documents {
     await this.#replace(path, bytes);
     await this.write(name, { ...document, pdfHash: hash(bytes) });
     return path;
+  }
+
+  /** 画像を文書のフォルダーに写し、原稿に書く名前を返す。元のファイルが動いても、文書を直せるようにする。 */
+  async addImage(name, path, check) {
+    await this.read(name);
+    const source = resolve(path.replace(/^~(?=[\\/])/, homedir()));
+    let file;
+    try {
+      file = await open(source);
+      const { size } = await file.stat();
+      if (size > IMAGE_LIMIT) throw new Error('画像が大きすぎます。30 MB までの画像を使ってください。');
+      const bytes = await file.readFile();
+      const type = imageType(bytes);
+      if (!type) throw new Error('使える画像は JPEG と PNG です。ほかの形式は、先に変換してください。');
+      check(bytes);
+      const folder = this.#path(name, '.images');
+      await mkdir(folder, { recursive: true });
+      const base = basename(source, extname(source)).normalize('NFC').replace(/[()[\]{}]/g, '_').slice(0, 60);
+      for (let number = 1; ; number++) {
+        const image = `${base}${number > 1 ? `-${number}` : ''}${type}`;
+        try {
+          await writeFile(join(folder, image), bytes, { flag: 'wx' });
+          return image;
+        } catch (error) {
+          if (error.code !== 'EEXIST') throw error;
+          // 同じ画像を二度加えたときは、前のものを使う。
+          if (bytes.equals(await readFile(join(folder, image)))) return image;
+        }
+      }
+    } catch (error) {
+      if (['ENOENT', 'EACCES', 'EPERM', 'EISDIR'].includes(error.code)) throw new Error(`${source} を読めませんでした。利用者のパソコンにあるファイルの場所を指定してください。`);
+      throw error;
+    } finally {
+      await file?.close();
+    }
+  }
+
+  /** 原稿で使っている画像を読む。文書の画像のフォルダーの外は読まない。 */
+  async images(name, text) {
+    const folder = this.#path(name, '.images');
+    const known = await readdir(folder).catch(() => []);
+    const used = known.filter((image) => text.includes(`](${image})`));
+    const contents = await Promise.all(used.map(async (image) => [image, await readFile(join(folder, image))]));
+    return new Map(contents.filter(([, bytes]) => imageType(bytes)));
   }
 
   /** 途中で止まっても元のファイルが残るよう、書き終えてから入れ替える。 */

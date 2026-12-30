@@ -7,6 +7,7 @@ use skrifa::MetadataProvider;
 use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Rect, Transform};
 
 use crate::compose::{Composed, Placed};
+use crate::picture::Pictures;
 use crate::text::Faces;
 use crate::Engine;
 
@@ -41,7 +42,13 @@ fn outline(faces: &Faces, glyph: &Placed) -> Option<tiny_skia::Path> {
     pen.0.finish()
 }
 
-fn draw(composed: &Composed, faces: &Faces, page: usize, width: u32) -> Result<Vec<u8>, String> {
+fn draw(
+    composed: &Composed,
+    faces: &Faces,
+    pictures: &Pictures,
+    page: usize,
+    width: u32,
+) -> Result<Vec<u8>, String> {
     let count = composed.pages.len();
     let content = page
         .checked_sub(1)
@@ -51,6 +58,11 @@ fn draw(composed: &Composed, faces: &Faces, page: usize, width: u32) -> Result<V
     let mut image = Pixmap::new(width, (composed.height * scale).round() as u32)
         .ok_or("画像の幅が正しくありません。")?;
     image.fill(Color::WHITE);
+    for placed in &content.images {
+        if let Some(picture) = placed.key.as_ref().and_then(|key| pictures.get(key)) {
+            picture.paint(&mut image, placed.rect.map(|value| value * scale));
+        }
+    }
     let paint = Paint::default();
     for &[x, y, width, height] in &content.rules {
         if let Some(rect) = Rect::from_xywh(x, y, width, height) {
@@ -76,7 +88,7 @@ fn draw(composed: &Composed, faces: &Faces, page: usize, width: u32) -> Result<V
 }
 
 /// 直すべき点を、ページと対象の文字とともに挙げる。
-fn issues(composed: &Composed) -> Vec<Value> {
+fn issues(composed: &Composed, pictures: &Pictures) -> Vec<Value> {
     let mut issues = vec![];
     if !composed.missing.is_empty() {
         let text: String = composed.missing.iter().collect();
@@ -86,6 +98,31 @@ fn issues(composed: &Composed) -> Vec<Value> {
         }));
     }
     for (index, page) in composed.pages.iter().enumerate() {
+        for image in &page.images {
+            let Some(picture) = image.key.as_ref().and_then(|key| pictures.get(key)) else {
+                issues.push(json!({
+                    "kind": "missing_image", "page": index + 1, "text": image.name,
+                    "message": "画像が見つからず、枠だけを置いています。画像を加えるか、名前を直してください。",
+                }));
+                continue;
+            };
+            let density = picture.width / (image.rect[2] / 72.);
+            if density < 120. {
+                issues.push(json!({
+                    "kind": "coarse_image", "page": index + 1, "text": image.name,
+                    "message": format!(
+                        "印刷すると粗く見えます（{} dpi）。150 dpi 以上になるように、小さく置くか、大きな画像に替えてください。",
+                        density.round()
+                    ),
+                }));
+            }
+        }
+        if page.narrow_table {
+            issues.push(json!({
+                "kind": "narrow_table", "page": index + 1,
+                "message": "表の列が狭く、語の途中で改行しています。列を減らすか、段数を減らすか、用紙を横にしてください。",
+            }));
+        }
         for text in &page.overflow {
             issues.push(json!({
                 "kind": "overflow", "page": index + 1, "text": text,
@@ -122,7 +159,7 @@ impl Engine {
         Ok(json!({
             "pages": composed.pages.len(),
             "lastPageFill": composed.pages.last().map(|page| (f64::from(page.fill) * 100.).round() / 100.),
-            "issues": issues(composed),
+            "issues": issues(composed, &self.pictures),
         })
         .to_string())
     }
@@ -134,6 +171,12 @@ impl Engine {
             .faces
             .as_ref()
             .ok_or("書体がまだ読み込まれていません。")?;
-        draw(composed, faces, page, width.clamp(200, 2400))
+        draw(
+            composed,
+            faces,
+            &self.pictures,
+            page,
+            width.clamp(200, 2400),
+        )
     }
 }

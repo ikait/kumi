@@ -34,6 +34,7 @@ claude mcp add pine -- node "$PWD/dist/mcp/server.js" "$HOME/Documents/Pine"
 | `create_document` | ひな形と原稿から文書を作る |
 | `get_document` | 保存した文書の原稿と設定を読む |
 | `update_document` | 原稿の一部か全文、または設定を変える |
+| `add_image` | パソコンにある JPEG か PNG の画像を文書に加える |
 | `render_preview` | 指定したページを画像で返す |
 | `export_pdf` | PDF を保存する |
 
@@ -42,12 +43,14 @@ claude mcp add pine -- node "$PWD/dist/mcp/server.js" "$HOME/Documents/Pine"
 文書を作るときと直すときは、次の点を検査して返す。
 
 - 書体に字形がなく、紙面に出ない文字
+- 見つからない画像と、印刷には粗い画像
 - 行に収まらない文字
+- 列が狭く、語の途中で改行した表
 - 段の最後に残り、本文と離れた見出し
 - わずかしか埋まっていない最後のページ
 - 対応していない Markdown の記法
 
-文書は `名前.pine.json`、PDF は `名前.pdf` として保存する。同じ名前の文書や、この文書から作ったものではない PDF は上書きしない。
+文書は `名前.pine.json`、PDF は `名前.pdf`、加えた画像の写しは `名前.images` フォルダーに保存する。同じ名前の文書や、この文書から作ったものではない PDF は上書きしない。
 
 ## ビルドと検査
 
@@ -58,10 +61,11 @@ scripts/build-web-mcp.sh
 npm --prefix examples/web/mcp test
 ```
 
-`dist/mcp` にサーバー、`dist/pine.mcpb` に Claude Desktop 用のファイル（約19 MB）ができる。検査では、ビルドしたサーバーに MCP のクライアントからつなぎ、文書の作成、修正、画像、PDF、使えない指定への応答を確かめる。
+`dist/mcp` にサーバー、`dist/pine.mcpb` に Claude Desktop 用のファイル（約19 MB）ができる。検査では、ビルドしたサーバーに MCP のクライアントからつなぎ、文書の作成、修正、表と画像の追加、紙面の画像、PDF、使えない指定への応答を確かめる。
 
 ## 制約
 
-- 表、画像、太字、リンク、入れ子の箇条書きは使えない。
+- 太字、リンク、文の途中の画像、入れ子の箇条書きは使えない。
+- 会話に添付した画像は使えない。画像のファイルの場所を伝える必要がある。
 - 文字や枠の位置を一つずつ指定することはできない。
 - Claude のウェブ版とスマートフォン版からは使えない。

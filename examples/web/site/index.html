@@ -12,8 +12,9 @@
   <h1>Pine 組版デモ</h1>
   <p id="status" role="status">準備しています</p>
   <div class="actions">
-    <button id="print" type="button" disabled>印刷</button>
-    <button id="save" type="button" class="primary" disabled>PDF を保存</button>
+      <!-- Firefox が、再読み込みの前の押せる状態を復元しないようにする。 -->
+    <button autocomplete="off" id="print" type="button" disabled>印刷</button>
+    <button autocomplete="off" id="save" type="button" class="primary" disabled>PDF を保存</button>
   </div>
 </header>
 <main>
@@ -26,14 +27,22 @@
     <div class="field">
       <label for="text">文章</label>
       <textarea id="text" name="text" spellcheck="false" aria-describedby="notation"></textarea>
+      <div class="insert">
+        <button id="add-image" type="button">画像を入れる</button>
+        <button id="add-table" type="button">表を入れる</button>
+        <input id="image-file" type="file" accept="image/*" multiple hidden>
+      </div>
+      <ul id="images" aria-label="画像"></ul>
       <details id="notation">
-        <summary>見出し、ルビ、傍点の書き方</summary>
+        <summary>見出し、ルビ、表、画像の書き方</summary>
         <dl>
           <dt><code># 見出し</code></dt><dd>大見出し。<code>##</code> は中見出し、<code>###</code> は小見出し</dd>
           <dt><code>漢字《かんじ》</code></dt><dd>直前の漢字にルビを付ける</dd>
           <dt><code>｜ABC《エービーシー》</code></dt><dd>｜から後ろにルビを付ける</dd>
           <dt><code>《《強調》》</code></dt><dd>傍点を付ける</dd>
           <dt><code>- 項目</code></dt><dd>箇条書き</dd>
+          <dt><code>| 品名 | 数 |</code></dt><dd>表の行。二行目を <code>|---|--:|</code> にすると、一行目が見出しになる。<code>--:</code> は右ぞろえ、<code>:-:</code> は中央ぞろえ</dd>
+          <dt><code>![説明](写真.jpg)</code></dt><dd>画像。<code>{width=60%}</code> を続けると、本文の幅に対する大きさを決める。一行に並べて書くと、横に並ぶ</dd>
           <dt><code>---</code></dt><dd>区切りの線</dd>
         </dl>
         <p>改行ごとに一つの段落になり、空の行は無視します。縦書きでは、1〜2桁の半角数字を縦中横にします。</p>
@@ -88,7 +97,7 @@
       <label class="check"><input type="checkbox" name="hanging"> 句読点を行末にぶら下げる</label>
     </fieldset>
 
-    <p class="note">文章はこのブラウザーの中だけで処理し、外部に送りません。書体には Noto Serif JP と Noto Sans JP（<a href="OFL.txt">SIL Open Font License</a>）を使っています。<a href="NOTICE.txt">ライブラリの著作権表示</a></p>
+    <p class="note">文章と画像はこのブラウザーの中だけで処理し、外部に送りません。書体には Noto Serif JP と Noto Sans JP（<a href="OFL.txt">SIL Open Font License</a>）を使っています。<a href="NOTICE.txt">ライブラリの著作権表示</a></p>
   </form>
 
   <section class="preview" aria-label="紙面">

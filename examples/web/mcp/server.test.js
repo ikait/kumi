@@ -89,6 +89,35 @@ test('原稿から作り、直し、見て、PDF にする', async () => {
   assert.deepEqual(readdirSync(folder).filter((file) => file.endsWith('.tmp')), []);
 });
 
+test('表と画像を入れる', async () => {
+  const name = '図表';
+  await call('create_document', { name, template: 'report', text: '# 図表\n| 品名 | 数 |\n|---|--:|\n| りんご | 1,200 |\n終わり。' });
+  // 試しに使う画像は、紙面を書き出して作る。
+  const { content } = await call('render_preview', { name, width: 1200 });
+  const source = join(folder, '元の画像 (1).png');
+  writeFileSync(source, Buffer.from(content[1].data, 'base64'));
+  const { image, markup } = await value('add_image', { name, path: source });
+  assert.equal(image, '元の画像 _1_.png');
+  assert.equal((await value('add_image', { name, path: source })).image, image);
+  // 元の画像がなくなっても使える。
+  rmSync(source);
+  const edits = [{ find: '終わり。', replace: `${markup}{width=50%}\n終わり。` }];
+  const issues = async () => (await value('get_document', { name })).issues.map(({ kind }) => kind);
+  assert.deepEqual((await value('update_document', { name, edits })).issues, []);
+  const { path } = await value('export_pdf', { name });
+  assert.match(execFileSync('pdfimages', ['-list', path]).toString(), /image\s+1200\s+1697/);
+  assert.match(execFileSync('pdftotext', ['-layout', path, '-']).toString(), /りんご\s+1,200/);
+  await call('update_document', { name, edits: [{ find: image, replace: 'ない.png' }] });
+  assert.deepEqual(await issues(), ['missing_image']);
+
+  const broken = join(folder, 'broken.png');
+  writeFileSync(broken, Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]));
+  await refused('add_image', { name, path: broken }, /画像/);
+  await refused('add_image', { name, path: join(root, 'README.md') }, /JPEG と PNG/);
+  await refused('add_image', { name, path: join(folder, 'none.png') }, /読めませんでした/);
+  assert.deepEqual(readdirSync(join(folder, `${name}.images`)), [image]);
+});
+
 test('使えない指定は理由を示し、ファイルを変えない', async () => {
   const name = '確認';
   await call('create_document', { name, template: 'booklet', text: '春。春。' });

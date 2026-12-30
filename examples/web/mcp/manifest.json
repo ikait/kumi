@@ -21,6 +21,7 @@
     { "name": "create_document", "description": "ひな形と原稿から文書を作る" },
     { "name": "get_document", "description": "保存した文書を読む" },
     { "name": "update_document", "description": "原稿か設定を直す" },
+    { "name": "add_image", "description": "文書に画像を加える" },
     { "name": "render_preview", "description": "紙面を画像で見る" },
     { "name": "export_pdf", "description": "PDF を保存する" }
   ],

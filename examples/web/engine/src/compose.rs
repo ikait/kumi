@@ -1,19 +1,24 @@
 //! 文章と設定から、ページごとの字形の位置を決める。画面と PDF は、この結果だけを使って描く。
 
+use std::collections::HashMap;
+
 use pine_core::display_list::DisplayItem;
 use pine_core::geometry::Rect;
 use pine_core::import::{DocumentAdapter, XhtmlAdapter};
 use pine_core::layout::{LayoutEngine, ViewportSpec};
+use pine_core::pagination::PaginatedChapter;
 use pine_core::style::{ResolvedStyle, WritingMode};
 use serde::Deserialize;
 
-use crate::markup;
+use crate::block::Blocks;
+use crate::markup::{self, Align};
+use crate::picture::Pictures;
 use crate::text::{Faces, Shaped};
 
 const POINTS_PER_MM: f32 = 72. / 25.4;
 /// pine-core の CSS は文字の大きさを 12〜32 に限る。印刷では小さい文字も使うので、
 /// 本文を常にこの大きさで組み、紙面に置くときに拡大または縮小する。
-const BODY: f32 = 16.;
+pub(crate) const BODY: f32 = 16.;
 /// 段と段の間。本文の文字の大きさに対する倍率。
 const COLUMN_GAP: f32 = 2.;
 /// 区切りの線の太さ。
@@ -42,6 +47,8 @@ pub struct Options {
     pub proportional: bool,
     pub hanging: bool,
     pub page_numbers: bool,
+    /// 原稿に書いた画像の名前と、読み込んだ画像の識別子。
+    pub images: HashMap<String, String>,
 }
 
 impl Default for Options {
@@ -64,6 +71,7 @@ impl Default for Options {
             proportional: false,
             hanging: false,
             page_numbers: true,
+            images: HashMap::new(),
         }
     }
 }
@@ -81,15 +89,28 @@ pub struct Placed {
     pub text: String,
 }
 
+/// 紙面に置いた画像。
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlacedImage {
+    /// 読み込んだ画像の識別子。見つからなければ None とし、枠だけを描く。
+    pub key: Option<String>,
+    pub name: String,
+    /// 左、上、幅、高さ。
+    pub rect: [f32; 4],
+}
+
 #[derive(Debug, Default)]
 pub struct Page {
     pub glyphs: Vec<Placed>,
     /// 区切りの線。左、上、幅、高さ。
     pub rules: Vec<[f32; 4]>,
+    pub images: Vec<PlacedImage>,
     /// 本文が占める割合。0 から 1。
     pub fill: f32,
     /// 行の幅に収まらない文字。
     pub overflow: Vec<String>,
+    /// 列が狭く、語の途中で改行した表がある。
+    pub narrow_table: bool,
     /// 段の最後に残り、続く本文と離れた見出し。
     pub stranded: Vec<String>,
 }
@@ -104,6 +125,19 @@ pub struct Composed {
     pub missing: Vec<char>,
 }
 
+impl Composed {
+    /// 読み込まれていない画像の名前。
+    pub fn missing_images(&self) -> Vec<&str> {
+        let images = self.pages.iter().flat_map(|page| &page.images);
+        let mut names: Vec<_> = images
+            .filter(|image| image.key.is_none())
+            .map(|image| image.name.as_str())
+            .collect();
+        names.dedup();
+        names
+    }
+}
+
 /// 一行の中の一文字が占める枠の中央。傍点を付けるために使う。
 struct Cell {
     x: f32,
@@ -112,13 +146,14 @@ struct Cell {
     mark: bool,
 }
 
-struct Sheet<'a> {
+pub(crate) struct Sheet<'a> {
     faces: &'a Faces,
-    page: Page,
+    pub page: Page,
     cells: Vec<Cell>,
     missing: &'a mut std::collections::BTreeSet<char>,
-    origin: (f32, f32),
-    scale: f32,
+    /// 組版の座標の原点を紙面に置く位置（pt）と、組版の 1 が表す長さ（pt）。
+    pub origin: (f32, f32),
+    pub scale: f32,
 }
 
 impl Sheet<'_> {
@@ -315,6 +350,102 @@ impl Sheet<'_> {
     }
 }
 
+impl Sheet<'_> {
+    pub fn item(&mut self, item: &DisplayItem, options: &Options) {
+        let scale = self.scale;
+        let rect = match item {
+            DisplayItem::TextRun { rect, .. }
+            | DisplayItem::TateChuYoko { rect, .. }
+            | DisplayItem::ListMarker { rect, .. }
+            | DisplayItem::Rule { rect, .. }
+            | DisplayItem::Decoration { rect, .. } => rect,
+            DisplayItem::RubyText { base_rect, .. } => base_rect,
+            _ => return,
+        };
+        let (x, y) = center(rect);
+        match item {
+            DisplayItem::ListMarker { style, .. } => {
+                // 段落の字下げは項目の一行目にもかかるので、記号も同じだけ下げる。
+                let shift = f32::from(u8::from(options.indent)) * BODY;
+                let mut rect = *rect;
+                if options.vertical {
+                    rect.origin.y += shift;
+                } else {
+                    rect.origin.x += shift;
+                }
+                self.run("・", &rect, style);
+            }
+            DisplayItem::TextRun { text, style, .. } => self.run(text, rect, style),
+            DisplayItem::TateChuYoko { text, style, .. } => self.together(text, rect, style),
+            DisplayItem::RubyText {
+                ruby_text,
+                ruby_rect,
+                style,
+                ..
+            } => self.ruby(ruby_text, ruby_rect, style),
+            DisplayItem::Decoration { .. } => {
+                self.emphasis(rect, 2 * usize::from(options.sans), options.vertical)
+            }
+            DisplayItem::Rule { .. } => {
+                // 枠の中央に細い線を引く。
+                let (x, y) = (self.origin.0 + x * scale, self.origin.1 + y * scale);
+                self.page.rules.push(if options.vertical {
+                    let length = rect.size.height * scale;
+                    [x - RULE / 2., y - length / 2., RULE, length]
+                } else {
+                    let length = rect.size.width * scale;
+                    [x - length / 2., y - RULE / 2., length, RULE]
+                });
+            }
+            _ => {}
+        }
+    }
+
+    /// 画像を置く。見つからない画像の場所は、枠の線で示す。
+    pub fn picture(&mut self, key: Option<&str>, name: &str, rect: [f32; 4]) {
+        let [x, y, width, height] = rect;
+        if key.is_none() {
+            self.page.rules.extend([
+                [x, y, width, RULE],
+                [x, y + height - RULE, width, RULE],
+                [x, y, RULE, height],
+                [x + width - RULE, y, RULE, height],
+            ]);
+        }
+        self.page.images.push(PlacedImage {
+            key: key.map(String::from),
+            name: name.into(),
+            rect,
+        });
+    }
+
+    /// 別に組んだ紙面を、右上（縦書き）または左上（横書き）を合わせて置く。
+    pub fn place(
+        &mut self,
+        chapter: &PaginatedChapter,
+        corner: (f32, f32),
+        scale: f32,
+        options: &Options,
+    ) {
+        let Some(page) = chapter.pages.first() else {
+            return;
+        };
+        let clip = page.clip;
+        let edge = if options.vertical {
+            clip.right()
+        } else {
+            clip.origin.x
+        };
+        let origin = (corner.0 - edge * scale, corner.1 - clip.origin.y * scale);
+        let before = (self.origin, self.scale, std::mem::take(&mut self.cells));
+        (self.origin, self.scale) = (origin, scale);
+        for item in chapter.layout.chunks.iter().flat_map(|chunk| &chunk.items) {
+            self.item(item, options);
+        }
+        (self.origin, self.scale, self.cells) = before;
+    }
+}
+
 fn center(rect: &Rect) -> (f32, f32) {
     (
         rect.origin.x + rect.size.width / 2.,
@@ -322,8 +453,42 @@ fn center(rect: &Rect) -> (f32, f32) {
     )
 }
 
+fn family(sans: bool) -> &'static str {
+    if sans {
+        "sans"
+    } else {
+        "serif"
+    }
+}
+
+/// 表のセルを組む書式。
+pub(crate) fn cell_stylesheet(options: &Options, bold: bool, align: Align, body: &str) -> String {
+    format!(
+        "<html><head><style>\
+         body{{writing-mode:{mode};font-family:{family};font-size:{BODY}px;line-height:1.5;\
+         font-weight:{weight};text-align:{align};text-autospace:normal;word-break:keep-all;\
+         --pine-first-bracket:flush;--pine-wrap-bracket:flush}}\
+         </style></head><body><p>{body}</p></body></html>",
+        mode = writing_mode(options),
+        family = family(options.sans),
+        weight = if bold { "bold" } else { "normal" },
+        align = match align {
+            Align::Start => "start",
+            Align::Center => "center",
+            Align::End => "end",
+        },
+    )
+}
+
+fn writing_mode(options: &Options) -> &'static str {
+    if options.vertical {
+        "vertical-rl"
+    } else {
+        "horizontal-tb"
+    }
+}
+
 fn stylesheet(options: &Options, body: &str) -> String {
-    let family = |sans| if sans { "sans" } else { "serif" };
     format!(
         "<html><head><style>\
          body{{writing-mode:{mode};font-family:{family};font-size:{BODY}px;line-height:{line};\
@@ -336,11 +501,7 @@ fn stylesheet(options: &Options, body: &str) -> String {
          h2{{font-size:1.25em;margin-block-start:1.2em;margin-block-end:.4em}}\
          h3{{font-size:1em;margin-block-start:.8em}}\
          </style></head><body>{body}</body></html>",
-        mode = if options.vertical {
-            "vertical-rl"
-        } else {
-            "horizontal-tb"
-        },
+        mode = writing_mode(options),
         family = family(options.sans),
         heading = family(options.sans || options.sans_headings),
         line = options.line_height,
@@ -364,7 +525,7 @@ fn page_number_size(options: &Options) -> f32 {
     (options.font_size * 0.85).clamp(6., 12.)
 }
 
-pub fn compose(options: &Options, faces: &Faces) -> Result<Composed, String> {
+pub fn compose(options: &Options, faces: &Faces, pictures: &Pictures) -> Result<Composed, String> {
     let range = |value: f32, low: f32, high: f32, name: &str| {
         if (low..=high).contains(&value) {
             Ok(())
@@ -435,9 +596,6 @@ pub fn compose(options: &Options, faces: &Faces) -> Result<Composed, String> {
     }
     let failed =
         |error: pine_core::error::PineCoreError| format!("組版できませんでした（{error}）。");
-    let publication = XhtmlAdapter
-        .import(&stylesheet(options, &document.body))
-        .map_err(failed)?;
     let scale = options.font_size / BODY;
     // 段の一つずつを、pine-core には一ページとして組ませる。
     let gap = COLUMN_GAP * BODY;
@@ -453,9 +611,20 @@ pub fn compose(options: &Options, faces: &Faces) -> Result<Composed, String> {
             height: inner_height / scale,
         }
     };
-    let chapter = LayoutEngine::new(faces)
-        .layout_chapter(&publication, viewport)
-        .map_err(failed)?;
+    let mut blocks = Blocks::new(&document.insets, faces, options, pictures, viewport)?;
+    let chapter = loop {
+        let body = blocks.fill(&document.body);
+        let publication = XhtmlAdapter
+            .import(&stylesheet(options, &body))
+            .map_err(failed)?;
+        let chapter = LayoutEngine::new(faces)
+            .layout_chapter(&publication, viewport)
+            .map_err(failed)?;
+        // 見出しを繰り返すと後ろのページだけが変わるので、前から一か所ずつ決めれば必ず終わる。
+        if !blocks.repeat_header(&chapter) {
+            break chapter;
+        }
+    };
     let mut missing = Default::default();
     let body_face = 2 * usize::from(options.sans);
     let items: Vec<_> = chapter
@@ -463,6 +632,11 @@ pub fn compose(options: &Options, faces: &Faces) -> Result<Composed, String> {
         .chunks
         .iter()
         .flat_map(|chunk| &chunk.items)
+        .collect();
+    let images: Vec<_> = items
+        .iter()
+        .copied()
+        .filter(|item| matches!(item, DisplayItem::Image { .. }))
         .collect();
     for (number, columns_of_page) in chapter.pages.chunks(options.columns).enumerate() {
         let mut sheet = Sheet {
@@ -500,6 +674,7 @@ pub fn compose(options: &Options, faces: &Faces) -> Result<Composed, String> {
                     | DisplayItem::TateChuYoko { rect, .. }
                     | DisplayItem::ListMarker { rect, .. }
                     | DisplayItem::Rule { rect, .. }
+                    | DisplayItem::Image { rect, .. }
                     | DisplayItem::Decoration { rect, .. } => rect,
                     // ルビはページの端の外に出ることがあるので、親文字の位置でページを決める。
                     DisplayItem::RubyText { base_rect, .. } => base_rect,
@@ -534,42 +709,14 @@ pub fn compose(options: &Options, faces: &Faces) -> Result<Composed, String> {
                     };
                 }
                 match item {
-                    DisplayItem::ListMarker { style, .. } => {
-                        // 段落の字下げは項目の一行目にもかかるので、記号も同じだけ下げる。
-                        let shift = f32::from(u8::from(options.indent)) * BODY;
-                        let mut rect = *rect;
-                        if options.vertical {
-                            rect.origin.y += shift;
-                        } else {
-                            rect.origin.x += shift;
+                    DisplayItem::Image { rect, .. } => {
+                        heading = None;
+                        let index = images.iter().position(|image| std::ptr::eq(*image, *item));
+                        if let Some(index) = index {
+                            blocks.draw(index, &mut sheet, rect);
                         }
-                        sheet.run("・", &rect, style);
                     }
-                    DisplayItem::TextRun { text, style, .. } => sheet.run(text, rect, style),
-                    DisplayItem::TateChuYoko { text, style, .. } => {
-                        sheet.together(text, rect, style)
-                    }
-                    DisplayItem::RubyText {
-                        ruby_text,
-                        ruby_rect,
-                        style,
-                        ..
-                    } => sheet.ruby(ruby_text, ruby_rect, style),
-                    DisplayItem::Decoration { .. } => {
-                        sheet.emphasis(rect, body_face, options.vertical)
-                    }
-                    DisplayItem::Rule { .. } => {
-                        // 枠の中央に細い線を引く。
-                        let (x, y) = (sheet.origin.0 + x * scale, sheet.origin.1 + y * scale);
-                        sheet.page.rules.push(if options.vertical {
-                            let length = rect.size.height * scale;
-                            [x - RULE / 2., y - length / 2., RULE, length]
-                        } else {
-                            let length = rect.size.width * scale;
-                            [x - length / 2., y - RULE / 2., length, RULE]
-                        });
-                    }
-                    _ => {}
+                    item => sheet.item(item, options),
                 }
             }
             sheet.page.stranded.extend(heading.filter(|_| !last_column));

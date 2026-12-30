@@ -2,14 +2,17 @@
 
 #[cfg(feature = "agent")]
 pub mod agent;
+mod block;
 pub mod compose;
 pub mod markup;
 pub mod pdf;
+pub mod picture;
 pub mod text;
 
 use std::collections::HashSet;
 
 use compose::{Composed, Options};
+use picture::{Picture, Pictures};
 use serde_json::json;
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{pen::SvgPen, DrawSettings};
@@ -21,6 +24,7 @@ use text::{Face, Faces, FACES};
 pub struct Engine {
     faces: Option<Faces>,
     sent: HashSet<(usize, u32)>,
+    pictures: Pictures,
     composed: Option<(Composed, bool)>,
 }
 
@@ -38,6 +42,16 @@ impl Engine {
         Ok(())
     }
 
+    /// 画像を読み込み、`compose` の設定から識別子で使えるようにする。
+    pub fn add_image(&mut self, key: &str, bytes: Vec<u8>) -> Result<(), String> {
+        self.pictures.insert(key.into(), Picture::new(bytes)?);
+        Ok(())
+    }
+
+    pub fn remove_image(&mut self, key: &str) {
+        self.pictures.remove(key);
+    }
+
     /// ページごとの字形の位置と、まだ渡していない字形の輪郭を JSON で返す。
     pub fn compose(&mut self, options: &str) -> Result<String, String> {
         let options: Options = serde_json::from_str(options)
@@ -46,7 +60,7 @@ impl Engine {
             .faces
             .as_ref()
             .ok_or("書体がまだ読み込まれていません。")?;
-        let composed = compose::compose(&options, faces)?;
+        let composed = compose::compose(&options, faces, &self.pictures)?;
         let round = |value: f32| (f64::from(value) * 1000.).round() / 1000.;
         let mut outlines = vec![];
         for (index, face) in faces.0.iter().enumerate() {
@@ -89,12 +103,17 @@ impl Engine {
                         ]
                     })
                     .collect();
+                let images: Vec<_> = page
+                    .images
+                    .iter()
+                    .filter_map(|image| Some(json!([image.key.as_ref()?, image.rect])))
+                    .collect();
                 let text: String = page
                     .glyphs
                     .iter()
                     .map(|glyph| glyph.text.as_str())
                     .collect();
-                json!({ "glyphs": glyphs, "rules": page.rules, "text": text })
+                json!({ "glyphs": glyphs, "rules": page.rules, "images": images, "text": text })
             })
             .collect();
         let result = json!({
@@ -102,6 +121,7 @@ impl Engine {
             "height": composed.height,
             "title": composed.title,
             "missing": composed.missing,
+            "missingImages": composed.missing_images(),
             "pages": pages,
             "outlines": outlines,
         });
@@ -116,7 +136,7 @@ impl Engine {
             .faces
             .as_ref()
             .ok_or("書体がまだ読み込まれていません。")?;
-        pdf::write(composed, faces, *vertical)
+        pdf::write(composed, faces, &self.pictures, *vertical)
     }
 }
 
@@ -181,6 +201,33 @@ mod wasm {
                     .map(String::into_bytes),
             )
         })
+    }
+
+    /// # Safety
+    /// `take` と同じ。
+    #[no_mangle]
+    pub unsafe extern "C" fn pine_add_image(
+        key: *mut u8,
+        key_length: usize,
+        pointer: *mut u8,
+        length: usize,
+    ) -> u32 {
+        let (key, bytes) = (take(key, key_length), take(pointer, length));
+        let key = String::from_utf8_lossy(&key);
+        let add = |engine: &mut Engine| engine.add_image(&key, bytes).map(|()| vec![]);
+        ENGINE.with(|engine| finish(add(&mut engine.borrow_mut())))
+    }
+
+    /// # Safety
+    /// `take` と同じ。
+    #[no_mangle]
+    pub unsafe extern "C" fn pine_remove_image(key: *mut u8, length: usize) {
+        let key = take(key, length);
+        ENGINE.with(|engine| {
+            engine
+                .borrow_mut()
+                .remove_image(&String::from_utf8_lossy(&key))
+        });
     }
 
     #[no_mangle]

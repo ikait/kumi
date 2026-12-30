@@ -19,7 +19,9 @@ const NOTATION = `原稿の記法:
 - 「漢字《かんじ》」はルビ。「｜ABC《エービーシー》」は ｜ から後ろにルビを付ける
 - 「《《強調》》」は傍点
 - 「---」だけの行は区切りの線
-- 表、画像、太字、リンクは使えない。表にしたい内容は箇条書きか文章にする`;
+- 「| 品名 | 数 |」のように両端を | で囲んだ行が続くと表。二行目を「|---|--:|」にすると一行目が見出しになる。--: は右ぞろえ、:-: は中央ぞろえ。数の列は右ぞろえにする。セルの中のルビには全角の ｜ を使う
+- 「![説明](画像の名前)」だけの行は画像。説明は画像の下に出る。「{width=60%}」を続けると、本文の幅に対する大きさを決める。一行に並べて書くと、横に並ぶ。画像は先に add_image で加え、返った名前を書く
+- 太字、リンク、文の途中の画像は使えない`;
 
 const INSTRUCTIONS = `日本語の縦書きと横書きの紙面を組み、PDF を作る道具です。次の順に使ってください。
 1. list_templates でひな形を選び、create_document に原稿を渡す。
@@ -36,8 +38,8 @@ const Layout = z.object({
   issues: z.array(z.object({ kind: z.string(), page: z.number().optional(), text: z.string().optional(), message: z.string() })).describe('直すべき点。空なら問題は見つかっていない'),
 });
 
-function layout(document) {
-  const result = engine.compose(engineOptions(document));
+async function layout(name, document) {
+  const result = engine.compose(engineOptions(document), await documents.images(name, document.text));
   return { ...result, issues: [...unsupported(document.text), ...result.issues] };
 }
 
@@ -78,7 +80,7 @@ function createServer() {
   }, async ({ name, template, text, settings }) => {
     const content = { settings: { ...TEMPLATES[template].settings, ...settings }, text };
     // 組めない設定の文書を残さないよう、先に組む。
-    const result = layout(content);
+    const result = await layout(name, content);
     await documents.create(name, content);
     return reply({ name, ...result });
   });
@@ -90,7 +92,7 @@ function createServer() {
     annotations: { readOnlyHint: true },
   }, async ({ name }) => {
     const document = await documents.read(name);
-    return reply({ name, settings: document.settings, text: document.text, ...layout(document) });
+    return reply({ name, settings: document.settings, text: document.text, ...await layout(name, document) });
   });
 
   tool('update_document', {
@@ -111,9 +113,18 @@ function createServer() {
     if (text !== undefined && edits) throw new Error('text と edits は同時に使えません。');
     const document = await documents.read(name);
     const changed = { ...document, settings: { ...document.settings, ...settings }, text: text ?? applyEdits(document.text, edits ?? []) };
-    const result = layout(changed);
+    const result = await layout(name, changed);
     await documents.write(name, changed);
     return reply({ name, ...result });
+  });
+
+  tool('add_image', {
+    title: '画像を加える',
+    description: '利用者のパソコンにある JPEG か PNG の画像を、文書に加える。返った markup を、原稿の置きたい場所に update_document で入れる。会話に添付された画像は読めないので、ファイルの場所を利用者に尋ねる。',
+    inputSchema: z.object({ name: Name, path: z.string().min(1).describe('画像のファイルの場所。絶対パスか、~/ で始まるパス') }),
+  }, async ({ name, path }) => {
+    const image = await documents.addImage(name, path, (bytes) => engine.checkImage(bytes));
+    return reply({ image, markup: `![説明](${image})` });
   });
 
   tool('render_preview', {
@@ -126,7 +137,7 @@ function createServer() {
     }),
     annotations: { readOnlyHint: true },
   }, async ({ name, pages, width }) => {
-    layout(await documents.read(name));
+    await layout(name, await documents.read(name));
     return {
       content: pages.flatMap((page) => [
         { type: 'text', text: `${page} ページ目` },
@@ -142,7 +153,7 @@ function createServer() {
     annotations: { destructiveHint: true, idempotentHint: true },
   }, async ({ name }) => {
     const document = await documents.read(name);
-    const result = layout(document);
+    const result = await layout(name, document);
     const path = await documents.writePdf(name, document, engine.pdf());
     const value = { path, ...result };
     return { ...reply(value), content: [...reply(value).content, { type: 'resource_link', uri: pathToFileURL(path).href, name: `${name}.pdf`, mimeType: 'application/pdf' }] };
