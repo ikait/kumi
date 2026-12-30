@@ -2,6 +2,16 @@
 
 Pine の組版と描画を確かめるアプリ。縦書きと横書き、書式、長い文章、組版の見本、描画の負荷を、iOS と Android で比べられる。作品を選んで読むアプリは [Pine文庫](../aozora/README.md)にある。
 
+<a id="配布物を端末に入れる"></a>
+
+## 配布物を端末に入れる
+
+ビルドしなくても、[GitHub Releases](https://github.com/ikait/pine/releases) にある配布物で試せる。
+
+**Android**：`Pine-<版>-Demo-Android.apk` を端末で開くか、`adb install` で入れる。Android 7.0 以上に対応する。自分でビルドしたデモが入っている場合は、署名が異なるため、先に消す。
+
+**iOS**：`Pine-<版>-Demo-iOS-unsigned.ipa` には署名がない。自分の証明書とプロビジョニングプロファイルで署名してから、iOS 15 以上の端末に入れる。アプリの識別子 `dev.pine.sample.ios` は、自分の開発チームで使えるものに変える。
+
 ## Android で動かす
 
 [Android の開発環境](../../docs/development.md#android)を用意し、リポジトリの最上位で実行する。`emulator-5554` は、`adb devices` に表示された名前に置き換える。

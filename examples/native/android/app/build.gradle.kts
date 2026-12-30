@@ -11,6 +11,11 @@ val pineGitTreeState = providers.gradleProperty("pineGitTreeState").getOrElse("i
 val pineFixtureSha256 = providers.gradleProperty("pineFixtureSha256").getOrElse("INVALID_FIXTURE_SHA256")
 val pineProfileHarnessVersion = providers.gradleProperty("pineProfileHarnessVersion").getOrElse("-1")
 
+// 配布するデモの版は SDK とそろえる。versionCode は版が上がるたびに大きくなる。
+val pineVersion = file("../../../../sdk/VERSION").readText().trim()
+val pineVersionCode = pineVersion.split(".").map(String::toInt)
+    .let { (major, minor, patch) -> major * 10_000 + minor * 100 + patch }
+
 android {
     namespace = "dev.pine.sample"
     compileSdk = 35
@@ -24,8 +29,8 @@ android {
         applicationId = "dev.pine.sample"
         minSdk = 23
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = pineVersionCode
+        versionName = pineVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild {
             cmake {
@@ -78,6 +83,8 @@ android {
 
     sourceSets.getByName("main").java.srcDir("../../../shared/android")
     sourceSets.getByName("main").assets.srcDir("../../fixtures")
+    // 配布用のビルドでは、ライセンスの表示もアプリに入れる。
+    findProperty("pineNoticesDir")?.let { sourceSets.getByName("main").assets.srcDir(it) }
     // 組版見本は SDK の表示部品そのもので確かめる。性能計測用の描画コードには選択の入口がないため standard だけに含める。
     sourceSets.getByName("standard").java.srcDir("../../../../sdk/android/src/main/java")
     sourceSets.getByName("androidTest").assets.srcDirs("../../goldens", "../../profile/schema")

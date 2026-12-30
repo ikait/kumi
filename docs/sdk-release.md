@@ -1,6 +1,14 @@
-# SDK の配布
+# SDK とデモの配布
 
-Pine の SDK は、iOS 向けの Swift Package と Android 向けの Maven リポジトリを ZIP にまとめ、[GitHub Releases](https://github.com/ikait/pine/releases) で配布する。
+次のファイルを [GitHub Releases](https://github.com/ikait/pine/releases) で配布する。
+
+| ファイル | 内容 |
+|---|---|
+| `Pine-<版>-Swift.zip` | iOS 用の SDK（Swift Package） |
+| `Pine-<版>-Maven.zip` | Android 用の SDK（Maven リポジトリ） |
+| `Pine-<版>-Demo-iOS-unsigned.ipa` | 署名していない iOS のデモ |
+| `Pine-<版>-Demo-Android.apk` | 署名した Android のデモ |
+| `SHA256SUMS` | 上のファイルの SHA-256 |
 
 ## 版の付け方
 
@@ -10,14 +18,60 @@ Pine の SDK は、iOS 向けの Swift Package と Android 向けの Maven リ�
 - 互換性の対象は [SDK の使い方](../sdk/README.md)に記載した部品とする。`PineDeveloper` SPI、サンプルアプリの型、Rust の型は対象にしない。
 - C ABI の版は SDK の版とは別に管理する。ヘッダーとライブラリは、同じビルドで作られたものを組み合わせる。
 
-## 配布物の作り方
+## リリースの手順
 
-配布物の作成には、macOS、Xcode、[Android の開発環境](development.md#android)が必要になる。iOS のライブラリを Linux で作ることはできないため、GitHub の macOS ランナーで実行する。このリポジトリには、配布物を作るワークフローはまだない。
+配布物は [Release ワークフロー](../.github/workflows/release.yml)が作る。
 
-1. CI がすべて通った `master` のコミットを選ぶ。
-2. macOS ランナーで `scripts/package-sdk.sh` を実行する。`dist/sdk/release-<版>` に Swift Package の ZIP、Maven リポジトリの ZIP、`SHA256SUMS` ができる。
-3. 二つの ZIP を空のフォルダーに展開する。`PINE_SDK_DIR` にそのフォルダーの絶対パスを指定し、`scripts/check-sdk-ios.sh` と `scripts/check-sdk-android.sh` を実行する。SDK を作り直さず、展開した配布物を使ってアプリをビルドし、表示を検査する。
-4. 選んだコミットにタグを付けてリリースを作り、二つの ZIP と `SHA256SUMS` を添付する。
-5. 添付したファイルをダウンロードし、`sha256sum -c SHA256SUMS` で内容が一致することを確かめる。
+1. 版の三つのファイルを新しい版に変え、PR を `master` にマージする。
+2. CI がすべて通った `master` のコミットに、`v<版>` のタグを付けて push する。
 
-ZIP には Pine の MIT ライセンスと、組み込んだ Rust ライブラリの著作権表示（`NOTICE.txt`）が入る。ビルドスクリプトは、ビルドに使ったフォルダーの名前がライブラリに残らないように置き換える。
+   ```sh
+   git tag v<版> コミット
+   git push origin v<版>
+   ```
+
+3. ワークフローが終わると、配布物を付けたリリースの下書きができる。説明に変更点を書き加える。
+4. 添付されたファイルをダウンロードし、`sha256sum -c SHA256SUMS` で内容が一致することを確かめる。デモを端末で試す場合も、このときに行う。
+5. 下書きを公開する。
+
+タグと `sdk/VERSION` が違う場合と、タグのコミットが `master` にない場合は、配布物を作る前に失敗する。公開済みの版には上書きしない。
+
+## ワークフローの内容
+
+| ジョブ | 環境 | 内容 |
+|---|---|---|
+| `package` | macOS | SDK の ZIP と署名のない ipa を作る。Swift Package は、ZIP から展開したものをシミュレーターで検査する |
+| `android` | Linux | デモの APK を作る。SDK は、ZIP から展開したものをエミュレーターで検査する。APK も入れて起動する |
+| `release` | Linux | APK に配布用の鍵で署名し、`SHA256SUMS` とリリースの下書きを作る。タグを push したときだけ動く |
+
+配布に関わるファイルを変えた PR では、`package` と `android` が動く。できたファイルは、実行結果のページから14日の間ダウンロードできる。このときの APK には署名がない。
+
+ZIP とデモのアプリには、Pine の MIT ライセンスと、組み込んだライブラリの著作権表示（`NOTICE.txt`）が入る。ビルドスクリプトは、ビルドに使ったフォルダーの名前が Rust のライブラリに残らないように置き換える。
+
+<a id="android-の署名の鍵"></a>
+
+## Android の署名の鍵
+
+Android は、入っているアプリと同じ鍵で署名した APK でなければ上書きで更新しない。そのため、すべての版で同じ鍵を使う。鍵は GitHub の環境 `release` のシークレットに置き、リポジトリには入れない。この環境は `v` で始まるタグからだけ使えるようにする。
+
+最初に一度だけ、`openssl` と `gh` がある環境で、リポジトリの管理者が実行する。
+
+```sh
+mkdir -p ~/pine-signing && cd ~/pine-signing && umask 077
+openssl rand -hex 24 > password.txt
+openssl req -x509 -newkey rsa:4096 -sha256 -days 10950 -nodes \
+  -subj '/CN=Pine Native Demo' -keyout key.pem -out cert.pem
+openssl pkcs12 -export -name demo -inkey key.pem -in cert.pem \
+  -out demo.p12 -passout file:password.txt
+rm key.pem cert.pem
+
+gh api -X PUT repos/ikait/pine/environments/release \
+  -F 'deployment_branch_policy[protected_branches]=false' \
+  -F 'deployment_branch_policy[custom_branch_policies]=true'
+gh api -X POST repos/ikait/pine/environments/release/deployment-branch-policies \
+  -f name='v*' -f type=tag
+base64 < demo.p12 | gh secret set PINE_DEMO_KEYSTORE_BASE64 -R ikait/pine --env release
+gh secret set PINE_DEMO_KEYSTORE_PASSWORD -R ikait/pine --env release < password.txt
+```
+
+`demo.p12` と `password.txt` は、パスワード管理ツールなどの安全な場所に保管する。GitHub に登録した値は後から取り出せない。登録も控えも失うと、同じ鍵で署名した更新を配布できなくなる。
