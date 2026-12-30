@@ -59,6 +59,15 @@ export PATH="$(dirname "$(rustup which cargo)"):$PATH"
 rustup target list --installed
 ```
 
+### ブラウザーのデモ
+
+[Pine 組版デモ](../examples/web/README.md)のビルドには、WebAssembly 向けの Rust を使う。検査には Node.js 22 以降と Poppler（`pdftoppm`、`pdfinfo`）も必要になる。
+
+```sh
+rustup target add wasm32-unknown-unknown
+scripts/build-web-demo.sh --single
+```
+
 ### iOS
 
 手元での準備は要らない。変更を push して PR を作ると、CI がビルドと検査を行う。
@@ -90,6 +99,7 @@ scripts/check-native-samples.sh
 | Android のデモの描画 | `scripts/check-android-native-goldens.sh` | API 36 のエミュレーター |
 | 組版見本 | `ANDROID_SERIAL=emulator-5554 scripts/check-android-gallery.sh` | エミュレーター |
 | Pine文庫の Android アプリ | `"$GRADLE_BIN" -p examples/aozora/android connectedDebugAndroidTest` | エミュレーター |
+| ブラウザーのデモ | [ビルドと検査の手順](../examples/web/README.md#検査) | Rust、Node.js、Poppler |
 
 `emulator-5554` は、`adb devices` に表示された名前に置き換える。
 
@@ -104,6 +114,7 @@ PR の作成と更新、`master` への push で [Pine ワークフロー](../.g
 | `sdk-ios` | macOS | Swift Package のビルドと、独立したアプリからの利用（シミュレーター） |
 | `demo-ios` | macOS | デモのビルド、本文の描画と基準画像の比較、組版見本の全画面の検査（シミュレーター） |
 | `sdk-android` | Linux | AAR のビルドと、独立したアプリからの利用（エミュレーター） |
+| `web` | Linux | ブラウザーのデモのビルドと、Chromium、Firefox、WebKit での検査。一つの HTML にまとめたデモを `web-demo` として14日間保存する |
 
 配布に関わるファイルを変えた PR では、[Release ワークフロー](sdk-release.md#ワークフローの内容)も配布物を作って検査する。
 
@@ -113,6 +124,7 @@ SDK の検査では、縦書きと横書きの本文、ラベルの採寸、選�
 
 - Android のデモの描画と組版見本、Pine文庫の Android アプリ。上の表のスクリプトを、エミュレーターで実行する。
 - Pine文庫の iOS アプリのビルドと操作
+- ブラウザーのデモの、実際の印刷と macOS・iOS の Safari での操作
 - 両 OS の実機での操作、読み上げ、120 Hz での表示
 
 関係する部分を変えたときは、確認できていないことを PR に書く。

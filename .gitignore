@@ -22,3 +22,5 @@ __pycache__/
 /examples/aozora/android/.kotlin/
 /examples/aozora/android/build/
 /examples/aozora/android/local.properties
+
+/examples/web/tests/node_modules/

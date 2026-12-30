@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pine 組版デモ</title>
+<meta name="description" content="文章を貼り付けると、縦書きや横書きの紙面に組み、PDF の保存と印刷ができます。">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Pine 組版デモ</h1>
+  <p id="status" role="status">準備しています</p>
+  <div class="actions">
+    <button id="print" type="button" disabled>印刷</button>
+    <button id="save" type="button" class="primary" disabled>PDF を保存</button>
+  </div>
+</header>
+<main>
+  <form id="settings" autocomplete="off">
+    <div class="presets" role="group" aria-label="ひな形">
+      <button type="button" data-preset="booklet">縦書きの冊子（A5）</button>
+      <button type="button" data-preset="report">横書きの報告書（A4）</button>
+    </div>
+
+    <div class="field">
+      <label for="text">文章</label>
+      <textarea id="text" name="text" spellcheck="false" aria-describedby="notation"></textarea>
+      <details id="notation">
+        <summary>見出し、ルビ、傍点の書き方</summary>
+        <dl>
+          <dt><code># 見出し</code></dt><dd>大見出し。<code>##</code> は中見出し、<code>###</code> は小見出し</dd>
+          <dt><code>漢字《かんじ》</code></dt><dd>直前の漢字にルビを付ける</dd>
+          <dt><code>｜ABC《エービーシー》</code></dt><dd>｜から後ろにルビを付ける</dd>
+          <dt><code>《《強調》》</code></dt><dd>傍点を付ける</dd>
+          <dt><code>---</code></dt><dd>区切りの線</dd>
+        </dl>
+        <p>改行ごとに一つの段落になり、空の行は無視します。縦書きでは、1〜2桁の半角数字を縦中横にします。</p>
+      </details>
+    </div>
+
+    <fieldset>
+      <legend>紙面</legend>
+      <div class="segments" role="radiogroup" aria-label="組み方向">
+        <label><input type="radio" name="direction" value="vertical"><span>縦書き</span></label>
+        <label><input type="radio" name="direction" value="horizontal"><span>横書き</span></label>
+      </div>
+      <div class="grid">
+        <label>用紙
+          <select name="paper">
+            <option value="210x297">A4</option>
+            <option value="297x210">A4 横</option>
+            <option value="148x210">A5</option>
+            <option value="105x148">A6（文庫）</option>
+            <option value="182x257">B5（JIS）</option>
+            <option value="128x182">B6（JIS）</option>
+            <option value="custom">寸法を指定</option>
+          </select>
+        </label>
+        <label>段数
+          <select name="columns"><option>1</option><option>2</option><option>3</option></select>
+        </label>
+        <label data-custom hidden>幅（mm）<input type="number" name="width" min="50" max="600" step="1"></label>
+        <label data-custom hidden>高さ（mm）<input type="number" name="height" min="50" max="600" step="1"></label>
+        <label>上の余白（mm）<input type="number" name="marginTop" min="0" max="200" step="1"></label>
+        <label>下の余白（mm）<input type="number" name="marginBottom" min="0" max="200" step="1"></label>
+        <label>左右の余白（mm）<input type="number" name="marginSide" min="0" max="200" step="1"></label>
+      </div>
+      <label class="check"><input type="checkbox" name="pageNumbers"> ページ番号を付ける</label>
+    </fieldset>
+
+    <fieldset>
+      <legend>文字</legend>
+      <div class="grid">
+        <label>本文の書体
+          <select name="family"><option value="serif">明朝</option><option value="sans">ゴシック</option></select>
+        </label>
+        <label>見出しの書体
+          <select name="headings"><option value="same">本文と同じ</option><option value="sans">ゴシック</option></select>
+        </label>
+        <label>大きさ（pt）<input type="number" name="fontSize" min="5" max="40" step="0.5"></label>
+        <label>行送り（倍）<input type="number" name="lineHeight" min="1.5" max="2.5" step="0.05"></label>
+      </div>
+      <label class="check"><input type="checkbox" name="justify"> 行の両端をそろえる</label>
+      <label class="check"><input type="checkbox" name="indent"> 段落の先頭を一字下げる</label>
+      <label class="check"><input type="checkbox" name="proportional"> かなの間を詰める（プロポーショナル）</label>
+      <label class="check"><input type="checkbox" name="hanging"> 句読点を行末にぶら下げる</label>
+    </fieldset>
+
+    <p class="note">文章はこのブラウザーの中だけで処理し、外部に送りません。書体には Noto Serif JP と Noto Sans JP（<a href="OFL.txt">SIL Open Font License</a>）を使っています。<a href="NOTICE.txt">ライブラリの著作権表示</a></p>
+  </form>
+
+  <section class="preview" aria-label="紙面">
+    <div class="toolbar">
+      <span id="count"></span>
+      <label>表示
+        <select id="zoom">
+          <option value="page">ページ全体</option>
+          <option value="width">幅に合わせる</option>
+          <option value="actual">実寸</option>
+        </select>
+      </label>
+    </div>
+    <p id="warning" role="alert" hidden></p>
+    <div id="pages" tabindex="0" role="group" aria-label="ページの一覧"></div>
+  </section>
+</main>
+<!-- 値を data: の URL に替えると、一つの HTML ファイルとして配れる。 -->
+<script type="application/json" id="assets">
+{"worker": "worker.js", "engine": "engine.wasm", "booklet": "samples/booklet.txt", "report": "samples/report.txt",
+ "fonts": ["fonts/NotoSerifJP-Regular.otf", "fonts/NotoSerifJP-Bold.otf", "fonts/NotoSansJP-Regular.otf", "fonts/NotoSansJP-Bold.otf"]}
+</script>
+<script src="app.js"></script>
+</body>
+</html>
