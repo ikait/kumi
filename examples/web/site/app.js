@@ -136,7 +136,7 @@ async function addImages(files) {
       continue;
     }
     lines.push(`![](${name})`);
-    await imageStore('readwrite', (store) => store.put(new Blob([images.get(name).bytes]), name)).catch(() => {});
+    await imageStore('readwrite', (store) => store.put(images.get(name).bytes, name)).catch(() => {});
   }
   if (lines.length) insertLines(lines.join('\n'));
   listImages();
@@ -519,8 +519,8 @@ addEventListener('resize', () => {
   const saved = recall();
   try {
     const names = await imageStore('readonly', (store) => store.getAllKeys());
-    const blobs = await imageStore('readonly', (store) => store.getAll());
-    for (const [index, name] of names.entries()) await keepImage(name, blobs[index]).catch(() => {});
+    const contents = await imageStore('readonly', (store) => store.getAll());
+    for (const [index, name] of names.entries()) await keepImage(name, new Blob([contents[index]])).catch(() => {});
     listImages();
   } catch {}
   // 見本のままなら、もう一方のひな形を選んだときに文章も替える。
