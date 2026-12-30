@@ -62,6 +62,16 @@ pub enum OpeningBracket {
     HalfWidth,
 }
 
+/// 行末にある終わり括弧と句読点の、後ろの空き。
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LineEnd {
+    FullWidth,
+    /// 空きを除けば行に収まる場合だけ除く。
+    #[default]
+    TrimToFit,
+    Trim,
+}
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Kinsoku {
     Loose,
@@ -81,7 +91,9 @@ pub struct Typography {
     pub paragraph_spacing: f32,
     pub first_bracket: OpeningBracket,
     pub wrapped_bracket: OpeningBracket,
+    /// 続いた約物の間の空きを、合わせて半字分にする。
     pub compress_adjacent: bool,
+    pub line_end: LineEnd,
     pub hanging: bool,
     pub kinsoku: Kinsoku,
     pub ruby_scale: Option<f32>,
@@ -115,7 +127,8 @@ impl Default for Typography {
             paragraph_spacing: 0.,
             first_bracket: OpeningBracket::FullWidth,
             wrapped_bracket: OpeningBracket::FullWidth,
-            compress_adjacent: false,
+            compress_adjacent: true,
+            line_end: LineEnd::TrimToFit,
             hanging: false,
             kinsoku: Kinsoku::Normal,
             ruby_scale: None,

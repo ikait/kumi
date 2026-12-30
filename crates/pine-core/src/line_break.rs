@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::composition::Spacing;
+use crate::composition::{inseparable, splits_word, strands_hyphen, Spacing};
 use crate::shaping::ShapedRun;
 use crate::source::SourceRange;
 use crate::style::Kinsoku;
@@ -74,6 +74,11 @@ impl LineBreakRules {
     }
 }
 
+/// 同じくらい読みやすければ、行数の少ない組み方を選ぶための重み。
+const LINE_COST: f32 = 0.02;
+const CONTRAST_COST: f32 = 0.3;
+const OVERFLOW_COST: f32 = 100.;
+
 #[derive(Debug, Default, Clone)]
 pub struct LineBreaker;
 
@@ -106,42 +111,123 @@ impl LineBreaker {
         let is_boundary = |index: usize, split_ruby: bool| {
             let glyph = &run.glyphs[index];
             let offset = glyph.cluster.saturating_sub(run.source.start) as usize;
+            let next = chars.get(offset).copied();
+            let prev = offset.checked_sub(1).and_then(|i| chars.get(i)).copied();
             glyph.cluster != run.glyphs[index - 1].cluster
                 && can_break_at(offset, split_ruby)
-                && !chars
-                    .get(offset)
-                    .is_some_and(|&c| rules.prohibits_line_start(c))
-                && !offset
-                    .checked_sub(1)
-                    .and_then(|i| chars.get(i))
-                    .is_some_and(|&c| rules.prohibits_line_end(c))
+                && !next.is_some_and(|c| rules.prohibits_line_start(c))
+                && !prev.is_some_and(|c| rules.prohibits_line_end(c))
+                && !strands_hyphen(&chars, offset)
+                && !prev.zip(next).is_some_and(|(a, b)| inseparable(a, b))
         };
-        self.wrap(
-            run,
-            |start, i| spacing.step(start, i),
-            |start, end| {
-                // 行末の句読点を画面外に押し出さず、ルビの親文字や縦中横の手前まで戻す。
-                // それでも収まらないときだけ親文字内の改行を許す。縦中横や字形の途中では切らない。
-                (start + 1..=end)
-                    .rev()
-                    .find(|&i| {
-                        if spacing.keep_words() {
-                            let at =
-                                run.glyphs[i].cluster.saturating_sub(run.source.start) as usize;
-                            if at > 0
-                                && chars.get(at).is_some_and(char::is_ascii_alphanumeric)
-                                && chars[at - 1].is_ascii_alphanumeric()
-                            {
-                                return false;
-                            }
-                        }
-                        is_boundary(i, false)
-                    })
-                    .or_else(|| (start + 1..=end).rev().find(|&i| is_boundary(i, true)))
-                    .or_else(|| (end + 1..run.glyphs.len()).find(|&i| is_boundary(i, true)))
-                    .unwrap_or(run.glyphs.len())
-            },
-        )
+        // 語の途中と親文字の途中は、ほかに改行できる位置がないときだけ使う。
+        let is_preferred = |i: usize| {
+            if spacing.keep_words() {
+                let at = run.glyphs[i].cluster.saturating_sub(run.source.start) as usize;
+                if splits_word(&chars, at) {
+                    return false;
+                }
+            }
+            is_boundary(i, false)
+        };
+        let choose = |start: usize, end: usize| {
+            // 行末の句読点を画面外に押し出さず、ルビの親文字や縦中横の手前まで戻す。
+            // それでも収まらないときだけ親文字内の改行を許す。縦中横や字形の途中では切らない。
+            (start + 1..=end)
+                .rev()
+                .find(|&i| is_preferred(i))
+                .or_else(|| (start + 1..=end).rev().find(|&i| is_boundary(i, true)))
+                .or_else(|| (end + 1..run.glyphs.len()).find(|&i| is_boundary(i, true)))
+                .unwrap_or(run.glyphs.len())
+        };
+        if spacing.evens() {
+            return self.even(run, spacing, is_preferred, choose);
+        }
+        self.wrap(run, |start, i| spacing.step(start, i), choose)
+    }
+
+    /// 段落のすべての行を合わせて、字間の伸び縮みと最後の行の短さが最も目立たない改行を選ぶ。
+    fn even(
+        &self,
+        run: &ShapedRun,
+        spacing: &Spacing<'_>,
+        is_preferred: impl Fn(usize) -> bool,
+        choose: impl Fn(usize, usize) -> usize,
+    ) -> Vec<LineLayout> {
+        let count = run.glyphs.len();
+        let totals = spacing.totals();
+        // その位置までを組んだときの最小の悪さと、最後の行の先頭、その行の粗密。
+        let mut best: Vec<Option<(f32, usize, f32)>> = vec![None; count + 1];
+        let mut allowed: Vec<Option<bool>> = vec![None; count];
+        best[0] = Some((0., 0, 0.));
+        let mut reach = 0;
+        for start in 0..count {
+            let Some((before, _, density)) = best[start] else {
+                continue;
+            };
+            // 入らなくなる位置は、行の先頭より前には戻らない。
+            reach = reach.max(start + 1);
+            while reach <= count && spacing.cost(&totals, start, reach).is_some() {
+                reach += 1;
+            }
+            // 行末の約物は空きを除けるので、一つ先が入らなくても、その次なら入ることがある。
+            let far = (reach + 2).min(count);
+            let mut found = false;
+            for end in (start + 1..=far).rev() {
+                let Some(fit) = spacing.cost(&totals, start, end) else {
+                    continue;
+                };
+                if found && fit.spare > spacing.slack() {
+                    break;
+                }
+                if end < count && !*allowed[end].get_or_insert_with(|| is_preferred(end)) {
+                    continue;
+                }
+                found = true;
+                // 詰めた行と広げた行が隣り合うと、字間の差が目立つ。
+                let contrast = if start == 0 || end == count {
+                    0.
+                } else {
+                    (fit.density - density).powi(2) * CONTRAST_COST
+                };
+                let cost = before + fit.cost + contrast + LINE_COST;
+                if best[end].is_none_or(|(least, ..)| cost < least) {
+                    best[end] = Some((cost, start, fit.density));
+                }
+            }
+            if !found {
+                // 一行に収まらない語やルビは、行ごとに決めるときと同じ位置で分ける。
+                let mut end = start + 1;
+                while end < count && spacing.cost(&totals, start, end + 1).is_some() {
+                    end += 1;
+                }
+                let end = if end == count {
+                    count
+                } else {
+                    choose(start, end)
+                };
+                let cost = before + OVERFLOW_COST;
+                if best[end].is_none_or(|(least, ..)| cost < least) {
+                    best[end] = Some((cost, start, 0.));
+                }
+            }
+        }
+        let mut lines = Vec::new();
+        let mut end = count;
+        while end > 0 {
+            let Some((_, start, _)) = best[end] else {
+                break;
+            };
+            lines.push(LineLayout {
+                source: source_for_glyph_range(run, start, end),
+                advance: advance_for_range(run, start, end),
+                glyph_start: start,
+                glyph_end: end,
+            });
+            end = start;
+        }
+        lines.reverse();
+        lines
     }
 
     fn wrap(

@@ -1,5 +1,5 @@
 //! 本文と段落用の限定した CSS。外部リソースの取得はホストが担当する。
-use crate::style::{Kinsoku, OpeningBracket, ResolvedStyle, TextAlign, WritingMode};
+use crate::style::{Kinsoku, LineEnd, OpeningBracket, ResolvedStyle, TextAlign, WritingMode};
 
 fn number(s: &str, lo: f32, hi: f32) -> Option<f32> {
     s.parse::<f32>().ok().filter(|v| (lo..=hi).contains(v))
@@ -147,10 +147,12 @@ pub(crate) fn declarations(style: &mut ResolvedStyle, input: &str) {
                 }
             }
             "text-spacing-trim" => {
-                let (first, wrapped, adjacent) = match v {
-                    "space-all" => (false, false, false),
-                    "space-first" => (false, true, true),
-                    "trim-start" => (true, true, true),
+                let (first, wrapped, adjacent, end) = match v {
+                    "normal" => (false, false, true, LineEnd::TrimToFit),
+                    "space-all" => (false, false, false, LineEnd::FullWidth),
+                    "space-first" => (false, true, true, LineEnd::TrimToFit),
+                    "trim-start" => (true, true, true, LineEnd::TrimToFit),
+                    "trim-both" => (true, true, true, LineEnd::Trim),
                     _ => continue,
                 };
                 let bracket = |trim| {
@@ -163,11 +165,12 @@ pub(crate) fn declarations(style: &mut ResolvedStyle, input: &str) {
                 t.first_bracket = bracket(first);
                 t.wrapped_bracket = bracket(wrapped);
                 t.compress_adjacent = adjacent;
+                t.line_end = end;
             }
             "--pine-punctuation" => {
-                t.compress_adjacent = match v {
-                    "compress-adjacent" => true,
-                    "full-width" => false,
+                (t.compress_adjacent, t.line_end) = match v {
+                    "compress-adjacent" => (true, LineEnd::TrimToFit),
+                    "full-width" => (false, LineEnd::FullWidth),
                     _ => continue,
                 }
             }

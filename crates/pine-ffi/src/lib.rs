@@ -3221,11 +3221,6 @@ impl FfiShaper {
 }
 
 impl Shaper for FfiShaper {
-    // ホストは文字列を一括描画するので、計測後に句読点だけ詰めると次のルビや行末とずれる。
-    fn supports_punctuation_compression(&self) -> bool {
-        false
-    }
-
     fn shape(
         &self,
         text: &str,

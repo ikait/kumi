@@ -2559,7 +2559,7 @@ fn layout_engine_keeps_tate_chu_yoko_uncompressed_in_horizontal_text() {
 }
 
 #[test]
-fn layout_engine_uses_compressed_japanese_punctuation_widths() {
+fn layout_engine_keeps_the_space_after_a_single_punctuation_mark() {
     let section = Section {
         id: SectionId(1),
         title: None,
@@ -2577,7 +2577,7 @@ fn layout_engine_uses_compressed_japanese_punctuation_widths() {
         .layout_publication(
             &publication,
             ViewportSpec {
-                width: 25.0,
+                width: 30.0,
                 height: 600.0,
             },
         )
@@ -2590,7 +2590,7 @@ fn layout_engine_uses_compressed_japanese_punctuation_widths() {
         } => {
             assert_eq!(*source, SourceRange::new(0, 3));
             assert_eq!(text, "あ、い");
-            assert_eq!(rect.size.width, 25.0);
+            assert_eq!(rect.size.width, 30.0);
         }
         other => panic!("expected text run, got {other:?}"),
     }

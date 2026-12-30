@@ -5,11 +5,6 @@ use crate::source::SourceRange;
 use crate::style::{ResolvedStyle, WritingMode};
 
 pub trait Shaper {
-    /// 描画側が句読点の詰めを再現できる場合だけ、計測済みの送りを短くできる。
-    fn supports_punctuation_compression(&self) -> bool {
-        true
-    }
-
     fn shape(&self, text: &str, source: SourceRange, style: &ResolvedStyle) -> Result<ShapedRun>;
 }
 
