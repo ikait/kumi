@@ -267,6 +267,7 @@ unsafe extern "C" fn shape_run(
             x_offset: 0.0,
             y_offset: 0.0,
             cluster: cluster as u32,
+            ..Default::default()
         };
     }
 

@@ -9,7 +9,7 @@
 extern "C" {
 #endif
 
-#define PINE_FFI_ABI_VERSION 11
+#define PINE_FFI_ABI_VERSION 12
 
 #define PINE_FFI_OK 0
 #define PINE_FFI_ERROR_INVALID_ARGUMENT 1
@@ -73,6 +73,8 @@ typedef struct PineShapeRunRequest {
   uint16_t font_weight;
   float line_height;
   uint32_t writing_mode;
+  /* True if the paragraph asks for palt (horizontal) or vpal (vertical). */
+  bool proportional;
 } PineShapeRunRequest;
 
 typedef struct PineGlyphMetrics {
@@ -81,7 +83,27 @@ typedef struct PineGlyphMetrics {
   float x_offset;
   float y_offset;
   uint32_t cluster;
+  /* Space that palt / vpal removes before and after the glyph, in the same unit
+   * as advance. Keep advance untrimmed: Pine draws the glyph in its original
+   * cell and moves the cell. Set both to zero if proportional is false or the
+   * font has no such data. */
+  float trim_start;
+  float trim_end;
 } PineGlyphMetrics;
+
+typedef struct PineFontTables {
+  const uint8_t *gpos_ptr;
+  size_t gpos_len;
+  const uint8_t *gsub_ptr;
+  size_t gsub_len;
+  uint16_t units_per_em;
+} PineFontTables;
+
+/* In ems. Multiply by the font size for PineGlyphMetrics. */
+typedef struct PineProportionalTrim {
+  float start;
+  float end;
+} PineProportionalTrim;
 
 typedef size_t (*PineShapeRunFn)(PineShapeRunRequest request,
                                  PineGlyphMetrics *glyphs_ptr,
@@ -646,6 +668,17 @@ uint32_t pine_epub_resource(const PineEpub *epub,
                             const uint8_t *path,
                             size_t path_len,
                             PineFfiBuffer *output);
+
+/* Finds the tables in a whole ttf, otf or ttc file. The result points into file. */
+uint32_t pine_font_tables(const uint8_t *file, size_t len, uint32_t index,
+                          PineFontTables *output);
+
+/* Reads palt, or vpal if vertical is true, for each glyph of the font. Pass the
+ * glyph ids of horizontal text: vertical forms are looked up here. For glyphs
+ * drawn rotated in vertical text, pass false. Missing tables may be null. */
+uint32_t pine_proportional_trims(PineFontTables tables, bool vertical,
+                                 const uint32_t *glyphs, size_t len,
+                                 PineProportionalTrim *output);
 
 void pine_ffi_buffer_free(PineFfiBuffer buffer);
 

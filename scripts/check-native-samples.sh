@@ -114,8 +114,8 @@ if [[ -z "$header_abi_version" ]]; then
   echo "missing PINE_FFI_ABI_VERSION in $FFI_HEADER" >&2
   exit 1
 fi
-if [[ "$header_abi_version" != "11" ]]; then
-  echo "native renderer requires ABI 11, found ABI $header_abi_version" >&2
+if [[ "$header_abi_version" != "12" ]]; then
+  echo "native renderer requires ABI 12, found ABI $header_abi_version" >&2
   exit 1
 fi
 
@@ -281,9 +281,9 @@ def validate_profile_commands(markdown, path):
                     f"native profile command must contain one --abi in {path}: {line!r}"
                 )
             abi_position = abi_positions[0]
-            if abi_position + 1 >= len(arguments) or arguments[abi_position + 1] != "11":
+            if abi_position + 1 >= len(arguments) or arguments[abi_position + 1] != "12":
                 raise ContractError(
-                    f"native profile command must use --abi 11 in {path}: {line!r}"
+                    f"native profile command must use --abi 12 in {path}: {line!r}"
                 )
     if command_count == 0:
         raise ContractError(f"missing native profile validation command in {path}")
@@ -301,7 +301,7 @@ historical_fixture = """ABI 7 was the historical profile contract.
 ```sh
 python3 scripts/validate-native-profile.py RESULT.json \\
   --profile scroll \\
-  --abi 11
+  --abi 12
 ```
 """
 try:
@@ -311,7 +311,7 @@ except ContractError as error:
         f"historical ABI discussion was incorrectly rejected: {error}"
     ) from error
 
-stale_command_fixture = historical_fixture.replace("--abi 11", "--abi 7")
+stale_command_fixture = historical_fixture.replace("--abi 12", "--abi 7")
 try:
     validate_profile_commands(stale_command_fixture, "stale-command-fixture")
 except ContractError:

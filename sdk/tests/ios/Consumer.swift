@@ -86,6 +86,19 @@ final class Consumer: UIResponder, UIWindowSceneDelegate {
             try label.setXhtml("<body style='writing-mode:\(direction);column-count:2'><p>雨の停車場</p></body>")
             precondition(label.sizeThatFits(CGSize(width: 160, height: 160)) == CGSize(width: 160, height: 160))
         }
+        // 全角なら一行に入らない長さにし、書体の palt と vpal が読めて一行に収まることを確かめる。
+        for (direction, feature) in [("horizontal-tb", "palt"), ("vertical-rl", "vpal")] {
+            for (settings, expected) in [("normal", CGFloat(48)), ("\"\(feature)\"", 24)] {
+                label.style.styleSheet = """
+                body { writing-mode: \(direction); font-family: HiraginoSans-W3; font-feature-settings: \(settings) }
+                """
+                try label.setXhtml("<body><p>ノートイノートイノト</p></body>")
+                let vertical = direction == "vertical-rl"
+                let size = label.sizeThatFits(CGSize(width: vertical ? 0 : 158, height: vertical ? 158 : 0))
+                precondition((vertical ? size.width : size.height) == expected, "\(direction) \(settings): \(size)")
+            }
+        }
+        label.style = PineTextStyle()
         let value = NSAttributedString(string: "傘&雨", attributes: [.link: "https://example.org/"])
         let attributed = PineAttributedText(value)
         precondition(attributed.attributedString == value && attributed.xhtml.contains("傘&amp;雨"))

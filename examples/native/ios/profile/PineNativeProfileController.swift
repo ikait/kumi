@@ -352,7 +352,7 @@ public enum PineNativeProfileBootstrap {
             )
         }
         let abi = pine_ffi_abi_version()
-        guard abi == UInt32(PINE_FFI_ABI_VERSION), abi == 11 else {
+        guard abi == UInt32(PINE_FFI_ABI_VERSION), abi == 12 else {
             throw PineNativeProfileContractError.invalidConfiguration(
                 "loaded FFI ABI does not match version 8"
             )

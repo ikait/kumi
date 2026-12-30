@@ -604,3 +604,120 @@ fn mixed_spacing_applies_only_next_to_japanese_text() {
     assert_eq!(pen("A\u{f900}B"), 2.25);
     assert_eq!(pen("A\u{ac00}B"), 2.);
 }
+
+/// どの字にも、前から 0.1em、後ろから 0.2em を除く情報を持つ書体。
+struct Proportional;
+impl Shaper for Proportional {
+    fn shape(&self, text: &str, source: SourceRange, s: &ResolvedStyle) -> Result<ShapedRun> {
+        let mut run = Uniform.shape(text, source, s)?;
+        for g in &mut run.glyphs {
+            g.trim_start = s.font_size * 0.1;
+            g.trim_end = s.font_size * 0.2;
+        }
+        Ok(run)
+    }
+}
+
+fn proportional(text: &str, css: &str, vertical: bool, length: f32) -> LayoutResult {
+    let mode = if vertical {
+        "vertical-rl"
+    } else {
+        "horizontal-tb"
+    };
+    let html = format!("<body style='font-size:20px;writing-mode:{mode};{css}'>{text}</body>");
+    let doc = XhtmlAdapter.import(&html).unwrap();
+    let view = ViewportSpec {
+        width: length,
+        height: length,
+    };
+    LayoutEngine::new(Proportional)
+        .layout_publication(&doc, view)
+        .unwrap()
+}
+
+#[test]
+fn proportional_kana_moves_cells_without_resizing_them() {
+    for (vertical, feature) in [(false, "palt"), (true, "vpal")] {
+        let css = format!("font-feature-settings: \"{feature}\"");
+        let l = proportional("<p>かなで。「かな」</p>", &css, vertical, 400.);
+        let cells: Vec<_> = runs(&l)
+            .into_iter()
+            .map(|(t, r)| {
+                let length = if vertical {
+                    r.size.height
+                } else {
+                    r.size.width
+                };
+                (t.to_owned(), start(r, vertical).round(), length.round())
+            })
+            .collect();
+        // かなの送りは 14。約物は約物どうしの規則だけで詰まり、全角の枠を保つ。
+        let expected = [
+            ("か", -2., 20.),
+            ("な", 12., 20.),
+            ("で", 26., 20.),
+            ("。", 42., 20.),
+            ("「", 52., 20.),
+            ("か", 70., 20.),
+            ("な", 84., 20.),
+            ("」", 100., 20.),
+        ];
+        assert_eq!(cells.len(), expected.len(), "{cells:?}");
+        for (cell, (text, at, length)) in cells.iter().zip(expected) {
+            assert_eq!((cell.0.as_str(), cell.1, cell.2), (text, at, length));
+        }
+    }
+}
+
+#[test]
+fn proportional_metrics_need_the_feature_of_the_writing_mode() {
+    let count = |css: &str, vertical| runs(&proportional("<p>かな</p>", css, vertical, 400.)).len();
+    for (css, horizontal, vertical) in [
+        ("", 1, 1),
+        ("font-feature-settings: \"palt\"", 2, 1),
+        ("font-feature-settings: \"vpal\" on, \"palt\" 0", 1, 2),
+        (
+            "font-feature-settings: \"palt\" 1, \"kern\", \"vpal\"",
+            2,
+            2,
+        ),
+        ("font-feature-settings: palt", 1, 1),
+        (
+            "font-feature-settings: \"palt\"; font-feature-settings: normal",
+            1,
+            1,
+        ),
+        (
+            "font-feature-settings: \"palt\"; font-feature-settings: \"é",
+            2,
+            1,
+        ),
+    ] {
+        assert_eq!(count(css, false), horizontal, "{css}");
+        assert_eq!(count(css, true), vertical, "{css}");
+    }
+}
+
+#[test]
+fn proportional_metrics_leave_words_marks_and_squares_alone() {
+    let l = proportional(
+        "<p>Web……か\u{309a}<span data-pine-tcy='true'>12</span></p>",
+        "font-feature-settings: \"vpal\"",
+        true,
+        400.,
+    );
+    assert_eq!(runs(&l).len(), 1);
+}
+
+#[test]
+fn lines_never_start_with_a_combining_mark() {
+    for align in ["start", "justify"] {
+        let l = layout(
+            "<p>あいうか\u{309a}きくけ</p>",
+            &format!("font-size:20px;text-align:{align}"),
+            false,
+            80.,
+        );
+        assert!(runs(&l).iter().all(|(t, _)| !t.starts_with('\u{309a}')));
+    }
+}

@@ -118,6 +118,44 @@ fn stretchable(prev: char, next: char) -> bool {
         && !inseparable(prev, next)
 }
 
+/// 書体の palt / vpal による詰めを、かなや漢字の送りに反映する。
+/// 約物の空きは、行の中の位置によって残したり除いたりするので、書体の値では詰めない。
+/// 欧文の語、つながって見える記号、excluded（縦中横や画像など）もそのまま組む。
+pub(crate) fn tighten(
+    run: &mut ShapedRun,
+    style: &ResolvedStyle,
+    excluded: impl Iterator<Item = Range<usize>>,
+) {
+    let mut tight = vec![];
+    if style.proportional() {
+        // 結合文字の付く字は、分けて描くと印が離れるので、一字でできた文字だけを詰める。
+        for g in run.text.graphemes(true) {
+            let mut chars = g.chars();
+            let c = chars.next().unwrap_or_default();
+            let single = chars.next().is_none();
+            tight.push(
+                single && class(c) == Class::Other && !western(c) && c != ' ' && !inseparable(c, c),
+            );
+            tight.extend(chars.map(|_| false).chain((!single).then_some(false)));
+        }
+        for range in excluded {
+            tight[range].fill(false);
+        }
+    }
+    for g in &mut run.glyphs {
+        let index = g.cluster.saturating_sub(run.source.start) as usize;
+        let total = g.trim_start + g.trim_end;
+        // 字の大半を失う値や数でない値は、書体かホストの誤りとみなす。
+        let valid = total.abs() <= g.advance * 0.75 && g.trim_start.abs() <= g.advance * 0.75;
+        if valid && tight.get(index) == Some(&true) {
+            g.advance -= total;
+        } else {
+            g.trim_start = 0.;
+            g.trim_end = 0.;
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Gap {
     advance: f32,
@@ -224,7 +262,8 @@ impl<'a> Spacing<'a> {
             || t.hanging
             || t.first_bracket != OpeningBracket::FullWidth
             || t.wrapped_bracket != OpeningBracket::FullWidth
-            || t.line_end != LineEnd::FullWidth;
+            || t.line_end != LineEnd::FullWidth
+            || style.proportional();
         let mut out = Self {
             style,
             width,
@@ -510,7 +549,10 @@ impl<'a> Spacing<'a> {
         }
         let (indent, trim) = self.head(start);
         let mut width = line.advance - trim;
-        let mut adjusted = trim > 0.;
+        let mut adjusted = trim > 0.
+            || run.glyphs[start..end]
+                .iter()
+                .any(|g| g.trim_start != 0. || g.trim_end != 0.);
         if !self.gaps.is_empty() {
             run.glyphs[start].advance -= trim;
             for i in start + 1..end {

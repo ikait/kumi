@@ -95,6 +95,9 @@ pub struct Typography {
     pub compress_adjacent: bool,
     pub line_end: LineEnd,
     pub hanging: bool,
+    /// 書体が持つ字幅の情報で、かなの間を詰める。palt は横書き、vpal は縦書きに効く。
+    pub palt: bool,
+    pub vpal: bool,
     pub kinsoku: Kinsoku,
     pub ruby_scale: Option<f32>,
     pub ruby_overhang: f32,
@@ -130,6 +133,8 @@ impl Default for Typography {
             compress_adjacent: true,
             line_end: LineEnd::TrimToFit,
             hanging: false,
+            palt: false,
+            vpal: false,
             kinsoku: Kinsoku::Normal,
             ruby_scale: None,
             ruby_gap: 0.,
@@ -150,6 +155,14 @@ impl Default for Typography {
 }
 
 impl ResolvedStyle {
+    /// ホストに palt / vpal の字幅を求めるか。
+    pub fn proportional(&self) -> bool {
+        match self.writing_mode {
+            WritingMode::HorizontalTb => self.typography.palt,
+            WritingMode::VerticalRl => self.typography.vpal,
+        }
+    }
+
     /// 描画命令に渡す書式。文字サイズは倍率を掛けた後の値になる。
     pub(crate) fn scaled(mut self) -> Self {
         self.font_size *= self.typography.text_scale;

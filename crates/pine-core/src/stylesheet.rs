@@ -146,6 +146,12 @@ pub(crate) fn declarations(style: &mut ResolvedStyle, input: &str) {
                     _ => continue,
                 }
             }
+            "font-feature-settings" => {
+                if let Some((palt, vpal)) = proportional_features(v) {
+                    t.palt = palt;
+                    t.vpal = vpal;
+                }
+            }
             "text-spacing-trim" => {
                 let (first, wrapped, adjacent, end) = match v {
                     "normal" => (false, false, true, LineEnd::TrimToFit),
@@ -221,6 +227,34 @@ pub(crate) fn declarations(style: &mut ResolvedStyle, input: &str) {
         }
     }
     style.line_height = style.font_size * spacing;
+}
+
+/// 機能の並びから palt と vpal を読む。書き方が正しくない宣言は、CSS と同じく全体を無視する。
+fn proportional_features(value: &str) -> Option<(bool, bool)> {
+    let (mut palt, mut vpal) = (false, false);
+    if value.eq_ignore_ascii_case("normal") {
+        return Some((palt, vpal));
+    }
+    for item in value.split(',') {
+        let item = item.trim();
+        let quote = item.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+        let (tag, state) = item[1..].split_once(quote)?;
+        if tag.len() != 4 {
+            return None;
+        }
+        let on = match state.trim() {
+            "" => true,
+            s if s.eq_ignore_ascii_case("on") => true,
+            s if s.eq_ignore_ascii_case("off") => false,
+            s => s.parse::<u32>().ok()? != 0,
+        };
+        match tag {
+            "palt" => palt = on,
+            "vpal" => vpal = on,
+            _ => {}
+        }
+    }
+    Some((palt, vpal))
 }
 
 pub(crate) fn sheet(style: &mut ResolvedStyle, css: &str) {
@@ -321,6 +355,7 @@ impl HeadingStyle {
                 | "line-break"
                 | "word-break"
                 | "text-spacing-trim"
+                | "font-feature-settings"
                 | "hanging-punctuation" => declarations(&mut text, rule),
                 "margin-block-start" => before = margin().unwrap_or(before),
                 "margin-block-end" => after = margin().unwrap_or(after),

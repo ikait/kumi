@@ -12,6 +12,7 @@ pub mod layout;
 pub mod line_break;
 pub mod model;
 pub mod pagination;
+pub mod proportional;
 pub mod scheduler;
 pub mod selection;
 pub mod shaping;

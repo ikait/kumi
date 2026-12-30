@@ -279,6 +279,8 @@ size_t fallback_shape_run_impl(PineShapeRunRequest request,
         0.0F,
         0.0F,
         static_cast<uint32_t>(cluster),
+        0.0F,
+        0.0F,
     };
     cluster += 1;
   }
@@ -335,6 +337,48 @@ bool new_java_string_checked(JNIEnv *env,
       throw_out_of_memory(env);
     }
     return false;
+  }
+  return true;
+}
+
+// 詰めを求める段落だけで呼ぶ。文字ごとに、前と後ろから除く長さを em で受け取る。
+template <typename Text>
+bool read_proportional_trims(JNIEnv *env,
+                             const HostShaperContext &context,
+                             const PineShapeRunRequest &request,
+                             const Text &decoded_text,
+                             const Text &decoded_font_family,
+                             PineGlyphMetrics *glyphs) {
+  jclass cls = env->GetObjectClass(context.shaper);
+  if (cls == nullptr || env->ExceptionCheck()) return false;
+  jmethodID method = env->GetMethodID(
+      cls, "proportionalTrims", "(Ljava/lang/String;Ljava/lang/String;II)[F");
+  env->DeleteLocalRef(cls);
+  if (method == nullptr || env->ExceptionCheck()) return false;
+  jstring text = nullptr;
+  jstring font_family = nullptr;
+  if (!new_java_string_checked(env, decoded_text, &text) ||
+      !new_java_string_checked(env, decoded_font_family, &font_family)) {
+    return false;
+  }
+  auto trims = static_cast<jfloatArray>(env->CallObjectMethod(
+      context.shaper, method, text, font_family, static_cast<jint>(request.font_weight),
+      static_cast<jint>(request.writing_mode)));
+  if (env->ExceptionCheck()) return false;
+  env->DeleteLocalRef(text);
+  env->DeleteLocalRef(font_family);
+  // 詰めの情報を返さないホストでは、もとの字幅で組む。
+  if (trims == nullptr) return true;
+  const jsize len = env->GetArrayLength(trims);
+  std::vector<jfloat> values(static_cast<size_t>(len));
+  env->GetFloatArrayRegion(trims, 0, len, values.data());
+  env->DeleteLocalRef(trims);
+  if (env->ExceptionCheck() || values.size() / 2 != request.char_count || len % 2 != 0) {
+    return !env->ExceptionCheck();
+  }
+  for (size_t i = 0; i < request.char_count; ++i) {
+    glyphs[i].trim_start = values[2 * i] * request.font_size;
+    glyphs[i].trim_end = values[2 * i + 1] * request.font_size;
   }
   return true;
 }
@@ -431,6 +475,8 @@ size_t kotlin_shape_run_impl(PineShapeRunRequest request,
         0.0F,
         0.0F,
         static_cast<uint32_t>(cluster),
+        0.0F,
+        0.0F,
     };
   }
   env->ReleaseFloatArrayElements(advances, advance_values, JNI_ABORT);
@@ -439,6 +485,12 @@ size_t kotlin_shape_run_impl(PineShapeRunRequest request,
     return 0;
   }
   env->DeleteLocalRef(advances);
+  if (request.proportional &&
+      !read_proportional_trims(env, *context, request, *decoded_text, *decoded_font_family,
+                               glyphs)) {
+    context->failed = true;
+    return 0;
+  }
   return request.char_count;
 }
 
@@ -2222,6 +2274,43 @@ Java_dev_pine_sample_PineVerticalTextLayout_segments(JNIEnv *env, jobject, jstri
     const auto size = static_cast<jsize>(pairs.size());
     auto result = env->NewIntArray(size);
     if (result) env->SetIntArrayRegion(result, 0, size, pairs.data());
+    return result;
+  });
+}
+
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_dev_pine_sample_PineProportionalMetrics_trims(
+    JNIEnv *env, jobject, jobject font, jint index, jint glyph, jstring text, jboolean vertical) {
+  return jni_exception_boundary<jfloatArray>(env, nullptr, [&]() -> jfloatArray {
+    const auto *file = static_cast<const uint8_t *>(env->GetDirectBufferAddress(font));
+    const jlong size = env->GetDirectBufferCapacity(font);
+    PineFontTables tables{};
+    if (file == nullptr || size <= 0 ||
+        pine_font_tables(file, static_cast<size_t>(size), static_cast<uint32_t>(index), &tables) !=
+            kOk) {
+      return nullptr;
+    }
+    bool upright = vertical == JNI_TRUE;
+    if (upright) {
+      const jsize len = env->GetStringLength(text);
+      std::vector<jchar> units(len);
+      env->GetStringRegion(text, 0, len, units.data());
+      if (env->ExceptionCheck()) return nullptr;
+      std::vector<PineVerticalSegment> parts(len);
+      size_t count = 0;
+      if (pine_vertical_segments(units.data(), units.size(), parts.data(), &count) != kOk ||
+          count != 1) {
+        return nullptr;
+      }
+      // 縦書きでも、横倒しで描く字は横組みの字形の空きを使う。
+      upright = parts[0].form != PINE_VERTICAL_ROTATED;
+    }
+    const auto id = static_cast<uint32_t>(glyph);
+    PineProportionalTrim trim{};
+    if (pine_proportional_trims(tables, upright, &id, 1, &trim) != kOk) return nullptr;
+    const jfloat values[] = {trim.start, trim.end};
+    auto result = env->NewFloatArray(2);
+    if (result) env->SetFloatArrayRegion(result, 0, 2, values);
     return result;
   });
 }

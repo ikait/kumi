@@ -1,5 +1,6 @@
 mod book;
 mod epub;
+mod font;
 mod vertical;
 
 use pine_core::action::{Action, ActionId};
@@ -20,7 +21,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
 
-const PINE_FFI_ABI_VERSION: u32 = 11;
+const PINE_FFI_ABI_VERSION: u32 = 12;
 const PINE_FFI_OK: u32 = 0;
 const PINE_FFI_ERROR_INVALID_ARGUMENT: u32 = 1;
 const PINE_FFI_ERROR_INVALID_UTF8: u32 = 2;
@@ -197,6 +198,7 @@ pub struct PineShapeRunRequest {
     pub font_weight: u16,
     pub line_height: f32,
     pub writing_mode: u32,
+    pub proportional: bool,
 }
 
 #[repr(C)]
@@ -207,6 +209,18 @@ pub struct PineGlyphMetrics {
     pub x_offset: f32,
     pub y_offset: f32,
     pub cluster: u32,
+    pub trim_start: f32,
+    pub trim_end: f32,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct PineFontTables {
+    pub gpos_ptr: *const u8,
+    pub gpos_len: usize,
+    pub gsub_ptr: *const u8,
+    pub gsub_len: usize,
+    pub units_per_em: u16,
 }
 
 pub type PineShapeRunFn = unsafe extern "C" fn(
@@ -3247,6 +3261,7 @@ impl Shaper for FfiShaper {
             font_weight: style.font_weight,
             line_height: style.line_height,
             writing_mode: writing_mode_code(style.writing_mode),
+            proportional: style.proportional(),
         };
         let mut glyph_count = unsafe {
             shape_run(
@@ -3281,6 +3296,8 @@ impl Shaper for FfiShaper {
                 x_offset: metrics.x_offset,
                 y_offset: metrics.y_offset,
                 cluster: source.start + metrics.cluster,
+                trim_start: metrics.trim_start,
+                trim_end: metrics.trim_end,
             })
             .collect();
 
@@ -3394,7 +3411,7 @@ mod tests {
 
     #[test]
     fn ffi_abi_version_is_exposed() {
-        assert_eq!(pine_ffi_abi_version(), 11);
+        assert_eq!(pine_ffi_abi_version(), 12);
     }
 
     fn source_json_regression(format: u32, content: &str, width: f32) -> Value {
@@ -3470,6 +3487,7 @@ mod tests {
                 x_offset: 0.0,
                 y_offset: 0.0,
                 cluster: index as u32,
+                ..Default::default()
             };
         }
         request.char_count
@@ -3686,7 +3704,7 @@ mod tests {
     fn ffi_action_records_keep_their_header_shape() {
         let header = include_str!("../include/pine_ffi.h");
 
-        assert_eq!(pine_ffi_abi_version(), 11);
+        assert_eq!(pine_ffi_abi_version(), 12);
         assert_eq!(PINE_FFI_ERROR_OVERFLOW, 6);
         assert!(header.contains("#define PINE_ACTION_NONE 0"));
         assert!(header.contains("#define PINE_ACTION_LINK 1"));
@@ -4195,6 +4213,7 @@ mod tests {
                     x_offset: 0.0,
                     y_offset: 0.0,
                     cluster: index as u32,
+                    ..Default::default()
                 };
             }
             4
@@ -4249,6 +4268,7 @@ mod tests {
                 x_offset: 0.0,
                 y_offset: 0.0,
                 cluster: 0,
+                ..Default::default()
             };
             glyphs[1] = PineGlyphMetrics {
                 id: 102,
@@ -4256,6 +4276,7 @@ mod tests {
                 x_offset: 0.0,
                 y_offset: 0.0,
                 cluster: 2,
+                ..Default::default()
             };
             2
         }
@@ -4309,6 +4330,7 @@ mod tests {
                     x_offset: 0.0,
                     y_offset: 0.0,
                     cluster: index as u32,
+                    ..Default::default()
                 };
             }
             request.char_count
@@ -4362,6 +4384,7 @@ mod tests {
                     x_offset: 0.0,
                     y_offset: 0.0,
                     cluster: index.min(request.char_count.saturating_sub(1)) as u32,
+                    ..Default::default()
                 };
             }
             required
@@ -4403,6 +4426,7 @@ mod tests {
                     x_offset: 0.0,
                     y_offset: 0.0,
                     cluster: index as u32,
+                    ..Default::default()
                 };
             }
             4
@@ -4480,6 +4504,7 @@ mod tests {
                     x_offset: 0.0,
                     y_offset: 0.0,
                     cluster: index as u32,
+                    ..Default::default()
                 };
             }
             request.char_count
@@ -4530,6 +4555,7 @@ mod tests {
                     x_offset: 0.0,
                     y_offset: 0.0,
                     cluster: index as u32,
+                    ..Default::default()
                 };
             }
             request.char_count
@@ -4974,6 +5000,7 @@ mod tests {
                     x_offset: 0.0,
                     y_offset: 0.0,
                     cluster: index as u32,
+                    ..Default::default()
                 };
             }
             1
@@ -5046,6 +5073,7 @@ mod tests {
                     x_offset: 0.0,
                     y_offset: 0.0,
                     cluster: index as u32,
+                    ..Default::default()
                 };
             }
             request.char_count
@@ -5112,6 +5140,7 @@ mod tests {
                     x_offset: 0.0,
                     y_offset: 0.0,
                     cluster: index as u32,
+                    ..Default::default()
                 };
             }
             request.char_count
@@ -5173,6 +5202,7 @@ mod tests {
                     x_offset: 0.0,
                     y_offset: 0.0,
                     cluster: index as u32,
+                    ..Default::default()
                 };
             }
             request.char_count
@@ -5254,6 +5284,7 @@ mod tests {
                     x_offset: 0.0,
                     y_offset: 0.0,
                     cluster: index as u32,
+                    ..Default::default()
                 };
             }
             request.char_count
@@ -5308,6 +5339,7 @@ mod tests {
                     x_offset: 0.0,
                     y_offset: 0.0,
                     cluster: index as u32,
+                    ..Default::default()
                 };
             }
             request.char_count
@@ -5385,6 +5417,7 @@ mod tests {
                     x_offset: 0.0,
                     y_offset: 0.0,
                     cluster: index as u32,
+                    ..Default::default()
                 };
             }
             request.char_count
@@ -5440,6 +5473,7 @@ mod tests {
                     x_offset: 0.0,
                     y_offset: 0.0,
                     cluster: index as u32,
+                    ..Default::default()
                 };
             }
             request.char_count
@@ -5516,6 +5550,7 @@ mod tests {
                     x_offset: 0.0,
                     y_offset: 0.0,
                     cluster: index as u32,
+                    ..Default::default()
                 };
             }
             request.char_count
@@ -5590,7 +5625,7 @@ mod tests {
         let header = include_str!("../include/pine_ffi.h");
 
         assert!(header.contains("typedef struct PineFfiBuffer"));
-        assert!(header.contains("#define PINE_FFI_ABI_VERSION 11"));
+        assert!(header.contains("#define PINE_FFI_ABI_VERSION 12"));
         assert!(header.contains("typedef struct PineShapeRunRequest"));
         assert!(header.contains("typedef struct PineGlyphMetrics"));
         assert!(header.contains("typedef struct PineTextRunRecord"));

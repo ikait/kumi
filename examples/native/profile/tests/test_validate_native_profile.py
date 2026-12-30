@@ -34,7 +34,7 @@ class NativeProfileValidatorTests(unittest.TestCase):
         with self.assertRaises(self.validator.ValidationError):
             self.validator.validate_schema(instance, schema or self.schema)
 
-    def assert_semantics_rejects(self, result, profile="scroll", abi=11):
+    def assert_semantics_rejects(self, result, profile="scroll", abi=12):
         with self.assertRaises(self.validator.ValidationError):
             self.validator.validate_semantics(result, profile, self.fixture_sha, abi)
 
@@ -121,7 +121,7 @@ class NativeProfileValidatorTests(unittest.TestCase):
                     "--fixture-sha-file",
                     str(SCHEMA_DIR / "fixture.sha256"),
                     "--abi",
-                    "11",
+                    "12",
                 ],
                 capture_output=True,
                 text=True,
@@ -217,14 +217,14 @@ class NativeProfileValidatorTests(unittest.TestCase):
     def test_semantics_accept_integral_float_integer_arithmetic(self):
         scroll = self.integral_float_arithmetic_result()
         self.validator.validate_schema(scroll, self.schema)
-        self.validator.validate_semantics(scroll, "scroll", self.fixture_sha, 11)
+        self.validator.validate_semantics(scroll, "scroll", self.fixture_sha, 12)
 
         accessibility = self.integral_float_arithmetic_result(self.valid_accessibility_result())
         accessibility["accessibility"]["queryPairStartOffsetNs"] = [
             float(value) for value in accessibility["accessibility"]["queryPairStartOffsetNs"]
         ]
         self.validator.validate_schema(accessibility, self.schema)
-        self.validator.validate_semantics(accessibility, "accessibility", self.fixture_sha, 11)
+        self.validator.validate_semantics(accessibility, "accessibility", self.fixture_sha, 12)
 
     def test_cli_handles_integral_and_invalid_float_integers_cleanly(self):
         valid = self.run_cli(self.integral_float_arithmetic_result())
@@ -257,7 +257,7 @@ class NativeProfileValidatorTests(unittest.TestCase):
                     "--fixture-sha-file",
                     str(SCHEMA_DIR / "fixture.sha256"),
                     "--abi",
-                    "11",
+                    "12",
                 ],
                 capture_output=True,
                 text=True,
@@ -339,8 +339,8 @@ class NativeProfileValidatorTests(unittest.TestCase):
                 self.assert_schema_rejects(instance)
 
     def test_checked_in_fixtures_match_semantics(self):
-        self.validator.validate_semantics(self.passing, "scroll", self.fixture_sha, 11)
-        self.validator.validate_semantics(self.failed_layout, "scroll", self.fixture_sha, 11)
+        self.validator.validate_semantics(self.passing, "scroll", self.fixture_sha, 12)
+        self.validator.validate_semantics(self.failed_layout, "scroll", self.fixture_sha, 12)
 
     def test_ios_display_cardinality(self):
         for key, value in (
@@ -367,7 +367,7 @@ class NativeProfileValidatorTests(unittest.TestCase):
                 "displayModeRefreshRateHz": [120.0, 120.0],
             }
         )
-        self.validator.validate_semantics(result, "scroll", self.fixture_sha, 11)
+        self.validator.validate_semantics(result, "scroll", self.fixture_sha, 12)
 
         for key, value in (
             ("scheduledPeriodNs", [8333333]),
@@ -425,7 +425,7 @@ class NativeProfileValidatorTests(unittest.TestCase):
 
     def test_accessibility_pair_arrays_are_atomic_and_match_count(self):
         result = self.valid_accessibility_result()
-        self.validator.validate_semantics(result, "accessibility", self.fixture_sha, 11)
+        self.validator.validate_semantics(result, "accessibility", self.fixture_sha, 12)
 
         for key in (
             "queryPairStartOffsetNs",
@@ -510,7 +510,7 @@ class NativeProfileValidatorTests(unittest.TestCase):
         unavailable["display"]["observedEffectiveRefreshRateHz"] = 60.0
         unavailable["display"]["estimatedMissedPeriods"] = None
         unavailable["display"]["missedEstimateUnavailableReason"] = "cadence_mismatch"
-        self.validator.validate_semantics(unavailable, "scroll", self.fixture_sha, 11)
+        self.validator.validate_semantics(unavailable, "scroll", self.fixture_sha, 12)
 
         false_unavailable = self.valid_android_result()
         false_unavailable["display"]["estimatedMissedPeriods"] = None
@@ -682,7 +682,7 @@ class NativeProfileValidatorTests(unittest.TestCase):
         result["display"]["observedEffectiveRefreshRateHz"] = 60.0
         result["display"]["estimatedMissedPeriods"] = None
         result["display"]["missedEstimateUnavailableReason"] = "cadence_mismatch"
-        self.validator.validate_semantics(result, "scroll", self.fixture_sha, 11)
+        self.validator.validate_semantics(result, "scroll", self.fixture_sha, 12)
 
     def test_failed_requires_error(self):
         result = copy.deepcopy(self.failed_layout)
@@ -708,7 +708,7 @@ class NativeProfileValidatorTests(unittest.TestCase):
         result["display"]["callbackStartOffsetNs"] = [0]
         result["display"]["scheduledPeriodNs"] = [8333333]
         result["display"]["nominalPeriodNs"] = 8333333
-        self.validator.validate_semantics(result, "scroll", self.fixture_sha, 11)
+        self.validator.validate_semantics(result, "scroll", self.fixture_sha, 12)
 
     def test_warmup_display_overflow_is_valid_without_measurement_samples(self):
         result = copy.deepcopy(self.failed_layout)
@@ -724,7 +724,7 @@ class NativeProfileValidatorTests(unittest.TestCase):
             }
         )
         result["display"]["sampleOverflowCount"] = 1
-        self.validator.validate_semantics(result, "scroll", self.fixture_sha, 11)
+        self.validator.validate_semantics(result, "scroll", self.fixture_sha, 12)
 
     def test_positive_overflow_requires_sample_overflow_stage(self):
         for stage in ("draw", "lifecycle_interrupted"):
@@ -740,7 +740,7 @@ class NativeProfileValidatorTests(unittest.TestCase):
         result["scroll"]["absoluteDistanceLogicalPx"] = 0.0
         result["invariants"]["scrollDistancePositive"] = False
         result["error"] = {"stage": "workload_integrity", "message": "scrollDistancePositive"}
-        self.validator.validate_semantics(result, "scroll", self.fixture_sha, 11)
+        self.validator.validate_semantics(result, "scroll", self.fixture_sha, 12)
 
         missing_name = copy.deepcopy(result)
         missing_name["error"]["message"] = "scroll distance was not positive"
@@ -784,7 +784,7 @@ class NativeProfileValidatorTests(unittest.TestCase):
                 "drawToCallbackRatioAtLeastHalf": False,
             }
         )
-        self.validator.validate_semantics(result, "scroll", self.fixture_sha, 11)
+        self.validator.validate_semantics(result, "scroll", self.fixture_sha, 12)
 
     def test_workload_integrity_requires_completed_result_metadata(self):
         result = self.complete_failed_result("workload_integrity")
@@ -814,7 +814,7 @@ class NativeProfileValidatorTests(unittest.TestCase):
     def test_completion_stages_require_complete_in_memory_result(self):
         for stage in ("json_encode", "output_write"):
             result = self.complete_failed_result(stage)
-            self.validator.validate_semantics(result, "scroll", self.fixture_sha, 11)
+            self.validator.validate_semantics(result, "scroll", self.fixture_sha, 12)
 
             unavailable_footprint = copy.deepcopy(result)
             unavailable_footprint["footprint"] = {
@@ -823,7 +823,7 @@ class NativeProfileValidatorTests(unittest.TestCase):
                 "afterMeasurementBytes": None,
                 "deltaBytes": None,
             }
-            self.validator.validate_semantics(unavailable_footprint, "scroll", self.fixture_sha, 11)
+            self.validator.validate_semantics(unavailable_footprint, "scroll", self.fixture_sha, 12)
 
             mutations = []
             failed_layout_shape = copy.deepcopy(self.failed_layout)
@@ -868,7 +868,7 @@ class NativeProfileValidatorTests(unittest.TestCase):
         self.assertTrue(
             all(ios_scroll["invariants"][key] is None for key in self.validator.ACCESSIBILITY_INVARIANTS)
         )
-        self.validator.validate_semantics(ios_scroll, "scroll", self.fixture_sha, 11)
+        self.validator.validate_semantics(ios_scroll, "scroll", self.fixture_sha, 12)
 
         android_scroll = self.complete_failed_result("output_write")
         android_scroll["platform"]["name"] = "android"
@@ -882,13 +882,13 @@ class NativeProfileValidatorTests(unittest.TestCase):
                 "displayModeRefreshRateHz": [120.0, 120.0],
             }
         )
-        self.validator.validate_semantics(android_scroll, "scroll", self.fixture_sha, 11)
+        self.validator.validate_semantics(android_scroll, "scroll", self.fixture_sha, 12)
 
         accessibility = self.valid_accessibility_result()
         accessibility["status"] = "failed"
         accessibility["error"] = {"stage": "json_encode", "message": "json_encode failed"}
         self.assertIsNone(accessibility["invariants"]["noAccessibilityExtractionInScrollProfile"])
-        self.validator.validate_semantics(accessibility, "accessibility", self.fixture_sha, 11)
+        self.validator.validate_semantics(accessibility, "accessibility", self.fixture_sha, 12)
 
     def test_available_footprint_requires_exact_signed_64_bit_difference(self):
         valid = copy.deepcopy(self.passing)
@@ -899,7 +899,7 @@ class NativeProfileValidatorTests(unittest.TestCase):
                 "deltaBytes": -9_223_372_036_854_775_807,
             }
         )
-        self.validator.validate_semantics(valid, "scroll", self.fixture_sha, 11)
+        self.validator.validate_semantics(valid, "scroll", self.fixture_sha, 12)
 
         valid["footprint"].update(
             {
@@ -908,7 +908,7 @@ class NativeProfileValidatorTests(unittest.TestCase):
                 "deltaBytes": 0,
             }
         )
-        self.validator.validate_semantics(valid, "scroll", self.fixture_sha, 11)
+        self.validator.validate_semantics(valid, "scroll", self.fixture_sha, 12)
         valid["footprint"].update(
             {
                 "beforeWarmupBytes": 9_223_372_036_854_775_808,
@@ -916,7 +916,7 @@ class NativeProfileValidatorTests(unittest.TestCase):
                 "deltaBytes": -9_223_372_036_854_775_808,
             }
         )
-        self.validator.validate_semantics(valid, "scroll", self.fixture_sha, 11)
+        self.validator.validate_semantics(valid, "scroll", self.fixture_sha, 12)
 
         mutations = []
         wrong_delta = copy.deepcopy(self.passing)
@@ -959,7 +959,7 @@ class NativeProfileValidatorTests(unittest.TestCase):
             "accessibilityCadenceNs": None,
             "sampleCapacity": None,
         }
-        self.validator.validate_semantics(result, "scroll", self.fixture_sha, 11)
+        self.validator.validate_semantics(result, "scroll", self.fixture_sha, 12)
 
     def test_post_launch_failures_require_parsed_configuration(self):
         result = copy.deepcopy(self.failed_layout)
@@ -1012,22 +1012,22 @@ class NativeProfileValidatorTests(unittest.TestCase):
         cases = []
         wrong_profile = copy.deepcopy(self.passing)
         wrong_profile["profile"] = "accessibility"
-        cases.append((wrong_profile, "scroll", self.fixture_sha, 11))
+        cases.append((wrong_profile, "scroll", self.fixture_sha, 12))
         wrong_fixture = copy.deepcopy(self.passing)
         wrong_fixture["fixture"]["utf8Sha256"] = "0" * 64
-        cases.append((wrong_fixture, "scroll", self.fixture_sha, 11))
+        cases.append((wrong_fixture, "scroll", self.fixture_sha, 12))
         wrong_abi = copy.deepcopy(self.passing)
         wrong_abi["build"]["ffiAbiVersion"] = 7
-        cases.append((wrong_abi, "scroll", self.fixture_sha, 11))
+        cases.append((wrong_abi, "scroll", self.fixture_sha, 12))
         empty_revision = copy.deepcopy(self.passing)
         empty_revision["build"]["gitRevision"] = ""
-        cases.append((empty_revision, "scroll", self.fixture_sha, 11))
+        cases.append((empty_revision, "scroll", self.fixture_sha, 12))
         unknown_tree = copy.deepcopy(self.passing)
         unknown_tree["build"]["gitTreeState"] = "unknown"
-        cases.append((unknown_tree, "scroll", self.fixture_sha, 11))
+        cases.append((unknown_tree, "scroll", self.fixture_sha, 12))
         wrong_harness = copy.deepcopy(self.passing)
         wrong_harness["build"]["profileHarnessVersion"] = 2
-        cases.append((wrong_harness, "scroll", self.fixture_sha, 11))
+        cases.append((wrong_harness, "scroll", self.fixture_sha, 12))
 
         for result, profile, fixture_sha, abi in cases:
             with self.subTest(result=result):

@@ -175,7 +175,7 @@ ANDROID_SERIAL=emulator-5554 \
 python3 scripts/validate-native-profile.py RESULT.json \
   --profile scroll \
   --fixture-sha-file examples/native/profile/schema/fixture.sha256 \
-  --abi 11
+  --abi 12
 ```
 
 形式は [`native-profile-v1.schema.json`](../examples/native/profile/schema/native-profile-v1.schema.json) で定める。

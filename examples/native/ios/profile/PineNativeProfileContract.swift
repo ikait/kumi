@@ -818,7 +818,7 @@ public struct PineNativeProfileResult: Codable, Equatable {
               build.gitTreeState == "clean" || build.gitTreeState == "dirty",
               !build.appVersion.isEmpty,
               !build.buildConfiguration.isEmpty,
-              build.ffiAbiVersion == 11,
+              build.ffiAbiVersion == 12,
               build.profileHarnessVersion == 1 else {
             throw PineNativeProfileContractError.invalidResult(
                 "platform and build metadata must be available"

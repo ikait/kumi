@@ -40,7 +40,8 @@ val rendererSources = tasks.register<Sync>("rendererSources") {
         include("PineNativeRendererSample.kt", "PineNativeTextView.kt")
     }
     from(root + "main/java/dev/pine/sample") {
-        include("PineNativeAction.kt", "PineNativeScrollView.kt", "PineVerticalTextLayout.kt")
+        include("PineNativeAction.kt", "PineNativeScrollView.kt", "PineVerticalTextLayout.kt",
+            "PineProportionalMetrics.kt")
     }
     into(layout.buildDirectory.dir("generated/pine/dev/pine/sample"))
 }
