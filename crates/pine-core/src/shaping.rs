@@ -29,13 +29,17 @@ impl ShapedRun {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Glyph {
     pub id: u32,
     pub advance: f32,
     pub x_offset: f32,
     pub y_offset: f32,
     pub cluster: u32,
+    /// 書体の palt / vpal が、字形の枠の前後から除く長さ。advance は除く前の長さのままにする。
+    pub trim_start: f32,
+    pub trim_end: f32,
 }
 
 #[derive(Debug, Clone)]
@@ -60,6 +64,7 @@ impl Shaper for MockShaper {
                 x_offset: 0.0,
                 y_offset: 0.0,
                 cluster: source.start + index as u32,
+                ..Glyph::default()
             })
             .collect();
 

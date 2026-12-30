@@ -56,9 +56,12 @@ final class Consumer: UIResponder, UIWindowSceneDelegate {
         do {
             try record(verify(root))
         } catch {
+            try? record("\(error)")
             fatalError("SDK smoke failed \(error)")
         }
     }
+
+    private struct Failure: Error { let message: String }
 
     private func record(_ result: String) throws {
         let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -86,6 +89,25 @@ final class Consumer: UIResponder, UIWindowSceneDelegate {
             try label.setXhtml("<body style='writing-mode:\(direction);column-count:2'><p>雨の停車場</p></body>")
             precondition(label.sizeThatFits(CGSize(width: 160, height: 160)) == CGSize(width: 160, height: 160))
         }
+        // 書体の palt と vpal が読めていれば、一行に収まる長さが短くなる。
+        // Core Text は横書きの字間を kern で詰めるので、全角の合計とは比べない。
+        for (direction, feature) in [("horizontal-tb", "palt"), ("vertical-rl", "vpal")] {
+            let vertical = direction == "vertical-rl"
+            let lengths = try ["normal", "\"\(feature)\""].map { settings -> CGFloat in
+                label.style.styleSheet = """
+                body { writing-mode: \(direction); font-family: HiraginoSans-W3; font-feature-settings: \(settings) }
+                """
+                try label.setXhtml("<body><p>ノートイノートイノト</p></body>")
+                return stride(from: CGFloat(80), through: 176, by: 1).first { length in
+                    let size = label.sizeThatFits(CGSize(width: vertical ? 0 : length, height: vertical ? length : 0))
+                    return (vertical ? size.width : size.height) == 24
+                } ?? 0
+            }
+            guard lengths[1] > 0, lengths[0] - lengths[1] >= 4 else {
+                throw Failure(message: "\(direction): \(lengths)")
+            }
+        }
+        label.style = PineTextStyle()
         let value = NSAttributedString(string: "傘&雨", attributes: [.link: "https://example.org/"])
         let attributed = PineAttributedText(value)
         precondition(attributed.attributedString == value && attributed.xhtml.contains("傘&amp;雨"))

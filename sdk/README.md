@@ -306,6 +306,8 @@ XML として正しい形式で書く。閉じタグを省いた HTML は、先�
 - `margin-block-start` と `margin-block-end` は、見出しの文字の大きさを基準に0〜8em。ページの先頭の空きは取り除く。
 - `break-before: page` は、ページに区切って表示するときに、見出しの前で改ページする。
 
+`font-feature-settings` は `"palt"` と `"vpal"` に対応し、ほかの機能は無視する。`palt` は横書き、`vpal` は縦書きのかなの間を、書体が持つ情報で詰める。両方を書いておくと、どちらの組み方向でも効く。見出しだけに指定することもできる。約物の空きは `text-spacing-trim` で決まり、この指定では変わらない。情報を持たない書体と、Android 11 以前の端末では詰めない。
+
 `text-spacing-trim` は `normal`、`space-all`、`space-first`、`trim-start`、`trim-both` に対応する。`font-family` には候補をカンマで並べられる。
 
 メディアクエリ、外部の CSS の自動取得、JavaScript には対応しない。外部の CSS はアプリが読み込み、内容を `styleSheet` に渡す。

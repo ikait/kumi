@@ -11,7 +11,7 @@ internal object PineNativeProfileSemanticValidator {
     private const val CANONICAL_FIXTURE_REPETITIONS = 64L
     private const val CANONICAL_FIXTURE_SHA256 =
         "f195f468e11d59d06d2714374cfd4dacc8323d7e585c77f5a60015f69b1352d4"
-    private const val PROFILE_ABI_VERSION = 11L
+    private const val PROFILE_ABI_VERSION = 12L
     private val runIdPattern = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
     private val revisionPattern = Regex("^[0-9a-f]{40}$")
     private val sha256Pattern = Regex("^[0-9a-f]{64}$")

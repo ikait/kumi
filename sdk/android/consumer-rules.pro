@@ -2,6 +2,7 @@
 -keep class dev.pine.sample.PineNativeRendererSample** { *; }
 -keep class dev.pine.sample.** implements dev.pine.sample.PineNativeRendererSample$* { *; }
 -keep class dev.pine.sample.PineVerticalTextLayout { *; }
+-keep class dev.pine.sample.PineProportionalMetrics { *; }
 -keep class dev.pine.PineBookIndex { *; }
 -keep class dev.pine.PineEpubFile { *; }
 -keepclassmembers class * implements dev.pine.sample.PineNativeRendererSample$SelectionSink { *; }

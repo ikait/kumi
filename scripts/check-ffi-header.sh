@@ -33,6 +33,11 @@ static void smoke_c(void) {
   size_t count = 0;
   (void)pine_vertical_segments(&mark, 1, &segment, &count);
   (void)pine_vertical_positions(&metric, 1, 16.0f, 16.0f, &placement);
+  uint32_t glyph = 1;
+  PineFontTables tables;
+  PineProportionalTrim trim;
+  (void)pine_font_tables(0, 0, 0, &tables);
+  (void)pine_proportional_trims(tables, true, &glyph, 1, &trim);
   size_t page = 0;
   PineBookPage page_info;
   PineBookSpread spread;
@@ -106,6 +111,11 @@ static void smoke_cpp() {
   size_t count = 0;
   (void)pine_vertical_segments(&mark, 1, &segment, &count);
   (void)pine_vertical_positions(&metric, 1, 16.0f, 16.0f, &placement);
+  uint32_t glyph = 1;
+  PineFontTables tables;
+  PineProportionalTrim trim;
+  (void)pine_font_tables(0, 0, 0, &tables);
+  (void)pine_proportional_trims(tables, true, &glyph, 1, &trim);
   size_t page = 0;
   PineBookPage page_info;
   PineBookSpread spread;

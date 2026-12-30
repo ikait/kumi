@@ -22,7 +22,7 @@ private func build() -> PineNativeProfileBuild {
     value.gitTreeState = "clean"
     value.appVersion = "1.0"
     value.buildConfiguration = "Profile"
-    value.ffiAbiVersion = 11
+    value.ffiAbiVersion = 12
     value.profileHarnessVersion = 1
     return value
 }

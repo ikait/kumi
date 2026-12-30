@@ -57,6 +57,22 @@ class ConsumerActivity : Activity() {
             if (mode == "vertical-rl") label.measure(0, exact) else label.measure(exact, 0)
             check(kotlin.math.abs(label.measuredHeight - label.measuredWidth) <= 1)
         }
+        // 全角なら一行に入らない長さにし、書体の palt と vpal が読めて一行に収まることを確かめる。
+        val short = View.MeasureSpec.makeMeasureSpec((158 * density).toInt(), View.MeasureSpec.EXACTLY)
+        for ((mode, feature) in listOf("horizontal-tb" to "palt", "vertical-rl" to "vpal")) {
+            for ((settings, expected) in listOf("normal" to 48, "\"$feature\"" to
+                if (android.os.Build.VERSION.SDK_INT >= 31) 24 else 48)) {
+                label.style = PineTextStyle(
+                    styleSheet = "body { writing-mode: $mode; font-feature-settings: $settings }",
+                )
+                label.setXhtml("<body><p>ノートイノートイノト</p></body>")
+                val vertical = mode == "vertical-rl"
+                if (vertical) label.measure(0, short) else label.measure(short, 0)
+                val size = if (vertical) label.measuredWidth else label.measuredHeight
+                check(kotlin.math.abs(size - expected * density) < 2) { "$mode $settings: $size" }
+            }
+        }
+        label.style = PineTextStyle()
         label.text = ""
         label.measure(0, exact)
         check(label.measuredWidth == 0)

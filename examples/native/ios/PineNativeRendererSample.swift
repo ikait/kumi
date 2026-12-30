@@ -2357,12 +2357,59 @@ private let coreTextShapeRun: PineShapeRunFn = { request, glyphsPtr, glyphsCapac
                 advance: length,
                 x_offset: 0,
                 y_offset: 0,
-                cluster: clusterIndex
+                cluster: clusterIndex,
+                trim_start: 0,
+                trim_end: 0
             )
             outputOffset += 1
         }
+        if request.proportional {
+#if canImport(UIKit)
+            let rotated = stringIndices.map { vertical && !upright.contains($0) }
+#else
+            let rotated = [Bool](repeating: false, count: count)
+#endif
+            applyProportionalTrims(run, glyphs: glyphs, rotated: rotated, request: request,
+                                   output: glyphsPtr.advanced(by: outputOffset - count))
+        }
     }
     return glyphCount
+}
+
+// 代わりの書体が選ばれた字もあるので、要求された書体ではなく、実際に使われた書体の表を読む。
+private func applyProportionalTrims(
+    _ run: CTRun,
+    glyphs: [CGGlyph],
+    rotated: [Bool],
+    request: PineShapeRunRequest,
+    output: UnsafeMutablePointer<PineGlyphMetrics>
+) {
+    let attributes = CTRunGetAttributes(run) as NSDictionary
+    guard !glyphs.isEmpty, let value = attributes[kCTFontAttributeName as String] else { return }
+    let font = value as! CTFont
+    let gpos = CTFontCopyTable(font, CTFontTableTag(kCTFontTableGPOS), []) as Data? ?? Data()
+    let gsub = CTFontCopyTable(font, CTFontTableTag(kCTFontTableGSUB), []) as Data? ?? Data()
+    let ids = glyphs.map(UInt32.init)
+    let vertical = request.writing_mode == UInt32(PINE_WRITING_MODE_VERTICAL_RL)
+    gpos.withUnsafeBytes { gpos in
+        gsub.withUnsafeBytes { gsub in
+            let tables = PineFontTables(
+                gpos_ptr: gpos.bindMemory(to: UInt8.self).baseAddress, gpos_len: gpos.count,
+                gsub_ptr: gsub.bindMemory(to: UInt8.self).baseAddress, gsub_len: gsub.count,
+                units_per_em: UInt16(clamping: CTFontGetUnitsPerEm(font))
+            )
+            // 縦書きでも、横倒しで描く字は横組みの字形の空きを使う。
+            for turned in Set(rotated) {
+                var trims = [PineProportionalTrim](repeating: PineProportionalTrim(), count: ids.count)
+                guard pine_proportional_trims(tables, vertical && !turned, ids, ids.count, &trims)
+                    == PINE_FFI_OK else { return }
+                for index in ids.indices where rotated[index] == turned {
+                    output[index].trim_start = trims[index].start * request.font_size
+                    output[index].trim_end = trims[index].end * request.font_size
+                }
+            }
+        }
+    }
 }
 
 #if canImport(UIKit)
@@ -2462,7 +2509,9 @@ private let fallbackShapeRun: PineShapeRunFn = { request, glyphsPtr, glyphsCapac
             advance: advance,
             x_offset: 0,
             y_offset: 0,
-            cluster: UInt32(cluster)
+            cluster: UInt32(cluster),
+            trim_start: 0,
+            trim_end: 0
         )
     }
     return glyphCount

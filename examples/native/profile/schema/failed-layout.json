@@ -23,7 +23,7 @@
     "gitTreeState": "clean",
     "appVersion": "1.0",
     "buildConfiguration": "Profile",
-    "ffiAbiVersion": 11,
+    "ffiAbiVersion": 12,
     "profileHarnessVersion": 1
   },
   "configuration": {

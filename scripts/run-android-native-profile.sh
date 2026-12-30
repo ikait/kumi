@@ -344,7 +344,7 @@ if [[ ${COPY_SUCCEEDED} -eq 1 && -f "${RESULT_PATH}" ]]; then
       --expected-git-tree-state "${GIT_TREE_STATE}" \
       --expected-fixture-sha "${FIXTURE_SHA}" \
       --expected-profile-harness-version "${HARNESS_VERSION}" \
-      --expected-ffi-abi-version 11 \
+      --expected-ffi-abi-version 12 \
       --expected-build-configuration profileDebug \
       --expected-platform android \
       --marker-run-id "${MARKER_RUN_ID}" \

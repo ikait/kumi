@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use unicode_segmentation::UnicodeSegmentation;
+
 use crate::composition::{inseparable, splits_word, strands_hyphen, Spacing};
 use crate::shaping::ShapedRun;
 use crate::source::SourceRange;
@@ -108,12 +110,16 @@ impl LineBreaker {
         can_break_at: impl Fn(usize, bool) -> bool,
     ) -> Vec<LineLayout> {
         let chars: Vec<_> = run.text.chars().collect();
+        let starts = character_starts(&run.text, chars.len());
         let is_boundary = |index: usize, split_ruby: bool| {
             let glyph = &run.glyphs[index];
             let offset = glyph.cluster.saturating_sub(run.source.start) as usize;
             let next = chars.get(offset).copied();
             let prev = offset.checked_sub(1).and_then(|i| chars.get(i)).copied();
             glyph.cluster != run.glyphs[index - 1].cluster
+                && starts
+                    .as_ref()
+                    .is_none_or(|starts| starts.get(offset) == Some(&true))
                 && can_break_at(offset, split_ruby)
                 && !next.is_some_and(|c| rules.prohibits_line_start(c))
                 && !prev.is_some_and(|c| rules.prohibits_line_end(c))
@@ -278,6 +284,22 @@ impl LineBreaker {
 
         lines
     }
+}
+
+/// 濁点や異体字の指定が付いた字の途中を除いた、文字の始まり。
+/// 分かれる字を含みえない文章では、調べる手間を省いて None を返す。
+fn character_starts(text: &str, count: usize) -> Option<Vec<bool>> {
+    let simple = |c: char| matches!(c, ' '..='~' | '‐'..='…' | '\u{3000}'..='\u{3029}' | '\u{3030}'..='\u{3098}' | '\u{309b}'..='\u{9fff}' | '\u{ff00}'..='\u{ff9d}');
+    if text.chars().all(simple) {
+        return None;
+    }
+    let mut starts = vec![false; count];
+    let mut offset = 0;
+    for character in text.graphemes(true) {
+        starts[offset] = true;
+        offset += character.chars().count();
+    }
+    Some(starts)
 }
 
 fn adjust_break_index(

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::action::{ActionId, ActionTableBuilder};
 use crate::chunk::{ChunkBuilder, ChunkDependencies};
-use crate::composition::{LineEdges, Spacing};
+use crate::composition::{tighten, LineEdges, Spacing};
 use crate::display_list::{
     AccessibilityRange, AccessibilityRole, ChunkLayout, DecorationKind, DisplayItem, HitKind,
     HitRegion, LayoutResult,
@@ -735,6 +735,15 @@ impl<S: Shaper> LayoutEngine<S> {
                 ));
             }
         }
+        let notes = paragraph.notes.iter().map(|n| n.offset..n.offset + 1);
+        tighten(
+            &mut shaped,
+            style,
+            paragraph
+                .squares(style.writing_mode)
+                .chain(paragraph.images())
+                .chain(notes),
+        );
         let spacing = Spacing::new(
             &shaped,
             style,
@@ -1460,6 +1469,13 @@ impl FlattenedParagraph {
         }
     }
 
+    fn images(&self) -> impl Iterator<Item = Range<usize>> + '_ {
+        self.segments.iter().filter_map(|segment| match segment {
+            InlineSegment::Image { text_start, .. } => Some(*text_start..text_start + 1),
+            _ => None,
+        })
+    }
+
     fn apply_inline_advances(&self, shaped: &mut crate::shaping::ShapedRun, font_size: f32) {
         for segment in &self.segments {
             match segment {
@@ -1608,7 +1624,15 @@ impl FlattenedParagraph {
                 let mut spans = Vec::new();
                 let mut cursor = 0.;
                 let mut begin = line_text_start;
-                let mut pen = -shaped.head;
+                // 詰めた字は、もとの枠のまま前へずらして置く。除いた空きは隣の字の枠と重なる。
+                let lead = |i: usize| shaped.glyphs.get(i).map_or(0., |g| g.trim_start);
+                let tight = |i: usize| {
+                    shaped
+                        .glyphs
+                        .get(i)
+                        .is_some_and(|g| g.trim_start != 0. || g.trim_end != 0.)
+                };
+                let mut pen = -shaped.head - lead(0);
                 let mut extent = 0.;
                 let mut ranges = text_ranges.into_iter().peekable();
                 let mut chars = self.text.chars().skip(line_text_start);
@@ -1623,10 +1647,15 @@ impl FlattenedParagraph {
                             if at == start && (i == 0 || shaped.glyphs[i - 1].cluster != g.cluster)
                             {
                                 begin = start;
-                                pen = if i == 0 { -shaped.head } else { cursor };
+                                pen = if i == 0 { -shaped.head } else { cursor } - lead(i);
                             }
-                            extent += natural[i];
-                            if next > at && (next >= end || natural[i] != g.advance) {
+                            extent += natural[i] + g.trim_start + g.trim_end;
+                            if next > at
+                                && (next >= end
+                                    || natural[i] != g.advance
+                                    || tight(i)
+                                    || tight(i + 1))
+                            {
                                 let stop = next.min(end);
                                 if begin > consumed {
                                     chars.by_ref().take(begin - consumed).for_each(drop);
@@ -1645,7 +1674,7 @@ impl FlattenedParagraph {
                                     ),
                                 });
                                 begin = stop;
-                                pen = cursor + g.advance;
+                                pen = cursor + g.advance - lead(i + 1);
                                 extent = 0.;
                                 if stop == end {
                                     ranges.next();

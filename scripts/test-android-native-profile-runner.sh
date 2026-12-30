@@ -167,7 +167,7 @@ result["build"].update({
     "gitRevision": os.environ["PINE_TEST_REVISION"],
     "gitTreeState": os.environ["PINE_TEST_FIXTURE_TREE_STATE"],
     "buildConfiguration": "profileDebug",
-    "ffiAbiVersion": 11,
+    "ffiAbiVersion": 12,
     "profileHarnessVersion": 1,
 })
 result["display"].update({

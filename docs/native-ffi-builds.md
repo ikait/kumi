@@ -2,7 +2,7 @@
 
 `crates/pine-ffi` は、Rust の組版エンジンを iOS と Android から呼ぶための C ABI を提供する。アプリに組み込むときは、通常この ABI ではなく [SDK](../sdk/README.md) を使う。この文書は、SDK やサンプルの開発者と、独自の表示部品を作る人に向けて、ビルドの方法と呼び出しの約束を説明する。
 
-宣言は [`pine_ffi.h`](../crates/pine-ffi/include/pine_ffi.h) にある。現在の ABI の版は 11。
+宣言は [`pine_ffi.h`](../crates/pine-ffi/include/pine_ffi.h) にある。現在の ABI の版は 12。
 
 以下では、この ABI を呼び出すアプリ側のコードを「ホスト」と呼ぶ。
 
@@ -52,6 +52,10 @@ C と C++ の小さなソースから `pine_ffi.h` を読み込み、構文を�
 エンジンは `PineHostShaper` を通して、文字列、書体、太さ、大きさを渡す。ホストは字形の番号、送り、文字との対応を返す。計測と描画には同じ書体を使う。違う書体を使うと、改行や選択の位置がずれる。
 
 計測と描画の両方で、本文の言語に日本語を指定する。指定しないと、日本語を設定していない端末では、漢字やかなが中国語などの字形になる。iOS では `kCTLanguageAttributeName`、Android では `Paint` の `textLocale` を使う。
+
+`PineShapeRunRequest` の `proportional` が真なら、字ごとに `palt` または `vpal` が前後から除く長さを `trim_start` と `trim_end` に入れる。`advance` は除く前の値のままにする。値は、実際に使われた書体の表と、横書きの字形番号を `pine_proportional_trims` に渡して求め、文字の大きさを掛ける。縦書きで横倒しに描く字には、横書きの値を使う。書体のファイル全体しか得られない場合は、`pine_font_tables` で表を探す。情報を得られなければ0にする。
+
+描画では `palt` と `vpal` を有効にしない。エンジンが、詰めた位置に枠を動かして返す。
 
 改行はエンジンに任せ、ホストで段落を組み直さない。
 

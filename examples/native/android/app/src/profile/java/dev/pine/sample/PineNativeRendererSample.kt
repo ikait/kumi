@@ -75,12 +75,24 @@ class PineNativeRendererSample {
             lineHeight: Float,
             writingMode: Int,
         ): FloatArray
+
+        /**
+         * palt（縦書きでは vpal）を指定した段落で、文字ごとに書体が前と後ろから除く空きを、
+         * 文字の大きさに対する倍率で並べて返す。null なら詰めずに組む。
+         */
+        fun proportionalTrims(
+            text: String,
+            fontFamily: String,
+            fontWeight: Int,
+            writingMode: Int,
+        ): FloatArray? = null
     }
 
     class AndroidPaintHostShaper(
         private val displayDensity: Float = 1f,
     ) : HostShaper {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textLocale = Locale.JAPANESE }
+        private val proportionalMetrics by lazy { PineProportionalMetrics() }
 
         init {
             require(displayDensity > 0f)
@@ -118,6 +130,16 @@ class PineNativeRendererSample {
             advances
         }
 
+        override fun proportionalTrims(
+            text: String,
+            fontFamily: String,
+            fontWeight: Int,
+            writingMode: Int,
+        ): FloatArray {
+            paint.typeface = typeface(fontFamily, fontWeight)
+            return proportionalMetrics.measure(text, paint, writingMode == 1)
+        }
+
         private fun typeface(fontFamily: String, fontWeight: Int): Typeface {
             val family = fontFamily.takeUnless { it == "system" }
             return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -146,6 +168,13 @@ class PineNativeRendererSample {
             shapeRunCount += 1
             return delegate.shapeRun(text, fontFamily, fontSize, fontWeight, lineHeight, writingMode)
         }
+
+        override fun proportionalTrims(
+            text: String,
+            fontFamily: String,
+            fontWeight: Int,
+            writingMode: Int,
+        ): FloatArray? = delegate.proportionalTrims(text, fontFamily, fontWeight, writingMode)
     }
 
     interface DrawSink {
@@ -1150,7 +1179,7 @@ class PineNativeRendererSample {
     external fun abiVersion(): Int
 
     companion object {
-        const val EXPECTED_ABI_VERSION = 11
+        const val EXPECTED_ABI_VERSION = 12
         const val SOURCE_FORMAT_PLAIN_TEXT = 0
         const val SOURCE_FORMAT_MARKDOWN = 1
         const val SOURCE_FORMAT_XHTML = 2
