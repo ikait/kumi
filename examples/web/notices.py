@@ -8,8 +8,12 @@ ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = Path(__file__).with_name("engine") / "Cargo.toml"
 
 
+# 二つ目からの引数は、組み込む機能を選ぶ cargo の引数。
+FEATURES = sys.argv[2:]
+
+
 def cargo(*args):
-    command = ["cargo", *args, "--locked", "--manifest-path", str(MANIFEST)]
+    command = ["cargo", *args, "--locked", "--manifest-path", str(MANIFEST), *FEATURES]
     return subprocess.check_output(command, text=True)
 
 

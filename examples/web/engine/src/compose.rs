@@ -86,6 +86,12 @@ pub struct Page {
     pub glyphs: Vec<Placed>,
     /// 区切りの線。左、上、幅、高さ。
     pub rules: Vec<[f32; 4]>,
+    /// 本文が占める割合。0 から 1。
+    pub fill: f32,
+    /// 行の幅に収まらない文字。
+    pub overflow: Vec<String>,
+    /// 段の最後に残り、続く本文と離れた見出し。
+    pub stranded: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -470,6 +476,13 @@ pub fn compose(options: &Options, faces: &Faces) -> Result<Composed, String> {
         for (position, page) in columns_of_page.iter().enumerate() {
             let shift = (column + gap) * position as f32 * scale;
             // 縦書きは右端から、横書きは上端から詰める。
+            sheet.page.fill += if options.vertical {
+                page.clip.size.width / viewport.width
+            } else {
+                page.clip.size.height / viewport.height
+            } / columns;
+            let last_column = number * options.columns + position + 1 == chapter.pages.len();
+            let mut heading: Option<String> = None;
             sheet.origin = if options.vertical {
                 (
                     left + inner_width - page.clip.right() * scale,
@@ -485,6 +498,7 @@ pub fn compose(options: &Options, faces: &Faces) -> Result<Composed, String> {
                 let rect = match item {
                     DisplayItem::TextRun { rect, .. }
                     | DisplayItem::TateChuYoko { rect, .. }
+                    | DisplayItem::ListMarker { rect, .. }
                     | DisplayItem::Rule { rect, .. }
                     | DisplayItem::Decoration { rect, .. } => rect,
                     // ルビはページの端の外に出ることがあるので、親文字の位置でページを決める。
@@ -500,7 +514,37 @@ pub fn compose(options: &Options, faces: &Faces) -> Result<Composed, String> {
                 if !inside {
                     continue;
                 }
+                if let DisplayItem::TextRun { text, style, .. }
+                | DisplayItem::TateChuYoko { text, style, .. } = item
+                {
+                    let (end, limit) = if options.vertical {
+                        (rect.bottom(), viewport.height)
+                    } else {
+                        (rect.right(), viewport.width)
+                    };
+                    // 行末の句読点の空きと、ぶら下げた句読点は、はみ出しとみなさない。
+                    let allowed = BODY * if options.hanging { 1.05 } else { 0.55 };
+                    if end > limit + allowed {
+                        sheet.page.overflow.push(text.clone());
+                    }
+                    heading = if style.font_weight >= 600 {
+                        Some(heading.unwrap_or_default() + text)
+                    } else {
+                        None
+                    };
+                }
                 match item {
+                    DisplayItem::ListMarker { style, .. } => {
+                        // 段落の字下げは項目の一行目にもかかるので、記号も同じだけ下げる。
+                        let shift = f32::from(u8::from(options.indent)) * BODY;
+                        let mut rect = *rect;
+                        if options.vertical {
+                            rect.origin.y += shift;
+                        } else {
+                            rect.origin.x += shift;
+                        }
+                        sheet.run("・", &rect, style);
+                    }
                     DisplayItem::TextRun { text, style, .. } => sheet.run(text, rect, style),
                     DisplayItem::TateChuYoko { text, style, .. } => {
                         sheet.together(text, rect, style)
@@ -528,6 +572,7 @@ pub fn compose(options: &Options, faces: &Faces) -> Result<Composed, String> {
                     _ => {}
                 }
             }
+            sheet.page.stranded.extend(heading.filter(|_| !last_column));
         }
         if options.page_numbers {
             let text = (number + 1).to_string();

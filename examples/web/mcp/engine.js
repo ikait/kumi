@@ -1,0 +1,69 @@
+// WebAssembly の組版エンジンを Node.js から使う。
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const FONTS = ['NotoSerifJP-Regular', 'NotoSerifJP-Bold', 'NotoSansJP-Regular', 'NotoSansJP-Bold'];
+
+export class Engine {
+  #folder;
+  #module;
+  #wasm;
+  #fonts;
+
+  /** folder には engine.wasm と fonts フォルダーを置く。 */
+  constructor(folder) {
+    this.#folder = folder;
+  }
+
+  #start() {
+    if (this.#wasm) return;
+    this.#module ??= new WebAssembly.Module(readFileSync(join(this.#folder, 'engine.wasm')));
+    this.#wasm = new WebAssembly.Instance(this.#module, {}).exports;
+    this.#fonts = new Set();
+  }
+
+  #put(bytes) {
+    const pointer = this.#wasm.pine_alloc(bytes.length);
+    new Uint8Array(this.#wasm.memory.buffer).set(bytes, pointer);
+    return [pointer, bytes.length];
+  }
+
+  #call(name, ...values) {
+    try {
+      const ok = this.#wasm[name](...values);
+      const { memory, pine_output, pine_output_length } = this.#wasm;
+      const bytes = Buffer.from(new Uint8Array(memory.buffer, pine_output(), pine_output_length()));
+      if (!ok) throw new Error(bytes.toString());
+      return bytes;
+    } catch (error) {
+      if (!(error instanceof WebAssembly.RuntimeError)) throw error;
+      // 途中で止まった WebAssembly の状態は信用できないので、次は最初から始める。
+      this.#wasm = undefined;
+      throw new Error('組版の途中で問題が起きました。文章か設定を変えてください。');
+    }
+  }
+
+  /** 紙面を組み、ページ数と直すべき点を返す。 */
+  compose(options) {
+    this.#start();
+    const needed = [options.sans ? 2 : 0];
+    if (/^#{1,3}[ 　]/m.test(options.text)) needed.push(options.sans || options.sansHeadings ? 3 : 1);
+    for (const slot of needed) {
+      if (this.#fonts.has(slot)) continue;
+      this.#call('pine_add_font', slot, ...this.#put(readFileSync(join(this.#folder, 'fonts', `${FONTS[slot]}.otf`))));
+      this.#fonts.add(slot);
+    }
+    this.#call('pine_compose', ...this.#put(Buffer.from(JSON.stringify(options))));
+    return JSON.parse(this.#call('pine_check').toString());
+  }
+
+  /** 最後に組んだ紙面の、1 から数えたページを PNG にする。 */
+  png(page, width) {
+    return this.#call('pine_png', page, width);
+  }
+
+  /** 最後に組んだ紙面を PDF にする。 */
+  pdf() {
+    return this.#call('pine_pdf');
+  }
+}

@@ -1,0 +1,154 @@
+#!/usr/bin/env node
+// AI エージェントが日本語の紙面を作り、見て直し、PDF にするための MCP サーバー。
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { McpServer } from '@modelcontextprotocol/server';
+import { serveStdio } from '@modelcontextprotocol/server/stdio';
+import { z } from 'zod';
+import { applyEdits, Documents, engineOptions, Name, SomeSettings, TEMPLATES, unsupported } from './documents.js';
+import { Engine } from './engine.js';
+
+const documents = new Documents(resolve(process.argv[2] || process.env.PINE_DOCUMENTS || join(homedir(), 'Documents', 'Pine')));
+const engine = new Engine(process.env.PINE_ASSETS || dirname(fileURLToPath(import.meta.url)));
+
+const NOTATION = `原稿の記法:
+- 改行ごとに一つの段落になる。空の行は無視する。段落の先頭の字下げは自動で付くので、全角の空白を入れない
+- 「# 見出し」「## 見出し」「### 見出し」は大、中、小の見出し
+- 「- 項目」は箇条書き。入れ子にはできない
+- 「漢字《かんじ》」はルビ。「｜ABC《エービーシー》」は ｜ から後ろにルビを付ける
+- 「《《強調》》」は傍点
+- 「---」だけの行は区切りの線
+- 表、画像、太字、リンクは使えない。表にしたい内容は箇条書きか文章にする`;
+
+const INSTRUCTIONS = `日本語の縦書きと横書きの紙面を組み、PDF を作る道具です。次の順に使ってください。
+1. list_templates でひな形を選び、create_document に原稿を渡す。
+2. 結果の issues を見て、update_document で直す。
+3. render_preview で紙面の画像を見て、見出し、余白、ページの終わり方を確かめる。気になる点を直し、もう一度見る。
+4. export_pdf で PDF を保存し、場所を伝える。
+利用者が渡した原稿は、頼まれないかぎり言い換えたり削ったりせず、設定で整えてください。
+
+${NOTATION}`;
+
+const Layout = z.object({
+  pages: z.number().describe('ページ数'),
+  lastPageFill: z.number().describe('最後のページが埋まっている割合。0 から 1'),
+  issues: z.array(z.object({ kind: z.string(), page: z.number().optional(), text: z.string().optional(), message: z.string() })).describe('直すべき点。空なら問題は見つかっていない'),
+});
+
+function layout(document) {
+  const result = engine.compose(engineOptions(document));
+  return { ...result, issues: [...unsupported(document.text), ...result.issues] };
+}
+
+const reply = (value) => ({ content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value });
+
+// 読んでから書くまでの間に別の変更が入らないよう、一つずつ処理する。
+let queue = Promise.resolve();
+const inOrder = (action) => (input) => {
+  const result = queue.then(() => action(input));
+  queue = result.catch(() => {});
+  return result;
+};
+
+function createServer() {
+  const server = new McpServer({ name: 'pine', title: 'Pine 組版', version: '0.1.0' }, { instructions: INSTRUCTIONS });
+  const tool = (name, config, action) => server.registerTool(name, {
+    ...config,
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false, ...config.annotations },
+  }, inOrder(action));
+
+  tool('list_templates', {
+    title: 'ひな形の一覧',
+    description: 'ひな形と、それぞれの設定、原稿の記法を返す。',
+    inputSchema: z.object({}),
+    annotations: { readOnlyHint: true },
+  }, () => reply({ templates: Object.entries(TEMPLATES).map(([id, template]) => ({ id, ...template })), notation: NOTATION }));
+
+  tool('create_document', {
+    title: '文書を作る',
+    description: `ひな形と原稿から文書を作り、保存する。ページ数と直すべき点を返す。\n\n${NOTATION}`,
+    inputSchema: z.object({
+      name: Name,
+      template: z.enum(Object.keys(TEMPLATES)).describe('ひな形。report は A4 横書き、booklet は A5 縦書き、notice は A4 一枚の案内'),
+      text: z.string().min(1).max(500_000).describe('原稿の全文'),
+      settings: SomeSettings.optional().describe('ひな形から変える設定だけを指定する'),
+    }),
+    outputSchema: Layout.extend({ name: z.string() }),
+  }, async ({ name, template, text, settings }) => {
+    const content = { settings: { ...TEMPLATES[template].settings, ...settings }, text };
+    // 組めない設定の文書を残さないよう、先に組む。
+    const result = layout(content);
+    await documents.create(name, content);
+    return reply({ name, ...result });
+  });
+
+  tool('get_document', {
+    title: '文書を読む',
+    description: '保存した文書の原稿、設定、ページ数、直すべき点を返す。以前に作った文書の続きを始めるときに使う。',
+    inputSchema: z.object({ name: Name }),
+    annotations: { readOnlyHint: true },
+  }, async ({ name }) => {
+    const document = await documents.read(name);
+    return reply({ name, settings: document.settings, text: document.text, ...layout(document) });
+  });
+
+  tool('update_document', {
+    title: '文書を直す',
+    description: '文書の設定か原稿を変え、保存する。ページ数と直すべき点を返す。原稿の一部を直すときは edits を使う。',
+    inputSchema: z.object({
+      name: Name,
+      settings: SomeSettings.optional().describe('変える設定だけを指定する'),
+      edits: z.array(z.object({
+        find: z.string().min(1).describe('原稿の中で一か所だけに一致する文字列'),
+        replace: z.string().describe('置き換える文字列。空にすると削除する'),
+      })).optional().describe('原稿の一部の置き換え。上から順に行う'),
+      text: z.string().min(1).max(500_000).optional().describe('原稿の全文を入れ替えるときに指定する。edits とは同時に使えない'),
+    }),
+    outputSchema: Layout.extend({ name: z.string() }),
+    annotations: { destructiveHint: true },
+  }, async ({ name, settings, edits, text }) => {
+    if (text !== undefined && edits) throw new Error('text と edits は同時に使えません。');
+    const document = await documents.read(name);
+    const changed = { ...document, settings: { ...document.settings, ...settings }, text: text ?? applyEdits(document.text, edits ?? []) };
+    const result = layout(changed);
+    await documents.write(name, changed);
+    return reply({ name, ...result });
+  });
+
+  tool('render_preview', {
+    title: '紙面を見る',
+    description: '指定したページを画像で返す。PDF と同じ紙面になる。',
+    inputSchema: z.object({
+      name: Name,
+      pages: z.array(z.int().min(1)).min(1).max(4).default([1]).describe('見るページ。1 から数え、一度に 4 ページまで'),
+      width: z.int().min(300).max(2000).default(900).describe('画像の幅（画素）。細かな文字を確かめるときは大きくする'),
+    }),
+    annotations: { readOnlyHint: true },
+  }, async ({ name, pages, width }) => {
+    layout(await documents.read(name));
+    return {
+      content: pages.flatMap((page) => [
+        { type: 'text', text: `${page} ページ目` },
+        { type: 'image', mimeType: 'image/png', data: engine.png(page, width).toString('base64') },
+      ]),
+    };
+  });
+
+  tool('export_pdf', {
+    title: 'PDF を保存する',
+    description: '文書を PDF にし、文書と同じフォルダーに保存する。保存した場所を返す。同じ文書の前の PDF は置き換える。',
+    inputSchema: z.object({ name: Name }),
+    annotations: { destructiveHint: true, idempotentHint: true },
+  }, async ({ name }) => {
+    const document = await documents.read(name);
+    const result = layout(document);
+    const path = await documents.writePdf(name, document, engine.pdf());
+    const value = { path, ...result };
+    return { ...reply(value), content: [...reply(value).content, { type: 'resource_link', uri: pathToFileURL(path).href, name: `${name}.pdf`, mimeType: 'application/pdf' }] };
+  });
+
+  return server;
+}
+
+serveStdio(createServer);

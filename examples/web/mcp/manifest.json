@@ -1,0 +1,37 @@
+{
+  "manifest_version": "0.3",
+  "name": "pine",
+  "display_name": "Pine 組版",
+  "version": "0.1.0",
+  "description": "日本語の縦書きと横書きの資料を組み、PDF を作ります。",
+  "long_description": "原稿を渡すと、報告書、縦書きの冊子、一枚の案内などの紙面に組みます。AI が紙面を画像で確かめて直し、PDF を保存します。原稿と PDF は、選んだフォルダーの中に保存します。",
+  "author": { "name": "Pine contributors" },
+  "repository": { "type": "git", "url": "https://github.com/ikait/pine" },
+  "license": "MIT",
+  "server": {
+    "type": "node",
+    "entry_point": "server.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server.js", "${user_config.folder}/Pine"]
+    }
+  },
+  "tools": [
+    { "name": "list_templates", "description": "ひな形と原稿の記法を返す" },
+    { "name": "create_document", "description": "ひな形と原稿から文書を作る" },
+    { "name": "get_document", "description": "保存した文書を読む" },
+    { "name": "update_document", "description": "原稿か設定を直す" },
+    { "name": "render_preview", "description": "紙面を画像で見る" },
+    { "name": "export_pdf", "description": "PDF を保存する" }
+  ],
+  "compatibility": { "platforms": ["darwin", "win32", "linux"], "runtimes": { "node": ">=20" } },
+  "user_config": {
+    "folder": {
+      "type": "directory",
+      "title": "保存するフォルダー",
+      "description": "この中に Pine フォルダーを作り、文書と PDF を保存します。",
+      "required": true,
+      "default": "${HOME}/Documents"
+    }
+  }
+}

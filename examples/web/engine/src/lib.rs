@@ -1,5 +1,7 @@
 //! 組版デモのエンジン。ブラウザーからは WebAssembly の関数として呼ぶ。
 
+#[cfg(feature = "agent")]
+pub mod agent;
 pub mod compose;
 pub mod markup;
 pub mod pdf;
@@ -184,5 +186,18 @@ mod wasm {
     #[no_mangle]
     pub extern "C" fn pine_pdf() -> u32 {
         ENGINE.with(|engine| finish(engine.borrow().pdf()))
+    }
+
+    /// 最後に組んだ紙面の検査結果を JSON で返す。
+    #[cfg(feature = "agent")]
+    #[no_mangle]
+    pub extern "C" fn pine_check() -> u32 {
+        ENGINE.with(|engine| finish(engine.borrow().check().map(String::into_bytes)))
+    }
+
+    #[cfg(feature = "agent")]
+    #[no_mangle]
+    pub extern "C" fn pine_png(page: usize, width: u32) -> u32 {
+        ENGINE.with(|engine| finish(engine.borrow().png(page, width)))
     }
 }
