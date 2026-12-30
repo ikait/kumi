@@ -22,6 +22,7 @@ let engineBytes;
 const fontBytes = [];
 let loadedFonts = new Set();
 const outlines = new Map();
+let loadedImages = new Set();
 
 function call(action, data = {}, transfer = []) {
   return new Promise((resolve, reject) => {
@@ -53,6 +54,7 @@ async function startEngine() {
   for (const { reject } of calls.values()) reject(new Error('組版エンジンを起動し直しました。'));
   calls = new Map();
   loadedFonts = new Set();
+  loadedImages = new Set();
   outlines.clear();
   // 一つの HTML にまとめた版は data: の URL を持つ。別スレッドを data: から起動できないブラウザーがあるので移し替える。
   workerUrl ??= assets.worker.startsWith('data:') ? URL.createObjectURL(await (await fetch(assets.worker)).blob()) : assets.worker;
@@ -71,10 +73,133 @@ async function loadFonts(options) {
   // 書体は一つ 5 MB 前後あるので、紙面に使うものだけを読み込む。
   const needed = [options.sans ? 2 : 0];
   if (/^#{1,3}[ 　]/m.test(options.text)) needed.push(options.sans || options.sansHeadings ? 3 : 1);
-  for (const slot of needed.filter((slot) => !loadedFonts.has(slot))) {
+  if (/^\s*\|/m.test(options.text)) needed.push(options.sans ? 3 : 1);
+  for (const slot of new Set(needed)) {
+    if (loadedFonts.has(slot)) continue;
     fontBytes[slot] ??= await download(assets.fonts[slot], '書体');
     await call('font', { slot, bytes: fontBytes[slot] });
     loadedFonts.add(slot);
+  }
+}
+
+// ---- 画像
+
+/** 原稿に書く名前から、識別子、元のデータ、画面に描く画像を引く。 */
+const images = new Map();
+const IMAGE_LIMIT = 30e6;
+
+/** 画像を次に開いたときも使えるよう、IndexedDB に置く。使えない設定のブラウザーでは、開いている間だけ使う。 */
+function imageStore(mode, use) {
+  return new Promise((resolve, reject) => {
+    const opening = indexedDB.open(STORE, 1);
+    opening.onupgradeneeded = () => opening.result.createObjectStore('images');
+    opening.onerror = () => reject(opening.error);
+    opening.onsuccess = () => {
+      const transaction = opening.result.transaction('images', mode);
+      const request = use(transaction.objectStore('images'));
+      transaction.oncomplete = () => { opening.result.close(); resolve(request.result); };
+      transaction.onerror = () => { opening.result.close(); reject(transaction.error); };
+    };
+  });
+}
+
+/** JPEG と PNG 以外の画像は、ブラウザーで読めれば PNG に直す。 */
+async function readImage(blob) {
+  const start = new Uint8Array(await blob.slice(0, 4).arrayBuffer());
+  const kept = (start[0] === 0xff && start[1] === 0xd8) || (start[0] === 0x89 && start[1] === 0x50);
+  const bitmap = await createImageBitmap(blob);
+  if (kept) return { bitmap, bytes: await blob.arrayBuffer() };
+  const canvas = document.createElement('canvas');
+  [canvas.width, canvas.height] = [bitmap.width, bitmap.height];
+  canvas.getContext('2d').drawImage(bitmap, 0, 0);
+  const png = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+  return { bitmap, bytes: await png.arrayBuffer() };
+}
+
+let nextImage = 0;
+async function keepImage(name, blob) {
+  images.set(name, { key: `${nextImage++}`, ...(await readImage(blob)) });
+}
+
+async function addImages(files) {
+  const lines = [];
+  for (const file of files) {
+    // 記法の区切りに使う文字は、名前から除く。同じ名前の画像は、番号を付けて分ける。
+    const base = file.name.normalize('NFC').replace(/[()\[\]{}\n]/g, '_') || '画像.png';
+    let name = base;
+    for (let i = 2; images.has(name); i++) name = base.replace(/(\.[^.]*)?$/, `-${i}$1`);
+    try {
+      if (file.size > IMAGE_LIMIT) throw new Error();
+      await keepImage(name, file);
+    } catch {
+      showWarning(`「${file.name}」を読み込めませんでした。30 MB までの JPEG、PNG などの画像を選んでください。`);
+      continue;
+    }
+    lines.push(`![](${name})`);
+    await imageStore('readwrite', (store) => store.put(new Blob([images.get(name).bytes]), name)).catch(() => {});
+  }
+  if (lines.length) insertLines(lines.join('\n'));
+  listImages();
+}
+
+function listImages() {
+  $('images').replaceChildren(...[...images.keys()].map((name) => {
+    const item = document.createElement('li');
+    const label = document.createElement('span');
+    label.textContent = label.title = name;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = '消す';
+    button.setAttribute('aria-label', `${name} を消す`);
+    button.addEventListener('click', () => {
+      images.delete(name);
+      imageStore('readwrite', (store) => store.delete(name)).catch(() => {});
+      // 原稿の中の、この画像だけの記述も消す。
+      const { text } = form.elements;
+      const mark = (line) => line.replace(/!\[[^\]]*\]\(([^)]*)\)(\{[^}]*\})?/g, (whole, found) => (found.trim() === name ? '' : whole));
+      text.value = text.value.split('\n').flatMap((line) => {
+        const rest = mark(line);
+        return rest !== line && !rest.trim() ? [] : [rest];
+      }).join('\n');
+      listImages();
+      changed(0);
+    });
+    item.append(label, button);
+    return item;
+  }));
+}
+
+/** カーソルのある行の次に入れる。取り消しの操作で戻せるよう、入力と同じ方法を使う。 */
+function insertLines(lines) {
+  const { text } = form.elements;
+  const end = text.value.indexOf('\n', text.selectionEnd);
+  const at = end < 0 ? text.value.length : end;
+  text.focus();
+  text.setSelectionRange(at, at);
+  const added = `${at ? '\n' : ''}${lines}`;
+  if (!document.execCommand('insertText', false, added)) text.setRangeText(added, at, at, 'end');
+  changed(0);
+}
+
+async function loadImages(options) {
+  options.images = {};
+  for (const [name, { key }] of images) {
+    if (options.text.includes(`](${name})`)) options.images[name] = key;
+  }
+  const needed = new Set(Object.values(options.images));
+  for (const key of [...loadedImages].filter((key) => !needed.has(key))) {
+    await call('forget', { key });
+    loadedImages.delete(key);
+  }
+  for (const [name, { key, bytes }] of images) {
+    if (!needed.has(key) || loadedImages.has(key)) continue;
+    try {
+      await call('image', { key, bytes });
+      loadedImages.add(key);
+    } catch (error) {
+      if (error.fatal) throw error;
+      delete options.images[name];
+    }
   }
 }
 
@@ -160,10 +285,14 @@ async function compose() {
   try {
     if (!worker) await startEngine();
     await loadFonts(options);
+    await loadImages(options);
     const result = await call('compose', { options });
     for (const [face, glyph, path] of result.outlines) outlines.set(`${face}/${glyph}`, new Path2D(path));
     sheet = { ...result, vertical: options.vertical };
-    showWarning(result.missing.length ? `書体にない文字があります: ${result.missing.slice(0, 20).join(' ')}` : '');
+    showWarning([
+      result.missing.length && `書体にない文字があります: ${result.missing.slice(0, 20).join(' ')}`,
+      result.missingImages.length && `画像が見つかりません: ${result.missingImages.join('、')}`,
+    ].filter(Boolean).join('　'));
     $('status').textContent = '';
     $('count').textContent = `${result.pages.length} ページ`;
     showPages();
@@ -198,6 +327,10 @@ function draw(canvas, page, cssWidth) {
   context.fillRect(0, 0, canvas.width, canvas.height);
   context.fillStyle = '#000';
   context.setTransform(scale, 0, 0, scale, 0, 0);
+  for (const [key, [x, y, width, height]] of page.images) {
+    const image = [...images.values()].find((image) => image.key === key);
+    if (image) context.drawImage(image.bitmap, x, y, width, height);
+  }
   for (const [x, y, width, height] of page.rules) context.fillRect(x, y, width, height);
   const { glyphs } = page;
   for (let i = 0; i < glyphs.length; i += 6) {
@@ -326,6 +459,30 @@ $('print').addEventListener('click', () => output($('print'), print));
 
 // ---- 入力
 
+$('add-image').addEventListener('click', () => $('image-file').click());
+$('image-file').addEventListener('change', async ({ target }) => {
+  await addImages([...target.files]);
+  target.value = '';
+});
+$('add-table').addEventListener('click', () => insertLines('| 項目 | 内容 | 数 |\n|---|---|--:|\n| 一つ目 |  | 1 |\n| 二つ目 |  | 2 |'));
+
+const pictures = (transfer) => [...(transfer?.files ?? [])].filter((file) => file.type.startsWith('image/'));
+$('text').addEventListener('paste', (event) => {
+  const files = pictures(event.clipboardData);
+  // 表計算ソフトからの貼り付けには、文字と一緒に画像が付くことがある。
+  if (!files.length || event.clipboardData.types.includes('text/plain')) return;
+  event.preventDefault();
+  addImages(files);
+});
+for (const type of ['dragover', 'dragleave', 'drop']) {
+  $('text').addEventListener(type, (event) => {
+    if (!event.dataTransfer?.types.includes('Files')) return;
+    event.preventDefault();
+    $('text').classList.toggle('dropping', type === 'dragover');
+    if (type === 'drop') addImages(pictures(event.dataTransfer));
+  });
+}
+
 let timer;
 function changed(delay) {
   for (const field of form.querySelectorAll('[data-custom]')) field.hidden = form.elements.paper.value !== 'custom';
@@ -360,6 +517,12 @@ addEventListener('resize', () => {
 
 (async () => {
   const saved = recall();
+  try {
+    const names = await imageStore('readonly', (store) => store.getAllKeys());
+    const blobs = await imageStore('readonly', (store) => store.getAll());
+    for (const [index, name] of names.entries()) await keepImage(name, blobs[index]).catch(() => {});
+    listImages();
+  } catch {}
   // 見本のままなら、もう一方のひな形を選んだときに文章も替える。
   await Promise.all(['booklet', 'report'].map(async (name) => { samples[name] = await (await fetch(assets[name])).text(); }));
   if (saved?.text !== undefined) {

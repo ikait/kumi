@@ -21,6 +21,12 @@ const actions = {
   font({ slot, bytes }) {
     output(engine.pine_add_font(slot, ...put(new Uint8Array(bytes))));
   },
+  image({ key, bytes }) {
+    output(engine.pine_add_image(...put(new TextEncoder().encode(key)), ...put(new Uint8Array(bytes))));
+  },
+  forget({ key }) {
+    engine.pine_remove_image(...put(new TextEncoder().encode(key)));
+  },
   compose({ options }) {
     const bytes = output(engine.pine_compose(...put(new TextEncoder().encode(JSON.stringify(options)))));
     return JSON.parse(new TextDecoder().decode(bytes));

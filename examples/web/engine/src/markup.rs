@@ -95,18 +95,148 @@ fn inlines(out: &mut String, text: &str, vertical: bool) {
     plain(out, rest, vertical);
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Align {
+    #[default]
+    Start,
+    Center,
+    End,
+}
+
+/// 表。セルの中身は、段落の中に置ける XHTML。
+#[derive(Debug, Default, PartialEq)]
+pub struct Table {
+    pub header: Option<Vec<String>>,
+    pub rows: Vec<Vec<String>>,
+    /// 列ごとのそろえ方。列の数と同じ長さ。
+    pub align: Vec<Align>,
+}
+
+/// 紙面に置く画像。
+#[derive(Debug, PartialEq)]
+pub struct Shown {
+    pub name: String,
+    /// 段落の中に置ける XHTML。
+    pub caption: String,
+    /// 本文の幅に対する割合。
+    pub width: Option<f32>,
+}
+
+/// 本文に差し込むもの。
+#[derive(Debug, PartialEq)]
+pub enum Inset {
+    Table(Table),
+    /// 横に並べる画像。
+    Figure(Vec<Shown>),
+}
+
+/// `body` の中で、表と画像の場所を示す要素。原稿の `<` は変換するので、原稿からは書けない。
+pub fn inset_mark(index: usize) -> String {
+    format!("<pine-inset index=\"{index}\"/>")
+}
+
+/// `| 品名 | 数 |` のように、両端が `|` の行をセルに分ける。
+fn table_cells(line: &str) -> Option<Vec<String>> {
+    let inner = line.trim().strip_prefix('|')?.strip_suffix('|')?;
+    if inner.is_empty() || inner.ends_with('\\') {
+        return None;
+    }
+    let mut cells = vec![String::new()];
+    let mut chars = inner.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.next_if_eq(&'|').is_some() => cells.last_mut()?.push('|'),
+            '|' => cells.push(String::new()),
+            c => cells.last_mut()?.push(c),
+        }
+    }
+    Some(cells.iter().map(|cell| cell.trim().to_owned()).collect())
+}
+
+/// 見出しの行とそろえ方を示す、`|---|:--:|--:|` のような行を読む。
+fn alignment(cells: &[String]) -> Option<Vec<Align>> {
+    cells
+        .iter()
+        .map(|cell| {
+            let line = cell.trim_matches(':');
+            if line.is_empty() || line.bytes().any(|b| b != b'-') {
+                return None;
+            }
+            Some(match (cell.starts_with(':'), cell.ends_with(':')) {
+                (true, true) => Align::Center,
+                (false, true) => Align::End,
+                _ => Align::Start,
+            })
+        })
+        .collect()
+}
+
+/// `![説明](画像の名前){width=60%}` だけでできた行を読む。並べて書くと、横に並べる。
+fn images(line: &str, vertical: bool) -> Option<Vec<Shown>> {
+    let mut rest = line.trim();
+    let mut images = vec![];
+    while !rest.is_empty() {
+        let (caption, tail) = rest.strip_prefix("![")?.split_once("](")?;
+        let (name, mut tail) = tail.split_once(')')?;
+        let mut width = None;
+        if let Some((value, next)) = tail
+            .strip_prefix("{width=")
+            .and_then(|tail| tail.split_once("%}"))
+        {
+            width = Some(value.trim().parse::<f32>().ok()?.clamp(5., 100.) / 100.);
+            tail = next;
+        }
+        let mut html = String::new();
+        inlines(&mut html, caption.trim(), vertical);
+        images.push(Shown {
+            name: name.trim().into(),
+            caption: html,
+            width,
+        });
+        rest = tail.trim_start();
+    }
+    Some(images).filter(|images| !images.is_empty())
+}
+
+fn table(mut lines: Vec<Vec<String>>, vertical: bool) -> Table {
+    let mut table = Table::default();
+    let columns = lines.iter().map(Vec::len).max().unwrap_or(0);
+    let row = |cells: &[String]| {
+        let mut row: Vec<_> = cells
+            .iter()
+            .map(|cell| {
+                let mut out = String::new();
+                inlines(&mut out, cell, vertical);
+                out
+            })
+            .collect();
+        row.resize(columns, String::new());
+        row
+    };
+    if let Some(align) = lines.get(1).and_then(|cells| alignment(cells)) {
+        table.align = align;
+        table.header = Some(row(&lines[0]));
+        lines.drain(..2);
+    }
+    table.align.resize(columns, Align::Start);
+    table.rows = lines.iter().map(|cells| row(cells)).collect();
+    table
+}
+
 pub struct Document {
     pub body: String,
+    pub insets: Vec<Inset>,
     pub title: Option<String>,
 }
 
 /// 一行を一段落にする。`#` で始まる行は見出し、`- ` で始まる行は箇条書き、
-/// `---` だけの行は区切りの線にする。
+/// `---` だけの行は区切りの線にする。両端が `|` の行が続くところは表にする。
 pub fn parse(text: &str, vertical: bool, indented: bool) -> Document {
     let (mut body, mut title) = (String::new(), None);
+    let mut insets = vec![];
     let mut listing = false;
-    for line in text.lines() {
-        let line = line.trim_end();
+    let mut lines = text.lines().map(str::trim_end).peekable();
+    while let Some(line) = lines.next() {
         if line.trim().is_empty() {
             continue;
         }
@@ -123,6 +253,21 @@ pub fn parse(text: &str, vertical: bool, indented: bool) -> Document {
         }
         if line == "---" {
             body.push_str("<hr/>");
+            continue;
+        }
+        if let Some(first) = table_cells(line) {
+            let mut rows = vec![first];
+            while let Some(row) = lines.peek().and_then(|line| table_cells(line)) {
+                rows.push(row);
+                lines.next();
+            }
+            body.push_str(&inset_mark(insets.len()));
+            insets.push(Inset::Table(table(rows, vertical)));
+            continue;
+        }
+        if let Some(images) = images(line, vertical) {
+            body.push_str(&inset_mark(insets.len()));
+            insets.push(Inset::Figure(images));
             continue;
         }
         let level = line.bytes().take_while(|&b| b == b'#').count();
@@ -149,7 +294,11 @@ pub fn parse(text: &str, vertical: bool, indented: bool) -> Document {
     if listing {
         body.push_str("</ul>");
     }
-    Document { body, title }
+    Document {
+        body,
+        insets,
+        title,
+    }
 }
 
 /// PDF の題名にするため、読みと記号を除く。
@@ -201,6 +350,63 @@ mod tests {
             body("前\n- 一\n\n- 二《に》\n後\n- 三\n-四"),
             "<p>前</p><ul><li>一</li><li><ruby>二<rt>に</rt></ruby></li></ul><p>後</p><ul><li>三</li></ul><p>-四</p>"
         );
+    }
+
+    #[test]
+    fn piped_lines_make_tables() {
+        let doc = parse(
+            "前\n| 品《しな》 | 数 |\n|:---|---:|\n| a\\|b | 12 | 余り |\n|<|\n\n|一|\n後|",
+            true,
+            true,
+        );
+        assert_eq!(
+            doc.body,
+            format!("<p>前</p>{}{}<p>後|</p>", inset_mark(0), inset_mark(1))
+        );
+        let row = |cells: [&str; 3]| cells.map(String::from).to_vec();
+        assert_eq!(
+            doc.insets[0],
+            Inset::Table(Table {
+                header: Some(row(["<ruby>品<rt>しな</rt></ruby>", "数", ""])),
+                rows: vec![
+                    row(["a|b", "<span data-pine-tcy=\"true\">12</span>", "余り"]),
+                    row(["&lt;", "", ""]),
+                ],
+                align: vec![Align::Start, Align::End, Align::Start],
+            })
+        );
+        let plain = Table {
+            header: None,
+            rows: vec![vec!["一".into()]],
+            align: vec![Align::Start],
+        };
+        assert_eq!(doc.insets[1], Inset::Table(plain));
+    }
+
+    #[test]
+    fn lines_of_images_make_figures() {
+        let doc = parse(
+            "![海《うみ》](海 1.jpg){width=60%}\n![](a.png) ![b](b.png)\n文![c](c.png)\n![d](d.png){width=x%}",
+            false,
+            true,
+        );
+        let shown = |name: &str, caption: &str, width| Shown {
+            name: name.into(),
+            caption: caption.into(),
+            width,
+        };
+        assert_eq!(
+            doc.insets,
+            [
+                Inset::Figure(vec![shown(
+                    "海 1.jpg",
+                    "<ruby>海<rt>うみ</rt></ruby>",
+                    Some(0.6)
+                )]),
+                Inset::Figure(vec![shown("a.png", "", None), shown("b.png", "b", None)]),
+            ]
+        );
+        assert!(doc.body.contains("<p>文![c](c.png)</p>"));
     }
 
     #[test]

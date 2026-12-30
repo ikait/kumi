@@ -8,6 +8,7 @@ use krilla::text::{Font, GlyphId, KrillaGlyph};
 use krilla::{Data, Document};
 
 use crate::compose::{Composed, Placed};
+use crate::picture::Pictures;
 use crate::text::{Faces, FACES};
 
 /// 同じ行に続く字形か。
@@ -75,7 +76,12 @@ fn draw(surface: &mut Surface<'_>, glyphs: &[Placed], font: &Font, vertical: boo
     }
 }
 
-pub fn write(composed: &Composed, faces: &Faces, vertical: bool) -> Result<Vec<u8>, String> {
+pub fn write(
+    composed: &Composed,
+    faces: &Faces,
+    pictures: &Pictures,
+    vertical: bool,
+) -> Result<Vec<u8>, String> {
     let mut fonts: [Option<Font>; FACES] = Default::default();
     let mut document = Document::new();
     let mut metadata = Metadata::new().language("ja".into()).creator("Pine".into());
@@ -88,6 +94,11 @@ pub fn write(composed: &Composed, faces: &Faces, vertical: bool) -> Result<Vec<u
             .ok_or("用紙の寸法が正しくありません。")?;
         let mut page = document.start_page_with(settings);
         let mut surface = page.surface();
+        for image in &content.images {
+            if let Some(picture) = image.key.as_ref().and_then(|key| pictures.get(key)) {
+                picture.write(&mut surface, image.rect);
+            }
+        }
         for &[x, y, width, height] in &content.rules {
             if let Some(rect) = Rect::from_xywh(x, y, width, height) {
                 let mut path = PathBuilder::new();

@@ -87,3 +87,11 @@ a { color: var(--accent); }
   textarea, .grid select, .grid input { font-size: 16px; }
   .toolbar, #pages { padding-inline: 14px; }
 }
+.insert { display: flex; gap: 8px; margin-top: 8px; }
+.insert button { flex: 1; }
+#images { margin: 8px 0 0; padding: 0; list-style: none; font-size: 13px; }
+#images:empty { display: none; }
+#images li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#images span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#images button { flex: none; min-height: 32px; padding: 0 10px; }
+textarea.dropping { outline: 2px dashed var(--accent); outline-offset: -4px; }

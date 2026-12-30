@@ -102,6 +102,70 @@ test('貼り付けた文章と設定が紙面に反映され、次に開いた�
   await expect(page.locator('#text')).toHaveValue(/春はあけぼの/);
 });
 
+/** ブラウザーで絵を描き、画像のファイルにする。 */
+async function picture(page, type) {
+  const data = await page.evaluate((type) => {
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [800, 400];
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#235';
+    context.fillRect(0, 0, 800, 400);
+    context.fillStyle = '#fff';
+    context.fillRect(100, 100, 200, 200);
+    return canvas.toDataURL(type).split(',')[1];
+  }, type);
+  return Buffer.from(data, 'base64');
+}
+
+test('表と画像を入れると、画面と PDF の両方に出て、次に開いたときも残る', async ({ page }, info) => {
+  const problems = await ready(page);
+  await page.click('[data-preset=report]');
+  await page.fill('#text', '# 図表');
+  await page.click('#add-table');
+  await page.setInputFiles('#image-file', [
+    { name: '写真.jpg', mimeType: 'image/jpeg', buffer: await picture(page, 'image/jpeg') },
+    { name: '写真(2).webp', mimeType: 'image/webp', buffer: await picture(page, 'image/webp') },
+  ]);
+  await expect(page.locator('#text')).toHaveValue(/\| 二つ目 \|.*\n!\[\]\(写真\.jpg\)\n!\[\]\(写真_2_\.webp\)$/);
+  await settled(page);
+  await expect(page.locator('#warning')).toBeHidden();
+  expect(await page.evaluate(() => sheet.pages.flatMap((page) => page.images).length)).toBe(2);
+  const { file } = await savePdf(page, info);
+  expect(execFileSync('pdfimages', ['-list', file]).toString().match(/ 800 +400 /g)).toHaveLength(2);
+  expect((await inkDifference(page, file, info)).difference).toBeLessThan(0.05);
+
+  await page.reload();
+  await expect(page.locator('#save')).toBeEnabled({ timeout: 30_000 });
+  await expect(page.locator('#warning')).toBeHidden();
+  expect(await page.evaluate(() => sheet.pages.flatMap((page) => page.images).length)).toBe(2);
+  await page.getByRole('button', { name: '写真.jpg を消す' }).click();
+  await expect(page.locator('#text')).not.toHaveValue(/写真\.jpg/);
+  await page.locator('#text').fill('![](ない.png)');
+  await expect(page.locator('#warning')).toContainText('画像が見つかりません: ない.png');
+  await page.setInputFiles('#image-file', { name: 'x.png', mimeType: 'image/png', buffer: Buffer.from('broken') });
+  await expect(page.locator('#warning')).toContainText('読み込めませんでした');
+  expect(problems).toEqual([]);
+});
+
+test('画像を貼り付けやドラッグで入れる', async ({ page }) => {
+  await ready(page);
+  await page.fill('#text', '文章。');
+  const png = (await picture(page, 'image/png')).toString('base64');
+  for (const type of ['paste', 'drop']) {
+    await page.evaluate(async ({ type, png }) => {
+      const blob = await (await fetch(`data:image/png;base64,${png}`)).blob();
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([blob], `${type}.png`, { type: 'image/png' }));
+      const event = type === 'paste' ? new Event('paste', { cancelable: true, bubbles: true }) : new DragEvent('drop', { cancelable: true, bubbles: true, dataTransfer: transfer });
+      if (type === 'paste') Object.defineProperty(event, 'clipboardData', { value: transfer });
+      document.querySelector('#text').dispatchEvent(event);
+    }, { type, png });
+    await expect(page.locator('#text')).toHaveValue(new RegExp(`\\(${type}\\.png\\)`));
+  }
+  await settled(page);
+  expect(await page.evaluate(() => sheet.pages.flatMap((page) => page.images).length)).toBe(2);
+});
+
 test('使えない設定は理由を示し、直すと元に戻る', async ({ page }) => {
   await ready(page);
   await page.fill('[name=marginSide]', '100');

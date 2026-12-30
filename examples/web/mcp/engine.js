@@ -1,4 +1,5 @@
 // WebAssembly の組版エンジンを Node.js から使う。
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -9,6 +10,7 @@ export class Engine {
   #module;
   #wasm;
   #fonts;
+  #images;
 
   /** folder には engine.wasm と fonts フォルダーを置く。 */
   constructor(folder) {
@@ -20,6 +22,7 @@ export class Engine {
     this.#module ??= new WebAssembly.Module(readFileSync(join(this.#folder, 'engine.wasm')));
     this.#wasm = new WebAssembly.Instance(this.#module, {}).exports;
     this.#fonts = new Set();
+    this.#images = new Set();
   }
 
   #put(bytes) {
@@ -43,17 +46,38 @@ export class Engine {
     }
   }
 
-  /** 紙面を組み、ページ数と直すべき点を返す。 */
-  compose(options) {
+  /** 画像として読めることを確かめる。 */
+  checkImage(bytes) {
+    this.#start();
+    const key = Buffer.from('check');
+    this.#call('pine_add_image', ...this.#put(key), ...this.#put(bytes));
+    this.#wasm.pine_remove_image(...this.#put(key));
+  }
+
+  /** 紙面を組み、ページ数と直すべき点を返す。images は、原稿に書いた名前から画像の内容を引く Map。 */
+  compose(options, images = new Map()) {
     this.#start();
     const needed = [options.sans ? 2 : 0];
     if (/^#{1,3}[ 　]/m.test(options.text)) needed.push(options.sans || options.sansHeadings ? 3 : 1);
+    if (/^\s*\|/m.test(options.text)) needed.push(options.sans ? 3 : 1);
     for (const slot of needed) {
       if (this.#fonts.has(slot)) continue;
       this.#call('pine_add_font', slot, ...this.#put(readFileSync(join(this.#folder, 'fonts', `${FONTS[slot]}.otf`))));
       this.#fonts.add(slot);
     }
-    this.#call('pine_compose', ...this.#put(Buffer.from(JSON.stringify(options))));
+    // 内容から決まる識別子を使い、同じ画像を読み直さない。
+    const keys = new Map([...images].map(([name, bytes]) => [name, createHash('sha256').update(bytes).digest('hex')]));
+    for (const key of this.#images) {
+      if ([...keys.values()].includes(key)) continue;
+      this.#wasm.pine_remove_image(...this.#put(Buffer.from(key)));
+      this.#images.delete(key);
+    }
+    for (const [name, key] of keys) {
+      if (this.#images.has(key)) continue;
+      this.#call('pine_add_image', ...this.#put(Buffer.from(key)), ...this.#put(images.get(name)));
+      this.#images.add(key);
+    }
+    this.#call('pine_compose', ...this.#put(Buffer.from(JSON.stringify({ ...options, images: Object.fromEntries(keys) }))));
     return JSON.parse(this.#call('pine_check').toString());
   }
 
