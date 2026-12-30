@@ -1,5 +1,6 @@
 [
   {"id": "headings", "title": "見出しの CSS", "expect": ["海辺の郵便局", "一　坂の上の赤い屋根", "二　届かなかった葉書"]},
+  {"id": "punctuation", "title": "約物と行の調整", "expect": ["約物の空き", "山月記", "行の調整", "W3C"]},
   {"id": "warichu", "title": "割注", "expect": ["旧灯台の下", "毎月一日と十五日"]},
   {"id": "columns", "title": "段組", "expect": ["朝の仕分け", "潮の香り", "最後の一通"]},
   {"id": "table", "title": "表", "expect": ["便", "午前七時", "島の北側"]},

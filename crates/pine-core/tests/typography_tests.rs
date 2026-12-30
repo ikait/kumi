@@ -12,9 +12,6 @@ use pine_core::{
 // ネイティブと同様に一括描画し、測定した字幅をそのまま使う。
 struct Uniform;
 impl Shaper for Uniform {
-    fn supports_punctuation_compression(&self) -> bool {
-        false
-    }
     fn shape(&self, text: &str, source: SourceRange, s: &ResolvedStyle) -> Result<ShapedRun> {
         MockShaper::new(s.font_size).shape(text, source, s)
     }
@@ -299,9 +296,6 @@ fn ruby_and_link_end_before_extra_space() {
 fn compact_opening_glyph_keeps_its_full_ink() {
     struct Compact;
     impl Shaper for Compact {
-        fn supports_punctuation_compression(&self) -> bool {
-            false
-        }
         fn shape(&self, text: &str, source: SourceRange, s: &ResolvedStyle) -> Result<ShapedRun> {
             let mut r = Uniform.shape(text, source, s)?;
             r.glyphs[0].advance *= 0.5;
@@ -368,4 +362,245 @@ fn keep_words_preserves_letter_spacing_without_justifying_inside_words() {
             "{lines:?}"
         );
     }
+}
+
+/// 最後の文字の描画位置。単位は文字の大きさ。
+fn last_pen(l: &LayoutResult, vertical: bool) -> f32 {
+    let (text, rect) = *runs(l).last().unwrap();
+    start(rect, vertical) / 16. + text.chars().count() as f32 - 1.
+}
+
+#[test]
+fn adjacent_marks_share_half_an_em() {
+    // 約物の字形は半字、空きは片側に半字（中黒は両側に四分の一字）。続くと空きを共有する。
+    for (text, pen) in [
+        ("春、夏", 2.),
+        ("春「夏", 2.),
+        ("春」「夏", 2.5),
+        ("春。「夏", 2.5),
+        ("春」、夏", 2.5),
+        ("春。」夏", 2.5),
+        ("春「『夏", 2.5),
+        ("春」』。夏", 3.),
+        ("春」）」（「夏", 4.),
+        ("春〟〝夏", 2.5),
+        ("春・夏", 2.),
+        ("春、・夏", 2.5),
+        ("春：「夏", 2.5),
+        ("春」・「夏", 3.),
+        ("春。\u{3000}夏", 2.5),
+        ("春\u{3000}「夏", 2.5),
+        ("春！「夏", 3.),
+        ("春！」夏", 3.),
+        ("春(「夏", 2.5),
+    ] {
+        for v in [false, true] {
+            let html = format!("<p>{text}</p>");
+            assert_eq!(last_pen(&layout(&html, "", v, 160.), v), pen, "{text}");
+            let full = layout(&html, "--pine-punctuation:full-width", v, 160.);
+            let count = text.chars().count() as f32;
+            assert_eq!(last_pen(&full, v), count - 1., "{text}");
+        }
+    }
+}
+
+#[test]
+fn closing_marks_drop_their_trailing_space_only_to_stay_on_the_line() {
+    let html = "<p>一二三。四五</p>";
+    let first = |css: &str, v, length| {
+        let l = layout(html, css, v, length);
+        let region = l.chunks[0].accessibility_ranges[0].clone();
+        (region.label.unwrap(), end(region.rects[0], v), l)
+    };
+    for v in [false, true] {
+        // 4字分あれば空きを残し、3.5字分なら空きだけを行の外に出す。
+        assert_eq!(first("", v, 64.).0, "一二三。");
+        assert_eq!(first("", v, 64.).1, 64.);
+        let (text, right, l) = first("", v, 56.);
+        assert_eq!((text.as_str(), right), ("一二三。", 56.));
+        // 描画枠は字形の全角のままにする。縮めると端末が字形を枠の中央に寄せてしまう。
+        assert_eq!(end(runs(&l)[0].1, v), 64.);
+        assert_eq!(first("", v, 55.).0, "一二");
+        assert_eq!(first("--pine-punctuation:full-width", v, 56.).0, "一二");
+        // 行末を常に詰める指定では、空いた分を両端揃えで配分する。
+        let css = "text-spacing-trim:trim-both;text-align:justify";
+        let (text, right, l) = first(css, v, 64.);
+        assert_eq!((text.as_str(), right), ("一二三。", 64.));
+        assert_eq!(end(runs(&l)[2].1, v), 72.);
+    }
+}
+
+#[test]
+fn hanging_mark_leaves_the_text_aligned_to_the_edge() {
+    for v in [false, true] {
+        // 行の長さは、ぶら下げる1字分を除いて4.25字分。余りは本文に配り、読点だけを外に出す。
+        let l = layout(
+            "<p>一二三四、五六七八九</p>",
+            "hanging-punctuation:allow-end;text-align:justify",
+            v,
+            84.,
+        );
+        let r = runs(&l);
+        let mark = r.iter().find(|(t, _)| t.ends_with('、')).unwrap();
+        assert_eq!(end(mark.1, v), 84., "{r:?}");
+        // 空きを除けば行に収まる句点は、行の外に出さない。
+        let l = layout(
+            "<p>一二」「三。四五六七</p>",
+            "hanging-punctuation:allow-end",
+            v,
+            96.,
+        );
+        let a = &l.chunks[0].accessibility_ranges[0];
+        assert_eq!(a.label.as_deref(), Some("一二」「三。"));
+        assert_eq!(end(a.rects[0], v), 80.);
+    }
+}
+
+#[test]
+fn justification_keeps_marks_attached_and_never_splits_dashes() {
+    for v in [false, true] {
+        let l = layout("<p>一二、三四五六</p>", "text-align:justify", v, 84.);
+        let r = runs(&l);
+        // 余りは漢字の間と読点の後ろだけに入り、読点は前の字から離れない。
+        let gap = |a: usize| start(r[a + 1].1, v) - end(r[a].1, v);
+        assert_eq!(r[1].0, "二、", "{r:?}");
+        assert!(gap(0) > 0. && (gap(0) - gap(1)).abs() < 0.01, "{r:?}");
+        assert!((end(r[3].1, v) - 84.).abs() < 0.01, "{r:?}");
+        let l = layout("<p>一二三――四</p>", "", v, 64.);
+        assert_eq!(runs(&l)[0].0, "一二三", "{:?}", runs(&l));
+    }
+}
+
+fn lines(l: &LayoutResult) -> Vec<String> {
+    let ranges = l.chunks.iter().flat_map(|c| &c.accessibility_ranges);
+    ranges.filter_map(|r| r.label.clone()).collect()
+}
+
+#[test]
+fn justified_lines_pull_in_a_character_by_tightening_marks() {
+    let html = "<p>一二、三（四五）六七八九十百千万</p>";
+    for v in [false, true] {
+        // 9.5字分に10字を入れるには、読点と括弧の空きを合わせて半字分詰める。
+        let l = layout(html, "text-align:justify", v, 152.);
+        assert_eq!(lines(&l)[0], "一二、三（四五）六七");
+        let right = end(l.chunks[0].accessibility_ranges[0].rects[0], v);
+        assert!((right - 152.).abs() < 0.01, "{right}");
+        // 行末をそろえない段落では、字間を変えずに次の行へ送る。
+        let l = layout(html, "", v, 152.);
+        assert_eq!(lines(&l)[0], "一二、三（四五）六");
+        // 句点の後ろは文の切れ目なので詰めない。
+        let l = layout(
+            "<p>一二。三四五六七八九十百千万</p>",
+            "text-align:justify",
+            v,
+            152.,
+        );
+        assert_eq!(lines(&l)[0], "一二。三四五六七八");
+    }
+}
+
+#[test]
+fn justified_paragraphs_do_not_leave_one_character_on_the_last_line() {
+    let text = "一二三四五六七八九十".repeat(3) + "百。";
+    for v in [false, true] {
+        let html = format!("<p>{text}</p>");
+        let even = lines(&layout(&html, "text-align:justify", v, 160.));
+        assert_eq!(even.concat(), text);
+        assert!(even.last().unwrap().chars().count() >= 3, "{even:?}");
+        let ragged = lines(&layout(&html, "", v, 160.));
+        assert_eq!(ragged.last().unwrap(), "百。");
+    }
+}
+
+#[test]
+fn even_lines_keep_ruby_words_and_long_words_whole_where_possible() {
+    for v in [false, true] {
+        for length in [48., 80., 112., 150.] {
+            let html = "<p>朝の<ruby>停車場<rt>ていしゃじょう</rt></ruby>でPineという、「とても長いinternationalizationの語」を読む。</p>";
+            let css = "text-align:justify;word-break:keep-all";
+            let l = layout(html, css, v, length);
+            assert_eq!(
+                lines(&l).concat(),
+                "朝の停車場でPineという、「とても長いinternationalizationの語」を読む。"
+            );
+            for line in lines(&l) {
+                assert!(
+                    !line.starts_with(['、', '。', '」']) && !line.ends_with('「'),
+                    "{line}"
+                );
+                // 3字分の行には Pine が入らないので、分けるしかない。
+                assert!(
+                    length < 64. || !line.ends_with("Pin") && !line.starts_with("ine"),
+                    "{line}"
+                );
+            }
+            for r in l.chunks.iter().flat_map(|c| &c.accessibility_ranges) {
+                assert!(end(r.rects[0], v) <= length + 0.01, "{length} {r:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn western_words_stay_solid_and_break_after_hyphens() {
+    for v in [false, true] {
+        let html = "<p>一二text-spacing三四五六七八九</p>";
+        for css in [
+            "word-break:keep-all",
+            "word-break:keep-all;text-align:justify",
+        ] {
+            for length in [128., 136., 144., 200., 240.] {
+                let all = lines(&layout(html, css, v, length));
+                assert!(
+                    all.iter()
+                        .all(|l| !l.starts_with('-') && !l.ends_with("tex")),
+                    "{length} {all:?}"
+                );
+            }
+        }
+        // 語を分けてよい設定でも、ハイフンだけは行頭に送らない。
+        let all = lines(&layout(html, "", v, 96.));
+        assert!(all.iter().all(|l| !l.starts_with('-')), "{all:?}");
+        // 余りは和字の間にだけ配り、ハイフンの前後を広げない。
+        let l = layout(html, "text-align:justify;word-break:keep-all", v, 120.);
+        let r = runs(&l);
+        assert!(r.iter().any(|(t, _)| *t == "text-"), "{r:?}");
+    }
+}
+
+#[test]
+fn upright_digits_in_vertical_text_count_as_one_ideograph() {
+    let html = "<p>年<span data-pine-tcy='true'>12</span>月</p>";
+    let gap = |v| last_pen(&layout(html, "text-autospace:normal", v, 160.), v);
+    // 縦書きの縦中横は全角一字なので空けない。横書きでは普通の数字として前後を八分空ける。
+    assert_eq!(gap(true), 2.);
+    assert_eq!(gap(false), 3.25);
+}
+
+#[test]
+fn justification_widens_mixed_gaps_before_ideographs() {
+    for v in [false, true] {
+        let l = layout(
+            "<p>一二A三四五六七八</p>",
+            "text-align:justify;text-autospace:normal",
+            v,
+            110.,
+        );
+        let r = runs(&l);
+        // 6字と八分二つで 100。余り 10 のうち 4 で和欧間を四分まで広げ、残りを均等に配る。
+        assert_eq!(r[0].0, "一", "{r:?}");
+        let gap = |a: usize| start(r[a + 1].1, v) - end(r[a].1, v);
+        assert!((gap(1) - gap(0) - 4.).abs() < 0.01, "{r:?}");
+    }
+}
+
+#[test]
+fn mixed_spacing_applies_only_next_to_japanese_text() {
+    let pen = |text: &str| {
+        let html = format!("<p>{text}</p>");
+        last_pen(&layout(&html, "text-autospace:normal", false, 160.), false)
+    };
+    assert_eq!(pen("A漢B"), 2.25);
+    assert_eq!(pen("A\u{f900}B"), 2.25);
+    assert_eq!(pen("A\u{ac00}B"), 2.);
 }

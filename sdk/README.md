@@ -201,13 +201,13 @@ body.text = "「始発には、まだ間に合うよ」"
 | `fontSize` | `font-size` | 12〜32。iOS は pt、Android は dp |
 | `colorRGBA` | `color` | `#RRGGBB`、`#RRGGBBAA` |
 | `lineHeight` | `line-height` | 文字の大きさの1.5〜2.5倍。初期値は、大きさ16に対して24 |
-| `alignment` | `text-align` | `start`（行頭）、`center`（中央）、`end`（行末）、`justify`（両端）。段落の最後の行は引き伸ばさない |
+| `alignment` | `text-align` | `start`（行頭）、`center`（中央）、`end`（行末）、`justify`（両端）。段落の最後の行は引き伸ばさない。`justify` では[段落全体を見て改行する](#両端揃えの行の調整) |
 | `letterSpacing` | `letter-spacing` | 字間。−0.1〜1em |
 | `mixedSpacing` | `--pine-mixed-spacing` | 和文と半角英数字の間。0〜1em。CSS の `text-autospace: normal` は0.125em |
 | `paragraphIndent` | `text-indent` | 字下げ。0〜8em。原文の全角空白に加える |
 | `paragraphSpacing` | `--pine-paragraph-spacing` | 段落と見出しの前に加える空き。0〜5em |
 | `paragraphOpeningBracket`、`lineOpeningBracket` | `--pine-first-bracket`、`--pine-wrap-bracket` | 段落の先頭と、折り返した行の先頭にある開き括弧。`full-width` はフォントの幅のまま、`flush` は前の空きを詰める、`half-width` は字下げの代わりに半字分を空ける |
-| `punctuationSpacing` | `--pine-punctuation` | `full-width` はそのまま、`compress-adjacent` は続いた括弧や句読点の間を最大で半字分詰める |
+| `punctuationSpacing` | `--pine-punctuation` | 初期値の `compress-adjacent` は、続いた括弧、句読点、中黒の間を合わせて半字分にし、行末の括弧と句読点の後ろの空きは、行に収まらないときだけ除く。`full-width` はすべて全角のままにする |
 | `lineBreak` | `line-break` | 禁則。`loose` は小さい仮名と長音符を行頭に置ける、`normal` は通常、`strict` は一部の記号、単位、通貨にも適用する |
 | `hangingPunctuation` | `hanging-punctuation` | `none`、`allow-end`。`allow-end` は、行の長さが3文字分以上のとき、必要に応じて「、。，．」を行末の外側に置く |
 | `ruby.fontScale` | `--pine-ruby-scale` | ルビの大きさ。文字の0.25〜0.75倍。長い読みは縮める |
@@ -217,7 +217,19 @@ body.text = "「始発には、まだ間に合うよ」"
 
 `pageExtent` は、ページの大きさに合わせて本文を区切るときに使う。各ページの足りない部分を空白で埋める。ページをめくる操作は含まない。
 
-両端揃えと字間の調整では、ルビの親文字、縦中横、結合文字の内側を広げない。
+両端揃えと字間の調整では、ルビの親文字、縦中横、結合文字、欧文の語の内側を広げない。
+
+<a id="両端揃えの行の調整"></a>
+
+### 両端揃えの行の調整
+
+`alignment` が `justify` のときは、段落のすべての行を合わせて改行の位置を選ぶ。
+
+- 読点と括弧の空きは四分の一字まで、中黒の前後は八分の一字まで詰めて、次の行の文字を収めることがある。句点の後ろは詰めない。
+- 余った長さは、先に和文と英数字の間（空きを指定した場合。四分の一字まで）、次に文字の間へ配る。括弧や句読点は、付いている文字から離さない。
+- 段落の最後の行が1字だけになることを、できるだけ避ける。
+
+ほかの揃え方では、行ごとに入るだけの文字を入れる。
 
 ### 端末の文字サイズに合わせる
 
@@ -273,7 +285,7 @@ XML として正しい形式で書く。閉じタグを省いた HTML は、先�
 - ルビは、親文字と読みの組ごとに改行できる。長い親文字が行に収まらない場合は途中で分ける。`--pine-ruby-overhang` で、読みが両側へはみ出す量を0〜1em に制限できる。初期値は0.5em で、隣の読みとの中間は越えない。
 - 割注は、短い文字列を半分の大きさにして二行に組む。収まらない場合は縮める。
 - 段組は1〜8段、間隔は0〜8em。横書きは左から右、縦書きは上から下に並べる。最後のページの段の高さはそろえない。
-- 英単語と数字の途中で改行しないようにするには `word-break: keep-all` を使う。一行に収まらない単語は分ける。
+- 英単語と数字の途中で改行しないようにするには `word-break: keep-all` を使う。一行に収まらない単語は分ける。`text-spacing` のような複合語は、ハイフンの後ろで改行できる。
 
 ### 使える CSS
 
@@ -294,7 +306,7 @@ XML として正しい形式で書く。閉じタグを省いた HTML は、先�
 - `margin-block-start` と `margin-block-end` は、見出しの文字の大きさを基準に0〜8em。ページの先頭の空きは取り除く。
 - `break-before: page` は、ページに区切って表示するときに、見出しの前で改ページする。
 
-`text-spacing-trim` は `space-all`、`space-first`、`trim-start` に対応する。`font-family` には候補をカンマで並べられる。
+`text-spacing-trim` は `normal`、`space-all`、`space-first`、`trim-start`、`trim-both` に対応する。`font-family` には候補をカンマで並べられる。
 
 メディアクエリ、外部の CSS の自動取得、JavaScript には対応しない。外部の CSS はアプリが読み込み、内容を `styleSheet` に渡す。
 

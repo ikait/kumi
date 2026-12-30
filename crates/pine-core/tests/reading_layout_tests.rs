@@ -7,6 +7,9 @@ use pine_core::{
     style::WritingMode,
 };
 
+#[path = "support/ink.rs"]
+mod ink;
+
 const STORY: &str = include_str!("../../../examples/native/fixtures/novel.xhtml");
 const EPS: f32 = 0.001;
 
@@ -60,7 +63,7 @@ fn check(mode: WritingMode, viewport: ViewportSpec, font: f32, expected: &str) {
                         (rect.origin.y, rect.origin.x)
                     };
                     runs.push((line, offset, text.as_str()));
-                    *rect
+                    ink::ink_box(text, *rect, font, vertical)
                 }
                 DisplayItem::RubyText {
                     ruby_text,
@@ -286,7 +289,9 @@ fn formatted_chapter_keeps_the_full_thousand_characters_and_line_rules() {
                 if let DisplayItem::TextRun { text, rect, .. }
                 | DisplayItem::TateChuYoko { text, rect, .. } = item
                 {
-                    let (line, offset, end) = if mode == WritingMode::VerticalRl {
+                    let vertical = mode == WritingMode::VerticalRl;
+                    let rect = ink::ink_box(text, *rect, 16., vertical);
+                    let (line, offset, end) = if vertical {
                         (-rect.origin.x, rect.origin.y, rect.bottom())
                     } else {
                         (rect.origin.y, rect.origin.x, rect.right())

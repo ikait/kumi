@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::action::{ActionId, ActionTableBuilder};
 use crate::chunk::{ChunkBuilder, ChunkDependencies};
-use crate::composition::{apply_japanese_punctuation_compression, Spacing};
+use crate::composition::{LineEdges, Spacing};
 use crate::display_list::{
     AccessibilityRange, AccessibilityRole, ChunkLayout, DecorationKind, DisplayItem, HitKind,
     HitRegion, LayoutResult,
@@ -720,12 +720,6 @@ impl<S: Shaper> LayoutEngine<S> {
         let source =
             inline_source(inlines).ok_or(PineCoreError::Layout("paragraph has no source"))?;
         let mut shaped = self.shaper.shape(&text, source, style)?;
-        if self.shaper.supports_punctuation_compression()
-            && !style.typography.compress_adjacent
-            && !style.typography.hanging
-        {
-            apply_japanese_punctuation_compression(&mut shaped);
-        }
         paragraph.apply_inline_advances(&mut shaped, style.font_size);
         for note in &paragraph.notes {
             if let Some(glyph) = shaped
@@ -745,6 +739,7 @@ impl<S: Shaper> LayoutEngine<S> {
             &shaped,
             style,
             inline_constraint(style.writing_mode, viewport, horizontal_indent),
+            paragraph.squares(style.writing_mode),
             |offset| paragraph.can_break_at(offset, false),
         );
         let lines = self.line_breaker.break_paragraph(
@@ -807,15 +802,24 @@ impl<S: Shaper> LayoutEngine<S> {
                     .map(|g| g.advance)
                     .sum();
             }
-            let (shift, trim) = spacing.fit_reserved(&mut shaped, &mut line, reserved);
+            let LineEdges {
+                shift,
+                head,
+                tail,
+                adjusted,
+            } = spacing.fit_reserved(&mut shaped, &mut line, reserved);
             let (line_text_start, line_text_end) =
                 char_range_for_glyph_range(&shaped, char_count, line.glyph_start, line.glyph_end);
             // 改行はクラスタ境界なので、順序が保たれていれば他の行の字形は送りに影響しない。
             // ホストが字形を並べ替えた場合だけ、従来どおり段落全体で文字範囲を照合する。
             let glyphs = LineGlyphs {
                 source: shaped.source,
-                natural: spacing.natural.get(line.glyph_start..line.glyph_end),
-                trim,
+                natural: spacing
+                    .natural
+                    .get(line.glyph_start..line.glyph_end)
+                    .filter(|_| adjusted),
+                head,
+                tail,
                 glyphs: if ordered {
                     &shaped.glyphs[line.glyph_start..line.glyph_end]
                 } else {
@@ -1429,6 +1433,20 @@ impl FlattenedParagraph {
         })
     }
 
+    /// 縦書きで全角一字の枠に収める縦中横の範囲。
+    fn squares(&self, mode: WritingMode) -> impl Iterator<Item = Range<usize>> + '_ {
+        self.segments
+            .iter()
+            .filter_map(move |segment| match segment {
+                InlineSegment::TateChuYoko {
+                    text_start,
+                    text_len,
+                    ..
+                } if mode == WritingMode::VerticalRl => Some(*text_start..text_start + text_len),
+                _ => None,
+            })
+    }
+
     fn emphasis_space(&self, line: Range<usize>, mode: WritingMode) -> f32 {
         if mode == WritingMode::HorizontalTb
             && self.segments.iter().any(|segment| {
@@ -1590,7 +1608,7 @@ impl FlattenedParagraph {
                 let mut spans = Vec::new();
                 let mut cursor = 0.;
                 let mut begin = line_text_start;
-                let mut pen = -shaped.trim;
+                let mut pen = -shaped.head;
                 let mut extent = 0.;
                 let mut ranges = text_ranges.into_iter().peekable();
                 let mut chars = self.text.chars().skip(line_text_start);
@@ -1605,7 +1623,7 @@ impl FlattenedParagraph {
                             if at == start && (i == 0 || shaped.glyphs[i - 1].cluster != g.cluster)
                             {
                                 begin = start;
-                                pen = if i == 0 { -shaped.trim } else { cursor };
+                                pen = if i == 0 { -shaped.head } else { cursor };
                             }
                             extent += natural[i];
                             if next > at && (next >= end || natural[i] != g.advance) {
@@ -2150,7 +2168,8 @@ struct NoteRefLineSegment {
 
 struct LineGlyphs<'a> {
     natural: Option<&'a [f32]>,
-    trim: f32,
+    head: f32,
+    tail: f32,
     source: SourceRange,
     glyphs: &'a [crate::shaping::Glyph],
 }
@@ -2196,7 +2215,11 @@ fn span_advance(shaped: &LineGlyphs<'_>, start: usize, end: usize) -> f32 {
     }) else {
         return total;
     };
-    let trim = if i == 0 { shaped.trim } else { 0. };
+    // 行の両端で除いた空きは、文字の描画枠にだけ含める。選択やリンクは行の端で止める。
+    let mut trim = if i == 0 { shaped.head } else { 0. };
+    if i + 1 == shaped.glyphs.len() {
+        trim += shaped.tail;
+    }
     (total - shaped.glyphs[i].advance + natural[i] - trim).max(0.)
 }
 

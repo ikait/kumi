@@ -7,6 +7,9 @@ use pine_core::{
 };
 use std::path::PathBuf;
 
+#[path = "support/ink.rs"]
+mod ink;
+
 fn render(source: &str, vertical: bool, width: f32, height: f32) -> LayoutResult {
     let (mode, extent) = if vertical {
         ("vertical-rl", width)
@@ -49,8 +52,10 @@ fn every_gallery_sample_fits_without_overlap_in_both_directions() {
                 let mut boxes: Vec<Rect> = Vec::new();
                 for item in layout.chunks.iter().flat_map(|c| &c.items) {
                     let rect = match item {
-                        DisplayItem::TextRun { rect, .. }
-                        | DisplayItem::TateChuYoko { rect, .. }
+                        DisplayItem::TextRun {
+                            text, rect, style, ..
+                        } => ink::ink_box(text, *rect, style.font_size, vertical),
+                        DisplayItem::TateChuYoko { rect, .. }
                         | DisplayItem::Image { rect, .. }
                         | DisplayItem::NoteRef { rect, .. } => *rect,
                         DisplayItem::RubyText { ruby_rect, .. } => *ruby_rect,
