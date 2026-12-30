@@ -12,8 +12,9 @@
   <h1>Pine 組版デモ</h1>
   <p id="status" role="status">準備しています</p>
   <div class="actions">
-    <button id="print" type="button" disabled>印刷</button>
-    <button id="save" type="button" class="primary" disabled>PDF を保存</button>
+      <!-- Firefox が、再読み込みの前の押せる状態を復元しないようにする。 -->
+    <button autocomplete="off" id="print" type="button" disabled>印刷</button>
+    <button autocomplete="off" id="save" type="button" class="primary" disabled>PDF を保存</button>
   </div>
 </header>
 <main>
