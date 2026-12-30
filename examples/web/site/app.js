@@ -204,7 +204,9 @@ function wrapSelection(open, close) {
 function toggleList(kind) {
   const { text } = form.elements;
   const start = text.value.lastIndexOf('\n', text.selectionStart - 1) + 1;
-  const next = text.value.indexOf('\n', text.selectionEnd);
+  // 行末の改行まで選んだときは、選んでいない次の行を含めない。
+  const wholeLines = text.selectionEnd > text.selectionStart && text.value[text.selectionEnd - 1] === '\n';
+  const next = text.value.indexOf('\n', text.selectionEnd - (wholeLines ? 1 : 0));
   const end = next < 0 ? text.value.length : next;
   const lines = text.value.slice(start, end).split('\n');
   const mark = kind === 'number' ? /^(\s*)\d{1,3}[.)] / : /^(\s*)[-*+] /;

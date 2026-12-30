@@ -163,6 +163,12 @@ test('太字、色、箇条書きのボタンで原稿を変え、画面と PDF 
   await expect(text).toHaveValue(/予定\n1\. 一つ目\n2\. 二つ目$/);
   await page.click('[data-list=number]');
   await expect(text).toHaveValue(/予定\n一つ目\n二つ目$/);
+  // 行末の改行まで選んでも、次の行は変えない。
+  await select(end - 7, end - 3);
+  await page.click('[data-list=number]');
+  await expect(text).toHaveValue(/予定\n1\. 一つ目\n二つ目$/);
+  await page.click('[data-list=number]');
+  await select(end - 7, end);
   await page.click('[data-list=bullet]');
   await expect(text).toHaveValue(/予定\n- 一つ目\n- 二つ目$/);
   await page.locator('[name=headingColor]').fill('#0b4f9e');
