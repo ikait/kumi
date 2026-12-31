@@ -36,6 +36,7 @@ import dev.kumi.NativeAction
 import dev.kumi.NativeContentCoordinateMode
 import dev.kumi.NativeResolvedAction
 import dev.kumi.PositiveVirtualIdAllocator
+import dev.kumi.nativeActionFromJni
 import dev.kumi.nativeDocumentPoint
 
 @RunWith(AndroidJUnit4::class)
