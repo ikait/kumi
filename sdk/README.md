@@ -571,6 +571,8 @@ overlay.actions = [KumiSelectionAction(title: "マーカー") { [weak overlay] i
 - `spread(number, true)` は、右綴じの見開きを左、右の順に返す。
 - `replace_chapter(&engine, index, &chapter)` は、一章だけを組み直し、後のページ番号を更新する。紙面の大きさが変わる場合は、全体を作り直す。
 
+図や囲みを本文から離して置くときは、`layout_chapter_around(&chapter, viewport, &obstacles, &mut known)` を使う。`obstacles` は、ページごとに、ページの左上から測った長方形を並べたもの。本文はその場所をよけて流れる。`known` には空の `Vec` を渡す。続きだけを組み直す使い方は、関数の説明に書いてある。表の行はよけない。iOS と Android の表示部品からは使えない。
+
 `XhtmlAdapter.import_with_stylesheets(source, |href| styles.get(href).cloned())` では、`link rel="stylesheet"` が指す CSS をアプリから渡せる。見つからない CSS は無視する。
 
 ## SDK を検査する

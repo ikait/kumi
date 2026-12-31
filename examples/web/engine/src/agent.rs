@@ -9,7 +9,7 @@ use tiny_skia::{
 };
 
 use crate::compose::{Composed, Placed, Shape, Step};
-use crate::picture::Pictures;
+use crate::picture::{self, Pictures};
 use crate::text::Faces;
 use crate::Engine;
 
@@ -73,11 +73,7 @@ fn draw(
     let mut image = Pixmap::new(width, (composed.height * scale).round() as u32)
         .ok_or("画像の幅が正しくありません。")?;
     image.fill(Color::WHITE);
-    for placed in &content.images {
-        if let Some(picture) = placed.key.as_ref().and_then(|key| pictures.get(key)) {
-            picture.paint(&mut image, placed.rect.map(|value| value * scale));
-        }
-    }
+    picture::paint(pictures, &mut image, content, scale, false);
     let mut paint = Paint::default();
     for &([x, y, width, height], [red, green, blue]) in &content.rules {
         paint.set_color_rgba8(red, green, blue, 255);
@@ -85,6 +81,7 @@ fn draw(
             image.fill_rect(rect, &paint, Transform::from_scale(scale, scale), None);
         }
     }
+    picture::paint(pictures, &mut image, content, scale, true);
     for shape in &content.shapes {
         let [red, green, blue] = shape.color;
         paint.set_color_rgba8(red, green, blue, 255);

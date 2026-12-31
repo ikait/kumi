@@ -211,6 +211,17 @@ test('表の数値をグラフにし、読めないグラフを知らせる', as
   assert.equal(alone.issues[0].kind, 'broken_chart');
 });
 
+test('囲み記事を置き、閉じていない囲みと重なりを知らせる', async () => {
+  const body = '本文は囲みをよけて流れます。'.repeat(80);
+  const box = (place) => `[囲み]{${place}}\n中の文章。\n[囲み終わり]`;
+  const kinds = async (name, text) => (await value('create_document', { name, template: 'report', text })).issues.map(({ kind }) => kind).filter((kind) => kind !== 'short_last_page');
+  assert.deepEqual(await kinds('囲み', `# 題名\n${box('x=右 y=上 width=40%')}\n${body}`), []);
+  assert.deepEqual(await kinds('重なり', `${box('x=右 y=上')}\n${box('x=右 y=上')}\n${body}`), ['frame_overlap']);
+  assert.deepEqual(await kinds('ページ違い', `${body}\n${box('page=8')}`), ['frame_page']);
+  assert.deepEqual(await kinds('閉じない', `[囲み] 題名\n${body}`), ['broken_box']);
+  assert.deepEqual(await kinds('入れ子', `[囲み] 外\n${box('x=左')}\n[囲み終わり]\n${body}`), ['broken_box', 'broken_box']);
+});
+
 test('使えない指定は理由を示し、ファイルを変えない', async () => {
   const name = '確認';
   await call('create_document', { name, template: 'booklet', text: '春。春。' });

@@ -15,7 +15,7 @@ use krilla::text::{Font, GlyphId, KrillaGlyph, Tag};
 use krilla::{Data, Document};
 
 use crate::compose::{Composed, Landmark, Placed, Shape, Step};
-use crate::picture::Pictures;
+use crate::picture::{self, Pictures};
 use crate::text::{Faces, FACES};
 
 /// 同じ行に続く字形か。
@@ -164,11 +164,7 @@ pub fn write(
             });
         let mut page = document.start_page_with(settings);
         let mut surface = page.surface();
-        for image in &content.images {
-            if let Some(picture) = image.key.as_ref().and_then(|key| pictures.get(key)) {
-                picture.write(&mut surface, image.rect);
-            }
-        }
+        picture::write(pictures, &mut surface, content, false);
         for &([x, y, width, height], [red, green, blue]) in &content.rules {
             surface.set_fill(Some(Fill {
                 paint: rgb::Color::new(red, green, blue).into(),
@@ -182,6 +178,7 @@ pub fn write(
                 }
             }
         }
+        picture::write(pictures, &mut surface, content, true);
         for shape in &content.shapes {
             paint(&mut surface, shape);
         }

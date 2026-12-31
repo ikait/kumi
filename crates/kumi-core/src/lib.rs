@@ -1,5 +1,6 @@
 pub mod action;
 pub mod api;
+mod area;
 pub mod cache;
 pub mod chunk;
 pub mod composition;

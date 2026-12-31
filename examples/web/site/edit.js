@@ -110,7 +110,60 @@ function writeInline(chars, cell = false) {
 
 const HEADING = /^(#{1,3})[ 　]/;
 const ITEM = /^([ \t　]*)(?:([-*+])|(\d{1,3})([.)])) /;
-const IMAGE = /!\[(.*?)\]\((.*?)\)(?:\{width=\s*([\d.]+)\s*%\})?/g;
+const IMAGE = /!\[(.*?)\]\((.*?)\)(?:\{([^{}]*)\})?/g;
+const BOX = /^\s*(?:\[囲み\]|［囲み］)[ \t　]*/;
+const BOX_END = /^\s*(?:\[囲み終わり\]|［囲み終わり］)\s*$/;
+
+/** `{x=右 width=40%}` の中を、名前と値の並びにする。枠の置き方を書いたものでなければ null を返す。 */
+function readWords(inside) {
+  const joined = inside.replace(/\s*=\s*/g, '=').replace(/\s+%/g, '%');
+  const words = joined.split(/[ 　\t,、]+/).filter(Boolean).map((word) => {
+    if (word === '全面' || word === 'full') return { key: 'full', word };
+    const at = word.indexOf('=');
+    return at < 0 ? null : { key: word.slice(0, at), value: word.slice(at + 1), word };
+  });
+  return words.length && words.every(Boolean) ? words : null;
+}
+
+/** 本文から離して置くことを示す記述がある。 */
+const isDetached = (words) => words.some(({ key }) => ['x', 'y', 'height', 'page', 'full'].includes(key));
+
+/** 一行に並べた画像。ほかの文字がある行と、読めない記述がある行では null を返す。 */
+function imagesIn(raw) {
+  const found = [...raw.matchAll(IMAGE)];
+  if (!found.length || raw.replace(IMAGE, '').trim()) return null;
+  const readable = ([, , , inside]) => {
+    if (inside === undefined) return true;
+    const words = readWords(inside);
+    return words && (isDetached(words) || (words.every(({ key }) => key === 'width') && /^[\d.]+%$/.test(words.at(-1).value)));
+  };
+  return found.every(readable) ? found : null;
+}
+
+/** `[囲み]` の行の、終わりにある置き方の記述。 */
+function boxWords(raw) {
+  const found = raw.match(/\{([^{}]*)\}\s*$/);
+  const words = found && readWords(found[1]);
+  return words ? { from: found.index, to: raw.trimEnd().length, words } : { from: raw.trimEnd().length, to: raw.trimEnd().length, words: [] };
+}
+
+/** `at` を含む囲みの、始まりと終わりの行。閉じていない囲みは、ただの文字とみなす。 */
+function boxAt(text, at) {
+  let line = rawAt(text, at);
+  let head = null;
+  for (let up = line; ; up = rawAt(text, up.from - 1)) {
+    if (BOX.test(up.raw)) head = up;
+    if (head || !up.from || (up !== line && BOX_END.test(up.raw))) break;
+  }
+  if (!head) return null;
+  line = head;
+  while (line.to < text.length) {
+    line = rawAt(text, line.to + 1);
+    if (BOX.test(line.raw)) return null;
+    if (BOX_END.test(line.raw)) return line.to >= at ? { from: head.from, to: line.to, head, tail: line } : null;
+  }
+  return null;
+}
 
 const CHART = /^\s*(?:\[\s*(棒グラフ|横棒グラフ|積み上げ棒グラフ|折れ線グラフ|円グラフ)\s*\]|［\s*(棒グラフ|横棒グラフ|積み上げ棒グラフ|折れ線グラフ|円グラフ)\s*］)[ \t　]*/;
 const CHART_WIDTH = /\{width=\s*([\d.]+)\s*%\}\s*$/;
@@ -168,6 +221,12 @@ function lineAt(text, at) {
   const item = raw.match(ITEM);
   if (trimmed === '---' || /^={3,}$/.test(trimmed) || trimmed === '［＃改ページ］') {
     line.kind = 'mark';
+  } else if (BOX.test(raw) && boxAt(text, from)) {
+    line.kind = 'box';
+    const start = raw.match(BOX)[0].length;
+    block(start, Math.max(start, raw.slice(0, boxWords(raw).from).trimEnd().length));
+  } else if (BOX_END.test(raw) && boxAt(text, from)) {
+    line.kind = 'boxend';
   } else if (heading) {
     Object.assign(line, { kind: `h${heading[1].length}`, prefix: heading[0] });
     block(heading[0].length, raw.length);
@@ -196,9 +255,9 @@ function lineAt(text, at) {
       block(begin, begin + content.length, { column: line.blocks.length });
       start = i + 1;
     }
-  } else if (trimmed && !trimmed.replace(IMAGE, '').trim()) {
+  } else if (imagesIn(raw)) {
     line.kind = 'image';
-    for (const found of raw.matchAll(IMAGE)) block(found.index + 2, found.index + 2 + found[1].length, { image: [from + found.index, from + found.index + found[0].length] });
+    for (const found of imagesIn(raw)) block(found.index + 2, found.index + 2 + found[1].length, { image: [from + found.index, from + found.index + found[0].length] });
   } else {
     // 段落の先頭の空白は紙面に出ないので、編集する部分に含めない。
     block(raw.match(/^[ \t　]*/)[0].length, raw.length);
@@ -206,7 +265,7 @@ function lineAt(text, at) {
   return line;
 }
 
-const isPlain = ({ line }) => !['table', 'rule', 'image', 'chart'].includes(line.kind);
+const isPlain = ({ line }) => !['table', 'rule', 'image', 'chart', 'box'].includes(line.kind);
 
 function blockAt(text, at) {
   const { blocks } = lineAt(text, at);
@@ -263,7 +322,7 @@ function followText() {
   const starts = (at) => (at >= to ? at + grown : Math.min(at, from));
   const ends = (at) => (at <= from ? at : at >= to ? at + grown : from);
   for (const spot of rows.flatMap(({ spots }) => spots)) [spot.start, spot.end] = [starts(spot.start), ends(spot.end)];
-  for (const { frames } of sheet.pages) for (const frame of frames) [frame[0], frame[1]] = [starts(frame[0]), ends(frame[1])];
+  for (const { frames, boxes } of sheet.pages) for (const frame of [...frames, ...boxes]) [frame[0], frame[1]] = [starts(frame[0]), ends(frame[1])];
   located = text;
 }
 
@@ -281,6 +340,7 @@ function readSpots() {
   spots = [];
   rows = [];
   located = sheet.text;
+  const seen = new Set();
   sheet.pages.forEach((page, index) => {
     const list = [];
     for (let i = 0; i < page.spots.length; i += 6) {
@@ -290,16 +350,19 @@ function readSpots() {
     }
     list.sort((a, b) => a.start - b.start);
     // 次のページで繰り返す表の見出しは、押せるように行には加え、カーソルの場所を引く並びには入れない。
-    const shown = spots.at(-1)?.start ?? -1;
+    const repeated = (spot) => seen.has(spot.start);
     for (const spot of list) {
       const row = rows.at(-1);
       const last = row?.spots.at(-1);
-      if (last && last.page === index && Math.abs(last.across - spot.across) < spot.size * 0.6 && spot.along > last.along - 1 && row.repeated === spot.start <= shown && !apart(last.end, spot.start, located)) row.spots.push(spot);
-      else rows.push({ page: index, across: spot.across, size: spot.size, repeated: spot.start <= shown, spots: [spot] });
+      if (last && last.page === index && Math.abs(last.across - spot.across) < spot.size * 0.6 && spot.along > last.along - 1 && row.repeated === repeated(spot) && !apart(last.end, spot.start, located)) row.spots.push(spot);
+      else rows.push({ page: index, across: spot.across, size: spot.size, repeated: repeated(spot), box: page.boxes.find(([start, end]) => start <= spot.start && spot.start <= end) ?? null, spots: [spot] });
       spot.row = rows.length - 1;
     }
-    for (const spot of list) if (spot.start > shown) spots.push(spot);
+    spots.push(...list.filter((spot) => !repeated(spot)));
+    for (const { start } of list) seen.add(start);
   });
+  // 枠は、原稿で書いた順とは違うページにも置ける。
+  spots.sort((a, b) => a.start - b.start);
   followText();
 }
 
@@ -384,19 +447,33 @@ function overlay(page, kind, rect) {
   return element;
 }
 
+/** 道具の段が増減しても、見えている紙面を動かさない。 */
+function keepInView(change) {
+  const pages = $('pages');
+  const top = () => pages.firstElementChild?.getBoundingClientRect().top ?? 0;
+  const before = top();
+  change();
+  if (top() !== before) pages.scrollTop += top() - before;
+  if (top() !== before) document.scrollingElement.scrollTop += top() - before;
+}
+
 function showSelection(reveal = false) {
   for (const element of $('pages').querySelectorAll('.overlay')) element.remove();
   const active = editing && sheet;
-  $('page-tools').classList.toggle('active', Boolean(active));
-  showTools();
+  keepInView(() => {
+    $('page-tools').classList.toggle('active', Boolean(active));
+    showTools();
+  });
   if (!active) return;
   if (picked) return showPicked();
   const { start, end, focus } = selection();
+  showStory(focus);
   const mark = (from, to, kind) => {
     for (let i = spotAfter(from); i < spots.length && spots[i].start < to;) {
       const first = spots[i];
       let last = first;
-      while (++i < spots.length && spots[i].row === first.row && spots[i].start < to) last = spots[i];
+      // 間に枠があって行が分かれるところでは、塗る範囲も分ける。
+      while (++i < spots.length && spots[i].row === first.row && spots[i].start < to && spots[i].along - last.along - last.length < first.size * 2) last = spots[i];
       const length = Math.max(last.along + last.length - first.along, 1);
       overlay(first.page, kind, box(first, first.along, length, 1.3));
     }
@@ -414,10 +491,11 @@ function showSelection(reveal = false) {
 
 /** 紙面の位置（pt）に最も近い文字の前後に、カーソルを置く位置を求める。 */
 function hit(page, x, y) {
+  const inside = boxUnder(page, x, y);
   const [along, across] = sheet.vertical ? [y, x] : [x, y];
   let best = null;
   for (const row of rows) {
-    if (row.page !== page) continue;
+    if (row.page !== page || row.box !== inside) continue;
     const last = row.spots.at(-1);
     // 短い行の後を押したときに、隣の段の行を選ばないようにする。
     const gap = Math.max((row.spots[0].along - along) * 10, along - last.along - last.length, 0);
@@ -464,22 +542,37 @@ function erase() {
   const { start, end } = selection();
   if (start === 0 && end === text.length) return applyEdit(0, end, '', 0);
   const [first, last] = [blockAt(text, start), blockAt(text, end)];
-  if (!first || !last) return applyEdit(start, end, '', start);
+  const lines = first && last ? lineRange(text, first.line, last.line) : [];
+  if (!first || !last) {
+    const line = lineAt(text, last ? start : end);
+    // 囲みの終わりの行は紙面に出ないので、手前までを消す。
+    if (line.kind !== 'boxend') return applyEdit(start, end, '', start);
+    if (line.from <= start) return;
+    select(start, line.from - 1);
+    return erase();
+  }
+  // 囲みの始まりと終わりは、両方を含むときだけ消す。
+  const whole = (line) => {
+    const box = boxAt(text, line.from);
+    return box.from > first.line.from && box.to < last.line.from;
+  };
+  const cutsBox = lines.some((line) => ['box', 'boxend'].includes(line.kind) && !whole(line));
   const [head, tail] = [charsOf(text, first), charsOf(text, last)];
   const [from, to] = [indexIn(head, start), indexIn(tail, end)];
   if (first.from === last.from) return rewrite(first, [...head.slice(0, from), ...head.slice(to)], from);
-  if (isPlain(first) && isPlain(last)) return rewrite({ ...first, to: last.to }, [...head.slice(0, from), ...tail.slice(to)], from);
+  if (isPlain(first) && isPlain(last) && !cutsBox) return rewrite({ ...first, to: last.to }, [...head.slice(0, from), ...tail.slice(to)], from);
   // 表や画像にまたがるときは、一部だけを選んだ表の枠を残して、中の文字を消す。
   const covered = ({ blocks }) => blocks.every((block) => block.from >= start && block.to <= end);
   const keeps = (line) => {
+    if (['box', 'boxend'].includes(line.kind)) return !whole(line);
     if (line.kind === 'data') return [first, last].some((block) => block.line.from === chartAt(text, line.from).from);
     if (!['table', 'rule'].includes(line.kind)) return line.from === first.line.from || line.from === last.line.from;
     const table = tableLines(text, line);
     const inside = [first, last].every((block) => table.some(({ from }) => from === block.line.from));
     return inside || !table.filter(({ kind }) => kind === 'table').every(covered);
   };
-  const rest = lineRange(text, first.line, last.line).filter(keeps).map((line) => {
-    if (line.kind === 'rule') return line.raw;
+  const rest = lines.filter(keeps).map((line) => {
+    if (!line.blocks.length) return line.raw;
     let [out, at] = ['', line.from];
     for (const block of line.blocks) {
       const chars = charsOf(text, block);
@@ -534,9 +627,16 @@ function splitAt(chars, index) {
   return [chars.slice(0, index), after].map((part) => writeInline(part));
 }
 
+/** 改ページや囲みの終わりのように、文字を書けない行では、次に空の行を作る。 */
+function openLine() {
+  const line = lineAt($('text').value, $('text').selectionEnd);
+  if (['mark', 'boxend'].includes(line.kind)) applyEdit(line.to, line.to, '\n', line.to + 1);
+}
+
 function insert(string) {
   if (picked) return;
   eraseToReplace();
+  openLine();
   const text = $('text').value;
   const at = $('text').selectionStart;
   const block = blockAt(text, at);
@@ -575,6 +675,13 @@ function breakLine() {
   const block = blockAt(text, at);
   if (!block) return applyEdit(at, at, '\n', at + 1);
   const { line } = block;
+  if (line.kind === 'box') {
+    // 題名の後の文字は、囲みの最初の段落に移す。
+    const chars = charsOf(text, block);
+    const [head, tail] = splitAt(chars, indexIn(chars, at));
+    const rest = head.text + text.slice(block.to, line.to);
+    return applyEdit(block.from, line.to, `${rest}\n${tail.text}`, block.from + rest.length + 1 + tail.at(0));
+  }
   if (!isPlain(block)) return;
   const chars = charsOf(text, block);
   const index = indexIn(chars, at);
@@ -620,6 +727,9 @@ function remove(direction) {
     other = null;
   }
   if (!other) return direction < 0 && applyEdit(0, line.from, '', 0);
+  // 本文から囲みに向けて消すときは、囲みを選ぶ。囲みの中からは、外の段落とつなげない。
+  if (other.kind === (direction < 0 ? 'boxend' : 'box')) return pick(boxAt(text, other.from).from);
+  if (other.kind === 'boxend') return;
   if (other.kind === 'mark') return applyEdit(direction < 0 ? other.from : line.to, direction < 0 ? line.from : other.to, '', direction < 0 ? other.from : start);
   if (!chars.length) {
     // 空の行だけを消し、カーソルを隣に移す。
@@ -825,7 +935,12 @@ function pick(start) {
 
 /** 選んだ画像の、紙面での場所と原稿の記述。 */
 function pickedFrame() {
-  for (const [page, { frames }] of sheet.pages.entries()) {
+  for (const [page, { frames, boxes }] of sheet.pages.entries()) {
+    for (const box of boxes) {
+      const [start, end, rect, story, troubles] = box;
+      // 写真の枠には説明も含むので、写真だけの場所を添える。
+      if (start === picked.start) return { page, start, end, rect, troubles, box, story, photo: frames.find(([at]) => at === start)?.[2] };
+    }
     for (const [start, end, rect, full, troubles] of frames) if (start === picked.start) return { page, start, end, rect, full, troubles, chart: Boolean(troubles) };
   }
   return null;
@@ -834,13 +949,14 @@ function pickedFrame() {
 function showPicked() {
   const frame = pickedFrame();
   if (!frame) return;
-  const element = overlay(frame.page, 'picked', frame.rect);
+  const element = overlay(frame.page, `picked${frame.box ? ' free' : ''}`, frame.rect);
   const { left, top } = element.getBoundingClientRect();
   Object.assign(typing.style, { left: `${left}px`, top: `${top}px` });
+  if (frame.box) element.addEventListener('pointerdown', (event) => event.button || moveFrame(event, frame));
   for (const corner of ['nw', 'ne', 'sw', 'se']) {
     const handle = document.createElement('i');
     handle.className = corner;
-    handle.addEventListener('pointerdown', (event) => resizeImage(event, handle, element, frame));
+    handle.addEventListener('pointerdown', (event) => (frame.box ? resizeFrame(event, corner, frame) : resizeImage(event, handle, element, frame)));
     element.append(handle);
   }
 }
@@ -866,17 +982,22 @@ function resizeImage(event, handle, element, { page, rect, full }) {
   };
 }
 
-const readImageMark = ({ start, end }) => [...$('text').value.slice(start, end).matchAll(IMAGE)][0] ?? [];
+/** 選んだ画像の、記述の全体、説明、名前、幅。 */
+function readImageMark({ start, end }) {
+  const [whole, caption, name, inside] = [...$('text').value.slice(start, end).matchAll(IMAGE)][0] ?? [];
+  const width = inside && readWords(inside)?.findLast(({ key, value }) => key === 'width' && /^[\d.]+%$/.test(value))?.value.slice(0, -1);
+  return [whole, caption, name, width, inside];
+}
 const widthMark = (frame) => (frame.chart ? rawAt($('text').value, frame.start).raw.match(CHART_WIDTH)?.[1] : readImageMark(frame)[3]);
 const imageWidth = (frame) => clampWidth(widthMark(frame) ?? frame.rect[2] / frame.full * 100);
 const clampWidth = (percent) => Math.min(100, Math.max(5, Math.round(percent)));
 
 function changeImage({ width, caption }) {
   const frame = picked && pickedFrame();
-  const [whole, oldCaption, name, oldWidth] = frame ? readImageMark(frame) : [];
+  const [whole, oldCaption, name, , inside] = frame ? readImageMark(frame) : [];
   if (!whole) return;
-  const size = width ?? oldWidth;
-  const written = `![${(caption ?? oldCaption).replaceAll('](', '］（')}](${name})${size ? `{width=${size}%}` : ''}`;
+  const mark = width ? setWords(inside ? readWords(inside) : [], { width: `${width}%` }) : inside;
+  const written = `![${(caption ?? oldCaption).replaceAll('](', '］（')}](${name})${mark ? `{${mark}}` : ''}`;
   if (written === whole) return;
   applyEdit(frame.start, frame.end, written, frame.start);
   pick(frame.start);
@@ -892,9 +1013,9 @@ function resizePicked(width) {
 
 function removePicked() {
   const frame = pickedFrame();
-  if (!frame?.chart) return removeImage();
+  if (!frame?.chart && !frame?.story) return removeImage();
   const text = $('text').value;
-  const { from, to } = chartAt(text, frame.start);
+  const { from, to } = frame.story ? boxAt(text, frame.start) : chartAt(text, frame.start);
   picked = null;
   // 前後のどちらかの改行も一緒に消す。
   if (to < text.length) applyEdit(from, to + 1, '', from);
@@ -911,6 +1032,358 @@ function removeImage() {
   const last = line.to === text.length;
   applyEdit(last ? Math.max(line.from - 1, 0) : line.from, last ? line.to : line.to + 1, '', last ? Math.max(line.from - 1, 0) : line.from);
 }
+
+// ---- 紙面の好きな場所に置いた枠
+
+const contains = ([left, top, width, height], x, y) => x >= left && x <= left + width && y >= top && y <= top + height;
+/** 紙面のその位置で、いちばん上にある枠。 */
+const boxUnder = (page, x, y) => sheet.pages[page].boxes.findLast(([, , rect]) => contains(rect, x, y)) ?? null;
+/** 画面での長さを、紙面の長さ（pt）に直す。 */
+const onPaper = (pixels) => pixels * sheet.width / $('pages').firstChild.clientWidth;
+
+/** 囲みの縁を押している。縁より内側では、中の文章を編集する。 */
+function isEdge([, , [left, top, width, height]], x, y) {
+  const edge = Math.min(onPaper(7), width / 5, height / 5);
+  return !contains([left + edge, top + edge, width - edge * 2, height - edge * 2], x, y);
+}
+
+function isPhotoAt(page, [start, , , story], x, y) {
+  return !story && sheet.pages[page].frames.some(([at, , rect]) => at === start && contains(rect, x, y));
+}
+
+/** 写真の上に重ねた、表紙の文字を押している。 */
+function onCoverText(index, x, y) {
+  if (index || !form.elements.cover.checked) return false;
+  const { glyphs, boxes } = sheet.pages[0];
+  if (boxes.some(([, , rect, story]) => story && contains(rect, x, y))) return false;
+  for (let i = 0; i < glyphs.length; i += 6) {
+    const size = glyphs[i + 4];
+    if (Math.abs(glyphs[i + 2] - x) < size && Math.abs(glyphs[i + 3] - y) < size) return true;
+  }
+  return false;
+}
+
+/** カーソルのある囲みの範囲を示し、つかんで動かせる印を付ける。 */
+function showStory(at) {
+  for (const [page, { boxes }] of sheet.pages.entries()) {
+    const box = boxes.find(([start, end, , story]) => story && start <= at && at <= end);
+    if (!box) continue;
+    const element = overlay(page, 'story', box[2]);
+    const grip = document.createElement('i');
+    grip.className = 'grip';
+    grip.title = '囲みを動かす';
+    grip.addEventListener('pointerdown', (event) => {
+      if (event.button) return;
+      const from = toPoints(event, $('pages').children[page]);
+      pick(box[0]);
+      moveFrame(event, pickedFrame(), from);
+    });
+    element.append(grip);
+  }
+}
+
+/** 名前ごとの値を変える。null にすると、その記述を除く。 */
+function setWords(words, changes) {
+  let list = [...words];
+  if (list.some(({ key }) => key === 'full') && ['x', 'y', 'width', 'height'].some((key) => key in changes)) {
+    // 「全面」の一部だけを変えるときは、同じ意味の記述に分ける。
+    list = list.flatMap((word) => (word.key !== 'full' ? [word] : [['x', '左端'], ['y', '上端'], ['width', '用紙'], ['height', '用紙']].map(([key, value]) => ({ key, word: `${key}=${value}` }))));
+  }
+  for (const [key, value] of Object.entries(changes)) {
+    const index = list.findIndex((word) => word.key === key);
+    list = list.filter((word, i) => word.key !== key || (value !== null && i === index));
+    if (value === null) continue;
+    const word = { key, word: value === true ? '全面' : `${key}=${value}` };
+    if (index < 0) list.push(word); else list[index] = word;
+  }
+  return list.map(({ word }) => word).join(' ');
+}
+
+/** 選んだ枠の置き方の記述と、原稿の中の場所。 */
+function frameMark({ start, story }) {
+  const { from, raw } = rawAt($('text').value, start);
+  if (story) {
+    const mark = boxWords(raw);
+    return { ...mark, from: from + mark.from, to: from + mark.to };
+  }
+  const { index, 0: whole, 3: inside } = [...raw.slice(start - from).matchAll(IMAGE)][0];
+  const to = start + index + whole.length;
+  return inside === undefined ? { from: to, to, words: [] } : { from: to - inside.length - 2, to, words: readWords(inside) ?? [] };
+}
+
+function changeFrame(changes) {
+  const frame = picked && pickedFrame();
+  if (!frame) return;
+  const { from, to, words } = frameMark(frame);
+  if (changes.full) for (const key of ['x', 'y', 'width', 'height']) changes[key] = null;
+  // 全面の記述を分けないよう、先に除く。
+  const written = setWords(changes.full ? words.filter(({ key }) => key !== 'full') : words, changes);
+  const added = written && `{${written}}`;
+  if (added === $('text').value.slice(from, to)) return;
+  applyEdit(from, to, added, frame.start);
+  pick(frame.start);
+}
+
+const PLACES = { x: ['左', '中央', '右', '左端', '右端'], y: ['上', '中央', '下', '上端', '下端'] };
+const PLACE_NAMES = { left: '左', center: '中央', right: '右', 'left-edge': '左端', 'right-edge': '右端', top: '上', bottom: '下', 'top-edge': '上端', 'bottom-edge': '下端' };
+
+/** 枠を端か中央にそろえたときの、左か上の位置。 */
+function alignments(page, axis, size) {
+  const area = sheet.area[page];
+  const [begin, inner, paper] = axis === 'x' ? [area[0], area[2], sheet.width] : [area[1], area[3], sheet.height];
+  return [begin, begin + (inner - size) / 2, begin + inner - size, 0, paper - size];
+}
+
+/** 左か上の位置を、記述に直す。`near` より近ければ、端か中央にそろえる。 */
+function toPlace(page, axis, at, size, near) {
+  const all = alignments(page, axis, size);
+  const best = all.reduce((best, value, i) => (Math.abs(value - at) < Math.abs(all[best] - at) - 0.01 ? i : best), 0);
+  if (Math.abs(all[best] - at) <= near) return { word: PLACES[axis][best], at: all[best] };
+  const area = sheet.area[page];
+  const [begin, inner] = axis === 'x' ? [area[0], area[2]] : [area[1], area[3]];
+  return { word: `${Math.round((at - begin) / inner * 1000) / 10}%`, at };
+}
+
+/** 枠を置けるページの、`page` に書く値。目次や表紙の裏には置けない。 */
+function pageWord(index) {
+  if (index === 0 && form.elements.cover.checked) return '表紙';
+  return index >= sheet.first ? `${sheet.pages[index].number}` : null;
+}
+
+/** 押している間の動きを追う。離すと `finish` を呼ぶ。 */
+function follow(event, change, finish) {
+  event.preventDefault();
+  event.stopPropagation();
+  const moved = (move) => {
+    if (move.pointerId !== undefined && event.pointerId !== undefined && move.pointerId !== event.pointerId) return;
+    change(move);
+  };
+  const end = (up) => {
+    removeEventListener('pointermove', moved);
+    removeEventListener('pointerup', end);
+    removeEventListener('pointercancel', end);
+    finish(up.type === 'pointerup');
+  };
+  addEventListener('pointermove', moved);
+  addEventListener('pointerup', end);
+  addEventListener('pointercancel', end);
+}
+
+/** 近くにあれば、端か中央にそろえる距離（画面のピクセル）。 */
+const SNAP = 7;
+
+/** `from` は、つかんだところの、紙面での位置。 */
+function moveFrame(event, frame, from) {
+  if (!frame) return;
+  const pages = $('pages');
+  const [x, y] = from ?? toPoints(event, pages.children[frame.page]);
+  const [left, top, width, height] = frame.rect;
+  const start = [event.clientX, event.clientY];
+  let shown = null;
+  let to = null;
+  follow(event, (move) => {
+    if (!to && Math.hypot(move.clientX - start[0], move.clientY - start[1]) < 4) return;
+    const under = document.elementFromPoint(move.clientX, move.clientY)?.closest?.('.page');
+    let page = under ? Number(under.dataset.index) : to?.page ?? frame.page;
+    if (!pageWord(page)) page = to?.page ?? frame.page;
+    const at = toPoints(move, pages.children[page]);
+    const inside = (value, size, whole) => Math.min(Math.max(value, Math.min(0, whole - size)), Math.max(0, whole - size));
+    const across = toPlace(page, 'x', inside(left + at[0] - x, width, sheet.width), width, onPaper(SNAP));
+    const down = toPlace(page, 'y', inside(top + at[1] - y, height, sheet.height), height, onPaper(SNAP));
+    to = { page, across, down };
+    shown?.remove();
+    shown = overlay(page, 'moving', [across.at, down.at, width, height]);
+    // 一覧の端まで動かしたら、隣のページを出す。
+    const view = pages.getBoundingClientRect();
+    if (move.clientY > view.bottom - 30) pages.scrollBy(0, 24);
+    else if (move.clientY < view.top + 30) pages.scrollBy(0, -24);
+  }, (done) => {
+    shown?.remove();
+    if (!to) {
+      // 選んである枠を押しただけなら、その下の文字を編集する。
+      if (done && ((frame.story && !isEdge(frame.box, x, y)) || onCoverText(frame.page, x, y))) {
+        picked = null;
+        press({ clientX: event.clientX, clientY: event.clientY }, pages.children[frame.page], false);
+      }
+      return;
+    }
+    if (done) placeFrame(frame, to);
+  });
+}
+
+function placeFrame(frame, { page, across, down }) {
+  picked = { start: frame.start };
+  const { box } = frame;
+  // 続けて動かせるよう、組み直す前に場所を変えておく。
+  if (page === frame.page) box[2] = [across.at, down.at, box[2][2], box[2][3]];
+  changeFrame({ x: across.word, y: down.word, ...(page === frame.page ? {} : { page: pageWord(page) }) });
+}
+
+/** 矢印のキーで、紙面の 1% ずつ動かす。 */
+function nudge(frame, dx, dy) {
+  const [left, top, width, height] = frame.rect;
+  const area = sheet.area[frame.page];
+  const place = (axis, at, size, step, inner) => (step ? toPlace(frame.page, axis, at + step * inner / 100, size, 0.05) : null);
+  const across = place('x', left, width, dx, area[2]);
+  const down = place('y', top, height, dy, area[3]);
+  frame.box[2] = [across?.at ?? left, down?.at ?? top, width, height];
+  changeFrame({ ...(across && { x: across.word }), ...(down && { y: down.word }) });
+}
+
+function resizeFrame(event, corner, frame) {
+  const [left, top, width, height] = frame.rect;
+  const [west, north] = [corner.includes('w'), corner.includes('n')];
+  const { words } = frameMark(frame);
+  const has = (key) => words.some((word) => word.key === key || word.key === 'full');
+  const [, , inner, tall] = sheet.area[frame.page];
+  // 決めていない側の大きさは中身で決まる。写真は縦横の比を保つ。
+  const along = sheet.vertical ? 'height' : 'width';
+  const sized = has('width') && has('height') ? ['width', 'height'] : !frame.story && has('height') ? ['height'] : !frame.story ? ['width'] : has(sheet.vertical ? 'width' : 'height') ? ['width', 'height'] : [along];
+  const least = onPaper(16);
+  let next = null;
+  let shown = null;
+  follow(event, (move) => {
+    const [x, y] = toPoints(move, $('pages').children[frame.page]);
+    let wide = Math.max(west ? left + width - x : x - left, least);
+    let high = Math.max(north ? top + height - y : y - top, least);
+    if (sized.length < 2) {
+      const scale = sized[0] === 'width' ? wide / width : high / height;
+      if (!frame.story) [wide, high] = [width * scale, height * scale];
+      else if (sized[0] === 'width') high = height;
+      else wide = width;
+    }
+    next = [west ? left + width - wide : left, north ? top + height - high : top, wide, high];
+    shown?.remove();
+    shown = overlay(frame.page, 'moving', next);
+  }, (done) => {
+    shown?.remove();
+    if (!next || !done) return;
+    const [x, y, wide, high] = next;
+    const percent = (value, whole) => `${Math.max(1, Math.round(value / whole * 1000) / 10)}%`;
+    // 写真の大きさには、説明の分を含めない。
+    const [, , photoWide, photoHigh] = frame.photo ?? frame.rect;
+    const changes = {};
+    if (sized.includes('width')) changes.width = percent(frame.story ? wide : wide - (width - photoWide) * (sized.length < 2 ? wide / width : 1), inner);
+    if (sized.includes('height')) changes.height = percent(frame.story ? high : high - (height - photoHigh) * (sized.length < 2 ? high / height : 1), tall);
+    // 反対側の角を動かさない。
+    if (wide !== width) changes.x = toPlace(frame.page, 'x', x, wide, onPaper(2)).word;
+    if (high !== height) changes.y = toPlace(frame.page, 'y', y, high, onPaper(2)).word;
+    changeFrame(changes);
+  });
+}
+
+/** 囲みの中の、最初の段落の始まりにカーソルを置く。 */
+function enterStory(start) {
+  const text = $('text').value;
+  const { head, tail } = boxAt(text, start);
+  for (let line = lineAt(text, head.to + 1); line.from < tail.from; line = lineAt(text, line.to + 1)) {
+    const block = line.blocks[0];
+    if (block && isPlain(block)) return select(placeIn(text, block, charsOf(text, block), 0));
+  }
+  applyEdit(head.to, head.to, '\n', head.to + 1);
+}
+
+function renameFrame(name) {
+  const frame = picked && pickedFrame();
+  if (!frame) return;
+  if (!frame.story) return changeImage({ caption: name });
+  const [block] = lineAt($('text').value, frame.start).blocks;
+  // 題名と置き方の記述を読み違えないよう、間を空ける。
+  applyEdit(block.from, block.to, name, frame.start);
+  pick(frame.start);
+}
+
+/** 写真は本文の中に戻し、囲みは中の文章を残して枠を外す。 */
+function returnFrame() {
+  const frame = picked && pickedFrame();
+  if (!frame) return;
+  const text = $('text').value;
+  if (!frame.story) {
+    const { from, to, words } = frameMark(frame);
+    const width = words.find(({ key, value }) => key === 'width' && /^[\d.]+%$/.test(value))?.value;
+    applyEdit(from, to, width ? `{width=${width}}` : '', frame.start);
+    return pick(frame.start);
+  }
+  const { from, to, head, tail } = boxAt(text, frame.start);
+  const [title] = lineAt(text, from).blocks;
+  const name = text.slice(title.from, title.to);
+  const lines = [name && `### ${name}`, text.slice(head.to + 1, Math.max(tail.from - 1, head.to + 1))].filter(Boolean).join('\n');
+  picked = null;
+  applyEdit(from, to, lines, from + (name ? 4 : 0));
+}
+
+function showFrameTools(frame) {
+  const { words } = frameMark(frame);
+  const valueOf = (key) => words.findLast((word) => word.key === key)?.value ?? '';
+  const full = words.some(({ key }) => key === 'full');
+  const fill = (field, value) => { if (document.activeElement !== field) field.value = value; };
+  /** 選択肢にない値は、一時的に選択肢へ加える。 */
+  const choose = (field, value, label = value) => {
+    for (const option of [...field.options]) if (option.dataset.now) option.remove();
+    if (![...field.options].some((option) => option.value === value)) {
+      const option = new Option(label, value);
+      option.dataset.now = 'true';
+      field.add(option);
+    }
+    field.value = value;
+  };
+  $('frame-name').textContent = frame.story ? '題名' : '説明';
+  fill($('frame-caption'), frame.story ? $('text').value.slice(...(({ from, to }) => [from, to])(lineAt($('text').value, frame.start).blocks[0])) : readImageMark(frame)[1] ?? '');
+  for (const [axis, usual, edge] of [['x', '右', '左端'], ['y', '上', '上端']]) {
+    const value = valueOf(axis) || (full ? edge : usual);
+    choose($(`frame-${axis}`), PLACE_NAMES[value] ?? value);
+  }
+  const [, , width, height] = frame.photo ?? frame.rect;
+  const [, , inner, tall] = sheet.area[frame.page];
+  fill($('frame-width'), Math.round(width / inner * 100));
+  fill($('frame-height'), full || valueOf('height') ? Math.round(height / tall * 100) : '');
+  const pages = [new Option('文章と同じ', '')];
+  sheet.pages.forEach((_, index) => {
+    const word = pageWord(index);
+    if (word) pages.push(new Option(word === '表紙' ? word : `${word} ページ`, word));
+  });
+  $('frame-page').replaceChildren(...pages);
+  const page = valueOf('page');
+  choose($('frame-page'), page === 'cover' ? '表紙' : page, `${page} ページ`);
+  for (const field of [$('frame-background'), $('frame-border')]) field.closest('label').hidden = !frame.story;
+  choose($('frame-background'), valueOf('background'));
+  choose($('frame-border'), valueOf('border') === 'none' ? 'なし' : valueOf('border'));
+  $('frame-full').hidden = frame.story;
+  $('frame-return').textContent = frame.story ? '囲みを外す' : '本文の中に戻す';
+  $('frame-remove').textContent = frame.story ? '囲みを消す' : '画像を消す';
+  $('frame-note').textContent = frame.troubles.join('\n');
+  $('frame-note').hidden = !frame.troubles.length;
+}
+
+/** 選んだ段落を囲みにする。選んでいなければ、見本の囲みを次の行に入れる。 */
+$('add-box').addEventListener('click', () => {
+  const text = $('text').value;
+  const { start, end } = selection();
+  const inside = boxAt(text, end);
+  const [first, last] = [rawAt(text, start), rawAt(text, end)];
+  const chosen = start !== end && !lineRange(text, first, last).some(({ kind }) => ['box', 'boxend', 'mark'].includes(kind)) && !inside;
+  if (chosen) {
+    const whole = [chartAt(text, start)?.from ?? first.from, chartAt(text, end)?.to ?? last.to];
+    replaceText(...whole, `[囲み]{x=右 y=上}\n${text.slice(...whole)}\n[囲み終わり]`);
+    return;
+  }
+  // 表やグラフの途中では分けない。
+  const line = lineAt(text, end);
+  const table = ['table', 'rule'].includes(line.kind) && tableLines(text, line).at(-1).to;
+  const at = inside?.to ?? chartAt(text, end)?.to ?? (table || last.to);
+  replaceText(at, at, `${at ? '\n' : ''}[囲み] 題名{x=右 y=上}\nここに文章を書きます。\n[囲み終わり]`);
+});
+
+$('cover-photo').addEventListener('click', () => $('cover-file').click());
+$('cover-file').addEventListener('change', async ({ target }) => {
+  const files = [...target.files];
+  target.value = '';
+  // ページを指定した枠は、原稿のどこに書いてもよい。題名にする最初の見出しより前には置かない。
+  await addImages(files, '{page=表紙 全面}', (lines) => {
+    const { length } = $('text').value;
+    replaceText(length, length, `${length ? '\n' : ''}${lines}`);
+  });
+});
 
 // ---- グラフ
 
@@ -1107,11 +1580,12 @@ function changeRow(direction, extend) {
   const found = caretSpot(focus);
   if (!found) return;
   const along = goal ?? found.along;
+  const current = rows[found.spot.row];
   // 縦書きの次の行は左にある。
   const ahead = (row) => (row.across - found.spot.across) * direction * (sheet.vertical ? -1 : 1);
   let best = null;
   for (const row of rows) {
-    if (row.repeated || row.page !== found.spot.page || ahead(row) < row.size * 0.6) continue;
+    if (row.repeated || row.page !== found.spot.page || row.box !== current.box || ahead(row) < row.size * 0.6) continue;
     // 横に並ぶ段やセルでは、今の位置を含むほうを選ぶ。
     const offset = along - row.spots[0].along;
     const distance = ahead(row) + (offset < 0 ? -offset * 0.1 : offset * 0.001);
@@ -1119,7 +1593,9 @@ function changeRow(direction, extend) {
   }
   // 段やページの端では、原稿の順で次の行に移る。
   const others = direction > 0 ? rows.slice(found.spot.row + 1) : rows.slice(0, found.spot.row).reverse();
-  const row = best?.row ?? others.find(({ repeated, page, across, size }) => !repeated && (page !== found.spot.page || Math.abs(across - found.spot.across) > size * 0.6));
+  const isNext = ({ repeated, page, across, size }) => !repeated && (page !== found.spot.page || Math.abs(across - found.spot.across) > size * 0.6);
+  // 本文では枠の中に入らず、囲みの中では、端まで来てから外に出る。
+  const row = best?.row ?? others.find((row) => isNext(row) && (current.box ? row.box !== current.box : !row.box));
   if (!row) return;
   const { at, leansNext: leans } = positionIn(row, along);
   goal = along;
@@ -1177,7 +1653,15 @@ function press(event, page, extend) {
   const index = Number(page.dataset.index);
   const [x, y] = toPoints(event, page);
   const { frames } = sheet.pages[index];
-  if (index === 0 && form.elements.cover.checked) {
+  const inside = boxUnder(index, x, y);
+  if (inside && !onCoverText(index, x, y) && (isPhotoAt(index, inside, x, y) || isEdge(inside, x, y))) {
+    startEditing();
+    pick(inside[0]);
+    // 指では、選んでから動かす。
+    if (event.type === 'mousedown') moveFrame(event, pickedFrame(), [x, y]);
+    return false;
+  }
+  if (index === 0 && form.elements.cover.checked && !inside?.[3]) {
     // 表紙の文字は設定にあるので、その欄に移る。
     stopEditing();
     form.elements.title.scrollIntoView({ block: 'center' });
@@ -1185,12 +1669,13 @@ function press(event, page, extend) {
     return false;
   }
   startEditing();
-  const frame = frames.find(([, , [left, top, width, height]]) => x >= left && x <= left + width && y >= top && y <= top + height);
+  const frame = frames.find(([start, , rect]) => contains(rect, x, y) && (inside ? inside[0] < start && start < inside[1] : !sheet.pages[index].boxes.some(([from, to]) => from <= start && start < to)));
   if (frame) {
     pick(frame[0]);
     return false;
   }
   const found = hit(index, x, y);
+  if (!found && inside?.[3]) enterStory(inside[0]);
   if (!found) return false;
   pending = null;
   select(extend ? selection().anchor : found.at, found.at, found);
@@ -1201,6 +1686,8 @@ $('pages').addEventListener('mousedown', (event) => {
   const page = event.target.closest('.page');
   if (!page || !sheet || event.button || event.target.closest('button')) return;
   event.preventDefault();
+  // 選んだ枠の上では、pointerdown で動かし始めている。
+  if (event.target.closest('.free, .grip')) return;
   if (event.detail > 1) {
     const frame = editing && picked && pickedFrame();
     if (frame?.chart) return openChart(frame.start);
@@ -1246,6 +1733,7 @@ resetTyping();
 typing.addEventListener('compositionstart', () => {
   if (picked) return;
   eraseToReplace();
+  openLine();
   const text = $('text').value;
   const at = $('text').selectionStart;
   const block = blockAt(text, at);
@@ -1321,7 +1809,12 @@ typing.addEventListener('keydown', (event) => {
     event.preventDefault();
     action();
   };
-  if (picked) {
+  if (picked && pickedFrame()?.box) {
+    const frame = pickedFrame();
+    const [dx, dy] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[key] ?? [];
+    if (dx !== undefined) return done(() => nudge(frame, dx * (shiftKey ? 5 : 1), dy * (shiftKey ? 5 : 1)));
+    if (key === 'Enter') return done(() => (frame.story ? enterStory(frame.start) : $('frame-caption').focus()));
+  } else if (picked) {
     const resize = { ArrowUp: 5, ArrowRight: 5, ArrowDown: -5, ArrowLeft: -5 }[key];
     if (resize) {
       const frame = pickedFrame();
@@ -1342,7 +1835,11 @@ typing.addEventListener('keydown', (event) => {
   if (key === 'Backspace') return done(() => remove(-1));
   if (key === 'Delete') return done(() => remove(1));
   if (key === 'Enter') return done(breakLine);
-  if (key === 'Escape') return done(() => { stopEditing(); typing.blur(); });
+  if (key === 'Escape') {
+    const inside = !picked && boxAt($('text').value, $('text').selectionEnd);
+    // 囲みの中では、まず囲みを選ぶ。
+    return done(() => (inside ? pick(inside.from) : (stopEditing(), typing.blur())));
+  }
   if (key === 'Tab' && tableAt()) return done(() => moveCell(shiftKey ? -1 : 1));
   if (command && key.toLowerCase() === 'a') return done(() => select(0, $('text').value.length));
   if (command && key.toLowerCase() === 'b') return done(() => toggleBold());
@@ -1355,14 +1852,17 @@ function showTools() {
   const frame = active && picked ? pickedFrame() : null;
   const table = active && !picked ? tableAt() : null;
   $('text-tools').hidden = Boolean(picked && active);
-  $('image-tools').hidden = !(picked && active) || Boolean(frame?.chart);
+  $('image-tools').hidden = !(picked && active) || Boolean(frame?.chart || frame?.box);
+  $('image-free').hidden = !frame || Boolean(boxAt($('text').value, frame.start));
+  $('frame-tools').hidden = !frame?.box;
   $('chart-tools').hidden = !frame?.chart;
   $('table-tools').hidden = !table;
   $('page-hint').hidden = active;
   for (const field of $('text-tools').querySelectorAll('select, button')) field.disabled = !active;
   $('page-undo').disabled = past.now <= 0;
   $('page-redo').disabled = past.now >= past.texts.length - 1;
-  if (frame) {
+  if (frame?.box) showFrameTools(frame);
+  else if (frame) {
     if (document.activeElement !== $('image-caption')) $('image-caption').value = readImageMark(frame)[1] ?? '';
     for (const field of [$('image-width'), $('chart-width')]) if (document.activeElement !== field) field.value = imageWidth(frame);
   }
@@ -1401,9 +1901,18 @@ tool('chart-remove', 'click', removePicked);
 $('chart-edit').addEventListener('click', () => openChart(picked.start));
 tool('image-caption', 'change', ({ value }) => changeImage({ caption: value.trim() }));
 tool('image-remove', 'click', removeImage);
-$('image-caption').addEventListener('keydown', (event) => {
-  if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) event.target.blur();
-});
+tool('image-free', 'click', () => changeFrame({ x: '右', y: '上' }));
+for (const field of [$('image-caption'), $('frame-caption')]) {
+  field.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) event.target.blur();
+  });
+}
+tool('frame-caption', 'change', ({ value }) => renameFrame(value.trim()));
+for (const key of ['x', 'y', 'page', 'background', 'border']) tool(`frame-${key}`, 'change', ({ value }) => changeFrame({ [key]: value || null }));
+for (const key of ['width', 'height']) tool(`frame-${key}`, 'change', ({ value }) => changeFrame({ [key]: Number(value) > 0 ? `${Number(value)}%` : null }));
+tool('frame-full', 'click', () => changeFrame({ full: true }));
+tool('frame-return', 'click', returnFrame);
+tool('frame-remove', 'click', removePicked);
 for (const button of $('table-tools').querySelectorAll('[data-table]')) button.addEventListener('click', () => { changeTable(button.dataset.table); startEditing(); });
 
 /** 組み直した後に呼ぶ。 */

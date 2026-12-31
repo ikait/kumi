@@ -13,8 +13,9 @@ use serde::Deserialize;
 
 use crate::block::Blocks;
 use crate::chart::Trouble;
+use crate::frame::{Boxed, Ready};
 use crate::front::{self, Contents};
-use crate::markup::{self, Align, Notation, Place, Reading, Section, Swatch};
+use crate::markup::{self, Align, Notation, Place, Reading, Section, Sheet as Sheeted, Swatch};
 use crate::picture::Pictures;
 use crate::place::{self, Origins, Spot};
 use crate::text::{Faces, Fonts, Role, Shaped};
@@ -205,6 +206,24 @@ pub struct PlacedImage {
     pub full: f32,
     /// 画像ではなく、原稿の数値から描いたグラフ。中身は `Page` の図形と文字にある。
     pub chart: bool,
+    /// 枠と縦横の比が違うとき、枠を満たす大きさにして、はみ出す部分を切る。
+    pub cropped: bool,
+    /// 塗った地の上に置くので、線より後に描く。
+    pub raised: bool,
+}
+
+impl PlacedImage {
+    /// 画像の全体を描く場所。`cropped` なら、`rect` の外は描かない。
+    pub fn drawn(&self, width: f32, height: f32) -> [f32; 4] {
+        let [x, y, across, down] = self.rect;
+        if !self.cropped {
+            return self.rect;
+        }
+        let scale = (across / width).max(down / height);
+        let (width, height) = (width * scale, height * scale);
+        let (left, top) = ((across - width) / 2., (down - height) / 2.);
+        [x + left, y + top, width, height]
+    }
 }
 
 /// 図形の輪郭の一区切り。
@@ -249,7 +268,9 @@ pub struct Page {
     /// 線より手前、文字より奥に描く図形。
     pub shapes: Vec<Shape>,
     pub images: Vec<PlacedImage>,
-    /// グラフの直したほうがよい点。
+    /// 本文から離して置いた枠。
+    pub boxes: Vec<Boxed>,
+    /// グラフと枠の直したほうがよい点。
     pub troubles: Vec<Trouble>,
     /// 本文が占める割合。0 から 1。
     pub fill: f32,
@@ -265,6 +286,41 @@ pub struct Page {
     pub links: Vec<([f32; 4], usize)>,
     /// 本文、表、画像の説明の文字が占める場所。`Options::spots` を指定したときだけ入る。
     pub spots: Vec<Spot>,
+}
+
+impl Page {
+    /// 紙面に置いたものを、まとめて動かす。
+    pub(crate) fn shift(&mut self, dx: f32, dy: f32) {
+        let glyphs = self.glyphs.iter_mut();
+        glyphs.for_each(|glyph| (glyph.x, glyph.y) = (glyph.x + dx, glyph.y + dy));
+        let rects = (self.rules.iter_mut().map(|rule| &mut rule.0))
+            .chain(self.images.iter_mut().map(|image| &mut image.rect))
+            .chain(self.spots.iter_mut().map(|spot| &mut spot.rect));
+        rects.for_each(|rect| (rect[0], rect[1]) = (rect[0] + dx, rect[1] + dy));
+        for step in self.shapes.iter_mut().flat_map(|shape| &mut shape.steps) {
+            match step {
+                Step::Move(x, y) | Step::Line(x, y) => (*x, *y) = (*x + dx, *y + dy),
+                Step::Curve(points) => {
+                    for pair in points.chunks_mut(2) {
+                        (pair[0], pair[1]) = (pair[0] + dx, pair[1] + dy);
+                    }
+                }
+                Step::Close => {}
+            }
+        }
+    }
+
+    /// 枠の中身を重ねる。
+    pub(crate) fn absorb(&mut self, other: Self) {
+        self.glyphs.extend(other.glyphs);
+        self.rules.extend(other.rules);
+        self.shapes.extend(other.shapes);
+        self.images.extend(other.images);
+        self.troubles.extend(other.troubles);
+        self.overflow.extend(other.overflow);
+        self.spots.extend(other.spots);
+        self.narrow_table |= other.narrow_table;
+    }
 }
 
 /// 組んだ紙面の中の見出し。
@@ -292,6 +348,10 @@ pub struct Composed {
     pub empty_contents: bool,
     /// 題名のない表紙がある。
     pub untitled_cover: bool,
+    /// ページごとの、文字を置く範囲の左、上、幅、高さ。
+    pub area: Vec<[f32; 4]>,
+    /// 本文の最初のページの番号。0 から数える。
+    pub first: usize,
     /// 書体に字形がない文字。
     pub missing: Vec<char>,
 }
@@ -840,6 +900,28 @@ fn stylesheet(options: &Options, body: &str) -> String {
     )
 }
 
+/// 原稿の `at` より後の、最初の文章か画像があるページ。なければ最後のページとする。
+fn page_of(chapter: &PaginatedChapter, at: u32, vertical: bool) -> usize {
+    let mut items = chapter.layout.chunks.iter().flat_map(|chunk| &chunk.items);
+    let next = items.find_map(|item| match item {
+        DisplayItem::TextRun { rect, source, .. }
+        | DisplayItem::TateChuYoko { rect, source, .. }
+        | DisplayItem::Rule { rect, source }
+        | DisplayItem::Image { rect, source, .. } => (source.start >= at).then(|| center(rect)),
+        _ => None,
+    });
+    let page = next.and_then(|(x, y)| {
+        chapter.pages.iter().position(|page| {
+            if vertical {
+                x >= page.clip.origin.x && x < page.clip.right()
+            } else {
+                y >= page.clip.origin.y && y < page.clip.bottom()
+            }
+        })
+    });
+    page.unwrap_or(chapter.pages.len().saturating_sub(1))
+}
+
 /// `open` で始まり `close` で終わる要素の、文字数で数えた範囲。
 fn elements(html: &str, open: &str, close: &str) -> Vec<std::ops::Range<u32>> {
     let (mut found, mut at, mut count) = (vec![], 0, 0);
@@ -876,6 +958,21 @@ pub(crate) struct Paper {
 }
 
 impl Paper {
+    /// 余白のない、枠の中の紙面。
+    pub fn inside(width: f32, height: f32, vertical: bool) -> Self {
+        Self {
+            width,
+            height,
+            top: 0.,
+            inner_width: width,
+            inner_height: height,
+            side: 0.,
+            gutter: 0.,
+            vertical,
+            facing: false,
+        }
+    }
+
     fn new(options: &Options) -> Result<Self, String> {
         let mm = |value: f32| value * POINTS_PER_MM;
         let range = |value: f32, low: f32, high: f32, name: &str| {
@@ -942,16 +1039,16 @@ impl Paper {
 }
 
 /// 本文を組むための、変わらない条件。
-struct Flow<'a> {
-    options: &'a Options,
-    fonts: &'a Fonts<'a>,
-    pictures: &'a Pictures,
-    paper: &'a Paper,
-    viewport: ViewportSpec,
+pub(crate) struct Flow<'a> {
+    pub options: &'a Options,
+    pub fonts: &'a Fonts<'a>,
+    pub pictures: &'a Pictures,
+    pub paper: &'a Paper,
+    pub viewport: ViewportSpec,
     /// 段の行の長さと、段の間。組版の座標で表す。
-    column: f32,
-    gap: f32,
-    scale: f32,
+    pub column: f32,
+    pub gap: f32,
+    pub scale: f32,
 }
 
 pub fn compose(options: &Options, faces: &Faces, pictures: &Pictures) -> Result<Composed, String> {
@@ -1022,9 +1119,19 @@ pub fn compose(options: &Options, faces: &Faces, pictures: &Pictures) -> Result<
     };
     let mut missing = Default::default();
     let mut pages = vec![];
+    let (mut cover_frames, mut pinned) = (vec![], vec![]);
+    for frame in &document.pinned {
+        let ready = Ready::new(frame, &flow, &mut missing)?;
+        match frame.placement.sheet {
+            Some(Sheeted::Number(number)) => pinned.push((number, ready)),
+            _ => cover_frames.push(ready),
+        }
+    }
     if options.cover {
+        let frames = std::mem::take(&mut cover_frames);
         pages.push(front::cover(
             &document.cover,
+            frames,
             options,
             fonts,
             &paper,
@@ -1051,7 +1158,7 @@ pub fn compose(options: &Options, faces: &Faces, pictures: &Pictures) -> Result<
     let mut found = vec![];
     for section in &document.sections {
         let first = before + body.len() + 1;
-        let (pages, places) = flow.section(section, first, &mut missing)?;
+        let (pages, places) = flow.section(section, first, &mut pinned, &mut missing)?;
         for (heading, (page, top, leads)) in section.headings.iter().zip(places) {
             if let Some(depth) = heading.depth {
                 found.push(Landmark {
@@ -1064,6 +1171,33 @@ pub fn compose(options: &Options, faces: &Faces, pictures: &Pictures) -> Result<
             }
         }
         body.extend(pages);
+    }
+    // 置くはずのページがない枠も、なくさずに、最後に加えたページに置く。
+    let lost = cover_frames.into_iter().map(|ready| {
+        let message = "表紙がないので、最後に加えたページに枠を置きました。表紙を付けるか、page=表紙 を外してください。";
+        (ready, message.to_owned())
+    });
+    let last = before + body.len();
+    let lost: Vec<_> = lost
+        .chain(pinned.into_iter().map(|(number, ready)| {
+            let message = format!("本文を置く {number} ページがないので、最後に加えたページに枠を置きました。page を {}〜{last} にするか、page を外してください。", before + 1);
+            (ready, message)
+        }))
+        .collect();
+    for (ready, message) in lost {
+        let mut page = Page {
+            fill: 1.,
+            ..Page::default()
+        };
+        page.troubles.push(Trouble {
+            kind: "frame_page",
+            chart: ready.frame.name.clone(),
+            place: ready.frame.place,
+            message,
+        });
+        let rect = ready.rect(&paper, before + body.len() + 1);
+        ready.draw(&mut page, rect, &paper, &[]);
+        body.push(page);
     }
     if let Some(contents) = &contents {
         let number = |index: usize| {
@@ -1095,6 +1229,14 @@ pub fn compose(options: &Options, faces: &Faces, pictures: &Pictures) -> Result<
         empty_contents: options.contents && before == 0,
         untitled_cover: options.cover && document.title.is_none(),
         title: document.title,
+        first: unnumbered + before,
+        area: (0..pages.len())
+            .map(|index| {
+                let number = (index + 1).saturating_sub(unnumbered).max(1);
+                let left = paper.left(number);
+                [left, paper.top, paper.inner_width, paper.inner_height]
+            })
+            .collect(),
         pages,
         headings: found,
         missing: missing.into_iter().collect(),
@@ -1103,12 +1245,13 @@ pub fn compose(options: &Options, faces: &Faces, pictures: &Pictures) -> Result<
 
 impl Flow<'_> {
     /// 一つの区切りを組み、ページと、見出しごとのページ、上からの距離、ページの最初にあるかを返す。
-    /// `first` は、最初のページの番号。
+    /// `first` は、最初のページの番号。`pinned` はページの決まっている枠で、置いたものを取り除く。
     #[allow(clippy::type_complexity)]
-    fn section(
+    pub fn section<'b>(
         &self,
-        section: &Section,
+        section: &'b Section,
         first: usize,
+        pinned: &mut Vec<(usize, Ready<'b>)>,
         missing: &mut std::collections::BTreeSet<char>,
     ) -> Result<(Vec<Page>, Vec<(usize, f32, bool)>), String> {
         let &Self {
@@ -1124,13 +1267,44 @@ impl Flow<'_> {
         let failed =
             |error: kumi_core::error::KumiCoreError| format!("組版できませんでした（{error}）。");
         let mut blocks = Blocks::new(&section.insets, fonts, options, pictures, viewport)?;
-        let (chapter, html) = loop {
-            let body = blocks.fill(&section.body.html);
-            let html = stylesheet(options, &body);
+        let set = |blocks: &Blocks, obstacles: &[Vec<Rect>], known: &mut Vec<f32>| {
+            let html = stylesheet(options, &blocks.fill(&section.body.html));
             let publication = XhtmlAdapter.import(&html).map_err(failed)?;
             let chapter = LayoutEngine::new(fonts)
-                .layout_chapter(&publication, viewport)
+                .layout_chapter_around(&publication, viewport, obstacles, known)
                 .map_err(failed)?;
+            Ok::<_, String>((chapter, html))
+        };
+        let mut obstacles: Vec<Vec<Rect>> = vec![];
+        let avoid = |obstacles: &mut Vec<Vec<Rect>>, page: usize, ready: &Ready| {
+            let rect = ready.rect(paper, first + page);
+            let start = page * options.columns;
+            obstacles.resize_with(obstacles.len().max(start + options.columns), Vec::new);
+            for (column, found) in self.obstacles(rect, first + page).into_iter().enumerate() {
+                obstacles[start + column].extend(found);
+            }
+        };
+        for (number, ready) in pinned.iter() {
+            if let Some(page) = number.checked_sub(first) {
+                avoid(&mut obstacles, page, ready);
+            }
+        }
+        let mut frames = vec![];
+        let mut known = vec![];
+        for (index, frame) in section.frames.iter().enumerate() {
+            let ready = Ready::new(frame, self, missing)?;
+            // 前の枠をよけて組んだときに、枠の次の文章があるページに置く。
+            let (chapter, html) = set(&blocks, &obstacles, &mut known)?;
+            let at = elements(&html, markup::FRAME, "-->")[index].start;
+            let page = page_of(&chapter, at, options.vertical) / options.columns;
+            avoid(&mut obstacles, page, &ready);
+            // この枠より前のページは変わらないので、組み直さない。
+            known.truncate(page * options.columns + 1);
+            frames.push((page, ready));
+        }
+        let (chapter, html) = loop {
+            let (chapter, html) = set(&blocks, &obstacles, &mut known)?;
+            known.clear();
             // 見出しを繰り返すと後ろのページだけが変わるので、前から一か所ずつ決めれば必ず終わる。
             if !blocks.repeat_header(&chapter) {
                 break (chapter, html);
@@ -1265,6 +1439,23 @@ impl Flow<'_> {
                 sheet.page.stranded.extend(heading.filter(|_| !last_column));
             }
             pages.push(sheet.page);
+        }
+        let needed = frames.iter().map(|(page, _)| page + 1).max().unwrap_or(0);
+        pages.resize_with(pages.len().max(needed), Page::default);
+        let (own, rest): (Vec<_>, Vec<_>) = std::mem::take(pinned)
+            .into_iter()
+            .partition(|(number, _)| (first..first + pages.len()).contains(number));
+        *pinned = rest;
+        let own = own
+            .into_iter()
+            .map(|(number, ready)| (number - first, ready));
+        for (number, ready) in own.chain(frames) {
+            let rect = ready.rect(paper, first + number);
+            let page = &mut pages[number];
+            let others: Vec<_> = page.boxes.iter().map(|other| other.rect).collect();
+            page.fill =
+                (page.fill + rect[2] * rect[3] / (paper.inner_width * paper.inner_height)).min(1.);
+            ready.draw(page, rect, paper, &others);
         }
         let places = places.into_iter().map(Option::unwrap_or_default).collect();
         Ok((pages, places))

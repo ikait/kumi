@@ -1,5 +1,6 @@
 //! 章単位のページ組版。表示命令と原文位置は連続表示と共有する。
 
+use crate::area::Area;
 use crate::display_list::LayoutResult;
 use crate::error::{KumiCoreError, Result};
 use crate::geometry::Rect;
@@ -8,6 +9,9 @@ use crate::model::{Block, Publication};
 use crate::shaping::Shaper;
 use crate::source::SourceRange;
 use crate::style::WritingMode;
+
+/// 足し算で生じる位置の誤差。
+const ROUNDING: f32 = 0.01;
 
 pub(crate) struct PageLine {
     pub start: f32,
@@ -52,7 +56,12 @@ pub struct PaginatedChapter {
 impl PaginatedChapter {
     /// タグや段落間の空白では直前のページを選ぶ。章の識別子はホストが管理する。
     pub fn page_at(&self, offset: u32) -> Option<usize> {
-        page_index(&self.pages, offset, |page| page.source.start)
+        let found = page_index(&self.pages, offset, |page| page.source.start)?;
+        // よける場所でふさがったページは、次に行のあるページと同じ位置を持つ。
+        let blank = self.pages[found..]
+            .iter()
+            .take_while(|page| page.line_count == 0);
+        Some(found + blank.count())
     }
 }
 
@@ -72,10 +81,63 @@ impl<S: Shaper> LayoutEngine<S> {
         chapter: &Publication,
         viewport: ViewportSpec,
     ) -> Result<PaginatedChapter> {
-        self.or_stack_tables(chapter, |chapter| self.paginate(chapter, viewport))
+        self.or_stack_tables(chapter, |chapter| {
+            Ok(self.paginate(chapter, viewport, &[], &[])?.0)
+        })
     }
 
-    fn paginate(&self, chapter: &Publication, viewport: ViewportSpec) -> Result<PaginatedChapter> {
+    /// `obstacles` の場所をよけて本文を組む。ページごとに、ページの左上から測った長方形を渡す。
+    ///
+    /// 行の途中に長方形があるときは、左右（縦書きでは上下）のうち長いほうに行を置く。
+    /// 一行を置く長さがなければ、その先まで行を送る。画像と区切りの線は、行の全体が空いた場所に置く。
+    /// 表の行はよけない。ページがすべてふさがると、行のないページになる。
+    ///
+    /// `known` には、組んだ後のページの始まりが入る。同じ章の `n` ページ目に長方形を加えて組み直すときは、
+    /// 先頭の `n + 1` 個だけを残して渡すと、その続きから組む。初めて組むときと、ほかを変えたときは空にする。
+    pub fn layout_chapter_around(
+        &self,
+        chapter: &Publication,
+        viewport: ViewportSpec,
+        obstacles: &[Vec<Rect>],
+        known: &mut Vec<f32>,
+    ) -> Result<PaginatedChapter> {
+        let blocked = |page: usize| obstacles.get(page).is_some_and(|page| !page.is_empty());
+        if !(0..obstacles.len()).any(blocked) {
+            known.clear();
+            return self.layout_chapter(chapter, viewport);
+        }
+        if known.is_empty() {
+            known.push(0.);
+        }
+        let first = known.clone();
+        let (result, starts) = self.or_stack_tables(chapter, |chapter| {
+            // よける場所はページから測るので、ページの始まりを前から一つずつ決めて組み直す。
+            let mut origins = first.clone();
+            loop {
+                let (result, starts) = self.paginate(chapter, viewport, &origins, obstacles)?;
+                let mut settled = true;
+                while settled && origins.len() < starts.len() {
+                    let page = origins.len();
+                    origins.push(starts[page]);
+                    settled = !blocked(page) && !blocked(page - 1);
+                }
+                if settled {
+                    return Ok((result, origins));
+                }
+            }
+        })?;
+        *known = starts;
+        Ok(result)
+    }
+
+    /// `origins` は、始まりの決まっているページの位置。各ページの始まりも返す。
+    fn paginate(
+        &self,
+        chapter: &Publication,
+        viewport: ViewportSpec,
+        origins: &[f32],
+        obstacles: &[Vec<Rect>],
+    ) -> Result<(PaginatedChapter, Vec<f32>)> {
         if !viewport.width.is_finite()
             || !viewport.height.is_finite()
             || viewport.width <= 0.0
@@ -106,16 +168,24 @@ impl<S: Shaper> LayoutEngine<S> {
         };
         let typography = &section.style.typography;
         let mut lines = Vec::new();
-        let layout = self.layout_with_lines(chapter, viewport, Some(&mut lines))?;
+        let area = Area::new(origins, obstacles, viewport, vertical);
+        let layout = self.layout_with_lines(chapter, viewport, Some(&mut lines), area)?;
+        let mut starts = Vec::new();
         let mut pages = Vec::new();
         let mut start = 0;
         while start < lines.len() {
-            let origin = lines[start].start;
+            let number = pages.len();
+            let origin = origins.get(number).copied().unwrap_or(lines[start].start);
+            let next = origins.get(number + 1).copied();
+            starts.push(origin);
             let mut end = start;
             while end < lines.len() {
                 let line = &lines[end];
                 if !line.advance.is_finite() || line.advance <= 0.0 {
                     return Err(KumiCoreError::InvalidGeometry("invalid line advance"));
+                }
+                if next.is_some_and(|next| line.start >= next - ROUNDING) {
+                    break;
                 }
                 if end > start && (line.break_before || (lines[end - 1].footnote && !line.footnote))
                 {
@@ -126,6 +196,21 @@ impl<S: Shaper> LayoutEngine<S> {
                 }
                 end += 1;
             }
+            // よける場所がページをふさぎ、最初の行が後ろのページに送られた。
+            if end == start && lines[start].start > origin + ROUNDING {
+                let at = lines[start].source.start;
+                pages.push(Page {
+                    clip: if vertical {
+                        Rect::new(viewport.width - origin, 0., 0., viewport.height)
+                    } else {
+                        Rect::new(0., origin, viewport.width, 0.)
+                    },
+                    source: SourceRange::new(at, at),
+                    line_count: 0,
+                    footnote_start: None,
+                });
+                continue;
+            }
             if end == start {
                 return Err(KumiCoreError::InvalidGeometry(
                     "page cannot fit one whole line",
@@ -133,7 +218,11 @@ impl<S: Shaper> LayoutEngine<S> {
             }
             // 見出しを末尾に残さず、段落の先頭・末尾だけの一行を避ける。
             // 小さなページで両立できないときも、行を分断せず必ず先に進む。
-            if end < lines.len() && !lines[end].break_before && !lines[end - 1].footnote {
+            if next.is_none()
+                && end < lines.len()
+                && !lines[end].break_before
+                && !lines[end - 1].footnote
+            {
                 end = (start + 1..=end)
                     .rev()
                     .min_by_key(|&i| {
@@ -166,7 +255,7 @@ impl<S: Shaper> LayoutEngine<S> {
             });
             start = end;
         }
-        Ok(PaginatedChapter { layout, pages })
+        Ok((PaginatedChapter { layout, pages }, starts))
     }
 }
 

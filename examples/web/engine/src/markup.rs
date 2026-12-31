@@ -294,6 +294,209 @@ pub struct Shown {
     pub place: Place,
 }
 
+/// 紙面の中の長さ。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Measure {
+    /// 文字を置く範囲の幅か高さに対する割合。
+    Share(f32),
+    Millimetres(f32),
+    /// 用紙の幅か高さ。
+    Paper,
+}
+
+/// 紙面の中の、左右か上下の位置。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Position {
+    /// 文字を置く範囲の左端か上端からの長さ。
+    At(Measure),
+    /// 文字を置く範囲の左端か上端、中央、右端か下端にそろえる。
+    Start,
+    Center,
+    End,
+    /// 用紙の端にそろえる。
+    StartEdge,
+    EndEdge,
+}
+
+/// 指定できる最後のページ番号。ページの数だけ場所を取るので、上限を設ける。
+const LAST_PAGE: usize = 9999;
+
+/// 枠を置くページ。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Sheet {
+    Cover,
+    Number(usize),
+}
+
+/// `{x=右 y=上 width=40%}` のように書いた、枠の置き方。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Placement {
+    pub x: Option<Position>,
+    pub y: Option<Position>,
+    pub width: Option<Measure>,
+    pub height: Option<Measure>,
+    /// 指定がなければ、原稿の中で前後にある文章と同じページに置く。
+    pub sheet: Option<Sheet>,
+    /// 囲みの地の色と線の色。線を引かないときは空にする。
+    pub background: Option<String>,
+    pub border: Option<String>,
+    /// 読めなかった記述。
+    pub unread: Vec<String>,
+}
+
+/// 本文から離して、紙面の好きな場所に置く枠。
+#[derive(Debug, PartialEq)]
+pub struct Frame {
+    pub content: Framed,
+    pub placement: Placement,
+    /// 書式と読みを除いた、囲みの題名か画像の名前。
+    pub name: String,
+    /// 原稿の中の、この枠の記述。
+    pub place: Place,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Framed {
+    Story(Section),
+    Photo(Shown),
+}
+
+fn measure(value: &str) -> Option<Measure> {
+    if matches!(value, "用紙" | "paper") {
+        return Some(Measure::Paper);
+    }
+    let number = |value: &str| value.parse::<f32>().ok().filter(|v| v.is_finite());
+    if let Some(value) = value.strip_suffix('%') {
+        return Some(Measure::Share(number(value)?.clamp(-200., 300.) / 100.));
+    }
+    let value = value.strip_suffix("mm")?;
+    Some(Measure::Millimetres(number(value)?.clamp(-600., 600.)))
+}
+
+/// `=` の前後と `%` の前の空白を除き、一つの記述を一つの語にする。
+fn joined(inside: &str) -> String {
+    let mut out = String::new();
+    for c in inside.chars() {
+        if matches!(c, '=' | '%') {
+            out.truncate(out.trim_end().len());
+        } else if c.is_whitespace() && out.ends_with('=') {
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
+impl Placement {
+    /// `{` と `}` の間を読む。枠の置き方を書いたものでなければ None とする。
+    fn read(inside: &str) -> Option<Self> {
+        let mut placement = Self::default();
+        let inside = joined(inside);
+        let words = inside.split([' ', '　', '\t', ',', '、']);
+        for word in words.filter(|word| !word.is_empty()) {
+            if matches!(word, "全面" | "full") {
+                (placement.x, placement.y) = (Some(Position::StartEdge), Some(Position::StartEdge));
+                (placement.width, placement.height) = (Some(Measure::Paper), Some(Measure::Paper));
+                continue;
+            }
+            let (key, value) = word.split_once('=')?;
+            if placement.set(key, value).is_none() {
+                placement.unread.push(word.into());
+            }
+        }
+        Some(placement).filter(|placement| *placement != Self::default())
+    }
+
+    fn set(&mut self, key: &str, value: &str) -> Option<()> {
+        let size = |value| {
+            measure(value).filter(|size| match size {
+                Measure::Share(size) | Measure::Millimetres(size) => *size > 0.,
+                Measure::Paper => true,
+            })
+        };
+        match key {
+            "x" => {
+                self.x = Some(match value {
+                    "左" | "left" => Position::Start,
+                    "中央" | "center" => Position::Center,
+                    "右" | "right" => Position::End,
+                    "左端" | "left-edge" => Position::StartEdge,
+                    "右端" | "right-edge" => Position::EndEdge,
+                    _ => Position::At(measure(value)?),
+                });
+            }
+            "y" => {
+                self.y = Some(match value {
+                    "上" | "top" => Position::Start,
+                    "中央" | "center" => Position::Center,
+                    "下" | "bottom" => Position::End,
+                    "上端" | "top-edge" => Position::StartEdge,
+                    "下端" | "bottom-edge" => Position::EndEdge,
+                    _ => Position::At(measure(value)?),
+                });
+            }
+            "width" => self.width = Some(size(value)?),
+            "height" => self.height = Some(size(value)?),
+            "page" => {
+                self.sheet = Some(match value {
+                    "表紙" | "cover" => Sheet::Cover,
+                    _ => Sheet::Number(
+                        value
+                            .parse()
+                            .ok()
+                            .filter(|page| (1..=LAST_PAGE).contains(page))?,
+                    ),
+                });
+            }
+            "background" => self.background = Some(value.into()),
+            "border" => {
+                let none = matches!(value, "なし" | "none");
+                self.border = Some(if none { String::new() } else { value.into() });
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+
+    /// 本文から離して置くことを示す記述がある。
+    fn detached(&self) -> bool {
+        self.x.is_some() || self.y.is_some() || self.height.is_some() || self.sheet.is_some()
+    }
+}
+
+/// 囲みを始める行の、`[囲み]` の後の部分。
+fn box_line(line: &str) -> Option<&str> {
+    let line = line.trim();
+    ["[囲み]", "［囲み］"]
+        .iter()
+        .find_map(|mark| line.strip_prefix(mark))
+}
+
+fn box_end(line: &str) -> bool {
+    matches!(line.trim(), "[囲み終わり]" | "［囲み終わり］")
+}
+
+/// 囲みの最初の行から後の `lines` の中で、囲みを閉じる行の番号。
+fn closing(lines: &[&str]) -> Option<usize> {
+    let end = lines
+        .iter()
+        .position(|line| box_end(line) || box_line(line).is_some())?;
+    box_end(lines[end]).then_some(end)
+}
+
+/// 行の終わりにある `{…}` の置き方を分ける。
+fn placed(line: &str) -> (&str, Placement) {
+    let found = line
+        .trim_end()
+        .strip_suffix('}')
+        .and_then(|rest| rest.rsplit_once('{'))
+        .and_then(|(rest, inside)| Some((rest, Placement::read(inside)?)));
+    found.unwrap_or((line, Placement::default()))
+}
+
+/// 本文の中で、枠が書いてある場所を示す印。
+pub const FRAME: &str = "<!--frame-->";
+
 /// 本文に差し込むもの。
 #[derive(Debug, PartialEq)]
 pub enum Inset {
@@ -389,7 +592,8 @@ fn alignment(cells: &[Cell]) -> Option<Vec<Align>> {
 }
 
 /// `![説明](画像の名前){width=60%}` だけでできた行を読む。並べて書くと、横に並べる。
-fn images(source: &str, line: &str, notation: Notation) -> Option<Vec<Shown>> {
+/// 置く場所を書いた画像には、その置き方を添える。
+fn images(source: &str, line: &str, notation: Notation) -> Option<Vec<(Shown, Option<Placement>)>> {
     let mut rest = line.trim();
     let mut images = vec![];
     while !rest.is_empty() {
@@ -397,21 +601,30 @@ fn images(source: &str, line: &str, notation: Notation) -> Option<Vec<Shown>> {
         let (caption, tail) = rest.strip_prefix("![")?.split_once("](")?;
         let (name, mut tail) = tail.split_once(')')?;
         let mut width = None;
-        if let Some((value, next)) = tail
-            .strip_prefix("{width=")
-            .and_then(|tail| tail.split_once("%}"))
-        {
-            width = Some(value.trim().parse::<f32>().ok()?.clamp(5., 100.) / 100.);
+        let mut placement = None;
+        if let Some((inside, next)) = tail.strip_prefix('{').and_then(|tail| tail.split_once('}')) {
+            let read = Placement::read(inside)?;
+            if read.detached() {
+                placement = Some(read);
+            } else {
+                match read.width {
+                    Some(Measure::Share(share)) if read.unread.is_empty() => {
+                        width = Some(share.clamp(0.05, 1.));
+                    }
+                    _ => return None,
+                }
+            }
             tail = next;
         }
         let mut out = Out::new(source);
         inlines(&mut out, caption.trim(), notation);
-        images.push(Shown {
+        let shown = Shown {
             name: name.trim().into(),
             caption: out.text,
             width,
             place: (start, offset(source, tail) as u32),
-        });
+        };
+        images.push((shown, placement));
         rest = tail.trim_start();
     }
     Some(images).filter(|images| !images.is_empty())
@@ -598,13 +811,15 @@ pub struct Heading {
 }
 
 /// 新しいページから始まる、ひと続きの本文。
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Section {
     pub body: Text,
     pub insets: Vec<Inset>,
     pub items: Vec<Item>,
     /// `body` にある見出し。出る順に並ぶ。
     pub headings: Vec<Heading>,
+    /// `body` の `FRAME` の場所に書いてある枠。出る順に並ぶ。
+    pub frames: Vec<Frame>,
 }
 
 #[derive(Debug, Default)]
@@ -614,10 +829,12 @@ pub struct Document {
     pub title: Option<String>,
     /// 表紙に置く題名の XHTML。
     pub cover: String,
+    /// ページを指定した枠。
+    pub pinned: Vec<Frame>,
 }
 
 /// 原稿の読み方。
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub struct Reading<'a> {
     pub vertical: bool,
     pub colors: &'a [Swatch],
@@ -690,18 +907,13 @@ pub fn bare(text: &str, colors: &[Swatch]) -> String {
 /// 一行を一段落にする。`#` で始まる行は見出し、`- ` や `1. ` で始まる行は箇条書き、
 /// `---` だけの行は区切りの線、`===` だけの行は改ページにする。両端が `|` の行が続くところは表にする。
 pub fn parse(text: &str, reading: &Reading) -> Document {
-    let (vertical, indented) = (reading.vertical, reading.indented);
+    let vertical = reading.vertical;
     let notation = Notation {
         vertical,
         colors: reading.colors,
     };
     // カーソルのある行では、書きかけの空白も残す。
-    let here = |line: &str| {
-        let start = offset(text, line);
-        reading
-            .caret
-            .is_some_and(|caret| (start..=start + line.len()).contains(&caret))
-    };
+    let here = |line: &str| reading.here(text, line);
     let lines = text.split('\n').map(|line| {
         let line = line.strip_suffix('\r').unwrap_or(line);
         if here(line) {
@@ -710,15 +922,16 @@ pub fn parse(text: &str, reading: &Reading) -> Document {
             line.trim_end()
         }
     });
-    let mut lines = lines.peekable();
+    let lines: Vec<_> = lines.collect();
+    let mut lines = lines.as_slice();
 
     let mut title = Some(bare(reading.title, reading.colors)).filter(|title| !title.is_empty());
     let named = title.is_some();
     let mut cover = inline(reading.title, notation);
     if reading.cover {
-        let mut ahead = lines.clone();
-        let first = ahead.find(|line| !line.trim().is_empty());
-        let first = first.and_then(heading_line);
+        let first = lines.iter().position(|line| !line.trim().is_empty());
+        let ahead = first.map_or(lines, |first| &lines[first + 1..]);
+        let first = first.and_then(|first| heading_line(lines[first]));
         if let Some((1, content)) = first {
             let text = bare(content, reading.colors);
             if title.as_ref().is_none_or(|title| *title == text) {
@@ -730,7 +943,16 @@ pub fn parse(text: &str, reading: &Reading) -> Document {
             }
         }
     }
-    let headings: Vec<_> = lines.clone().filter_map(heading_line).collect();
+    let mut headings = vec![];
+    let mut rest = lines;
+    while let Some((line, after)) = rest.split_first() {
+        rest = after;
+        headings.extend(heading_line(line));
+        // 囲みの中の見出しは、文書の題名や章ではない。
+        if let Some(end) = box_line(line).and_then(|_| closing(rest)) {
+            rest = &rest[end + 1..];
+        }
+    }
     let mut title_at = None;
     if let Some(&(level, content)) = headings.first() {
         let text = bare(content, reading.colors);
@@ -750,161 +972,298 @@ pub fn parse(text: &str, reading: &Reading) -> Document {
         .map(|heading| heading.0)
         .min();
 
-    let mut sections = vec![Section::default()];
-    let mut seen = 0;
-    while let Some(line) = lines.next() {
-        if line.trim().is_empty() && !here(line) {
-            continue;
-        }
-        let xhtml = |content: &str| {
-            if content.is_empty() {
-                return Text::blank(offset(text, content) as u32);
-            }
-            let mut out = Out::new(text);
-            inlines(&mut out, content, notation);
-            out.text
-        };
-        let heading = heading_line(line).map(|(level, content)| {
-            let depth = (title_at != Some(seen)).then(|| level - chapter.unwrap_or(level));
-            seen += 1;
-            (level, content, depth)
-        });
-        let section = &sections[sections.len() - 1];
-        // 題名だけのページを作らないよう、題名の直後の章は続けて置く。
-        let alone = section.headings.len() == 1
-            && section.headings[0].depth.is_none()
-            && section.body.html.ends_with("</h1>");
-        let chapter_break = reading.chapter_breaks
-            && !alone
-            && heading.is_some_and(|(_, _, depth)| depth == Some(0));
-        if page_break(line) || chapter_break {
-            if !section.body.html.is_empty() {
-                sections.push(Section::default());
-            }
-            if heading.is_none() {
-                continue;
-            }
-        }
-        let last = sections.len() - 1;
-        let Section {
-            body,
-            insets,
-            items,
-            headings,
-        } = &mut sections[last];
-        if let Some((level, content, depth)) = heading {
-            body.push_str(&format!("<h{level}>"));
-            body.append(xhtml(content));
-            body.push_str(&format!("</h{level}>"));
-            headings.push(Heading {
-                text: bare(content, reading.colors),
-                depth,
-            });
-            continue;
-        }
-        // 書きかけの見出し。題名や目次には数えない。
-        let level = line.bytes().take_while(|&b| b == b'#').count();
-        if here(line) && (1..=3).contains(&level) && line[level..].trim().is_empty() {
-            if let Some(space) = line[level..].chars().next() {
-                body.push_str(&format!("<h{level}>"));
-                body.append(xhtml(&line[level + space.len_utf8()..][..0]));
-                body.push_str(&format!("</h{level}>"));
-                headings.push(Heading {
-                    text: String::new(),
-                    depth: None,
-                });
-                continue;
-            }
-        }
-        if let Some(first) = item_line(line) {
-            let mut found = vec![first];
-            while let Some(line) = lines.peek() {
-                if let Some(next) = item_line(line) {
-                    found.push(next);
-                } else if !line.trim().is_empty() || here(line) {
-                    break;
-                }
-                lines.next();
-            }
-            let base = f32::from(u8::from(indented));
-            for (item, (.., content)) in list(&found, base, reading.room, vertical)
-                .into_iter()
-                .zip(&found)
-            {
-                body.push_str(&format!(
-                    "{ITEM} style=\"margin-inline-start:{}em;text-indent:0\">",
-                    item.indent
-                ));
-                body.append(xhtml(content));
-                body.push_str("</p>");
-                items.push(item);
-            }
-            continue;
-        }
-        if line == "---" {
-            body.push_str("<hr/>");
-            continue;
-        }
-        if let Some(first) = table_cells(line, offset(text, line)) {
-            let mut rows = vec![first];
-            while let Some(row) = lines
-                .peek()
-                .and_then(|line| table_cells(line, offset(text, line)))
-            {
-                rows.push(row);
-                lines.next();
-            }
-            body.push_str(&inset_mark(insets.len()));
-            insets.push(Inset::Table(table(rows, notation)));
-            continue;
-        }
-        // 続く行が表でなければ、書いた文字のまま段落にする。
-        if let Some(found) = chart_line(line) {
-            let mut rows = vec![];
-            let mut end = 0;
-            let mut ahead = lines.clone();
-            while ahead.next_if(|line| line.trim().is_empty()).is_some() {}
-            if ahead
-                .peek()
-                .is_some_and(|line| table_cells(line, 0).is_some())
-            {
-                lines = ahead;
-            }
-            while let Some(row) = lines
-                .peek()
-                .and_then(|line| table_cells(line, offset(text, line)))
-            {
-                rows.push(row);
-                end = lines
-                    .next()
-                    .map_or(end, |line| offset(text, line) + line.len());
-            }
-            if !rows.is_empty() {
-                let place = (offset(text, line) as u32, end as u32);
-                body.push_str(&inset_mark(insets.len()));
-                insets.push(Inset::Chart(chart(found, text, rows, notation, place)));
-                continue;
-            }
-        }
-        if let Some(images) = images(text, line, notation) {
-            body.push_str(&inset_mark(insets.len()));
-            insets.push(Inset::Figure(images));
-            continue;
-        }
-        // 書式で字下げするときは、原稿の字下げを重ねない。
-        let content = match indented {
-            true => line.strip_prefix('　').unwrap_or(line),
-            false => line,
-        };
-        body.push_str("<p>");
-        body.append(xhtml(content));
-        body.push_str("</p>");
-    }
-    sections.retain(|section| !section.body.html.is_empty());
+    let mut story = Story {
+        text,
+        reading,
+        notation,
+        titled: title_at.is_some(),
+        chapter,
+        nested: false,
+        pinned: vec![],
+    };
+    let sections = story.sections(lines);
     Document {
         sections,
         title,
         cover,
+        pinned: story.pinned,
+    }
+}
+
+impl Reading<'_> {
+    fn here(&self, text: &str, line: &str) -> bool {
+        let start = offset(text, line);
+        self.caret
+            .is_some_and(|caret| (start..=start + line.len()).contains(&caret))
+    }
+}
+
+/// 続いた行を読むための条件と、本文から離した枠。
+struct Story<'a> {
+    text: &'a str,
+    reading: &'a Reading<'a>,
+    notation: Notation<'a>,
+    /// 最初の見出しが、文書の題名である。
+    titled: bool,
+    /// 章とみなす見出しの段階。
+    chapter: Option<usize>,
+    /// 囲みの中を読んでいる。
+    nested: bool,
+    pinned: Vec<Frame>,
+}
+
+impl Story<'_> {
+    fn frame(&mut self, frame: Frame, section: &mut Section) {
+        if frame.placement.sheet.is_some() {
+            self.pinned.push(frame);
+        } else {
+            section.body.push_str(FRAME);
+            section.frames.push(frame);
+        }
+    }
+
+    /// 囲みを始める行の後の部分と、囲みの中の行から、枠を作る。
+    fn boxed(&mut self, open: &str, inside: &[&str], place: Place) -> Frame {
+        let (title, placement) = placed(open);
+        let title = title.trim();
+        let mut sections = Story {
+            nested: true,
+            pinned: vec![],
+            ..*self
+        }
+        .sections(inside);
+        let mut section = if sections.is_empty() {
+            Section::default()
+        } else {
+            sections.remove(0)
+        };
+        if !title.is_empty() {
+            let mut out = Out::new(self.text);
+            out.push_str("<h3>");
+            inlines(&mut out, title, self.notation);
+            out.push_str("</h3>");
+            out.text.append(std::mem::take(&mut section.body));
+            section.body = out.text;
+            section.headings.insert(
+                0,
+                Heading {
+                    text: String::new(),
+                    depth: None,
+                },
+            );
+        }
+        Frame {
+            name: bare(title, self.reading.colors),
+            content: Framed::Story(section),
+            placement,
+            place,
+        }
+    }
+
+    /// 一行ずつ読み、改ページで分ける。
+    fn sections(&mut self, lines: &[&str]) -> Vec<Section> {
+        let &mut Self {
+            text,
+            reading,
+            notation,
+            titled,
+            chapter,
+            nested,
+            ..
+        } = self;
+        let (vertical, indented) = (reading.vertical, reading.indented);
+        let here = |line: &str| reading.here(text, line);
+        let mut lines = lines.iter().copied().peekable();
+        let mut sections = vec![Section::default()];
+        let mut seen = 0;
+        while let Some(line) = lines.next() {
+            if line.trim().is_empty() && !here(line) {
+                continue;
+            }
+            let xhtml = |content: &str| {
+                if content.is_empty() {
+                    return Text::blank(offset(text, content) as u32);
+                }
+                let mut out = Out::new(text);
+                inlines(&mut out, content, notation);
+                out.text
+            };
+            let heading = heading_line(line).map(|(level, content)| {
+                let depth =
+                    (!nested && !(titled && seen == 0)).then(|| level - chapter.unwrap_or(level));
+                seen += 1;
+                (level, content, depth)
+            });
+            let section = &sections[sections.len() - 1];
+            // 題名だけのページを作らないよう、題名の直後の章は続けて置く。
+            let alone = section.headings.len() == 1
+                && section.headings[0].depth.is_none()
+                && (section.body.html.trim_end_matches(FRAME)).ends_with("</h1>");
+            let chapter_break = reading.chapter_breaks
+                && !alone
+                && heading.is_some_and(|(_, _, depth)| depth == Some(0));
+            if nested && page_break(line) {
+                continue;
+            }
+            if page_break(line) || chapter_break {
+                if !section.body.html.is_empty() {
+                    sections.push(Section::default());
+                }
+                if heading.is_none() {
+                    continue;
+                }
+            }
+            let last = sections.len() - 1;
+            let section = &mut sections[last];
+            if let Some(open) = box_line(line).filter(|_| !nested) {
+                let rest: Vec<_> = lines.clone().collect();
+                if let Some(end) = closing(&rest) {
+                    let closed = offset(text, rest[end]) + rest[end].len();
+                    let place = (offset(text, line) as u32, closed as u32);
+                    let frame = self.boxed(open, &rest[..end], place);
+                    self.frame(frame, section);
+                    lines.nth(end);
+                    continue;
+                }
+            }
+            let shown = images(text, line, notation).unwrap_or_default();
+            let whole = shown
+                .iter()
+                .all(|(_, placement)| nested || placement.is_none());
+            if !shown.is_empty() {
+                let mut kept = vec![];
+                for (image, placement) in shown {
+                    match placement.filter(|_| !whole) {
+                        Some(placement) => {
+                            let frame = Frame {
+                                name: image.name.clone(),
+                                place: image.place,
+                                content: Framed::Photo(image),
+                                placement,
+                            };
+                            self.frame(frame, section);
+                        }
+                        None => kept.push(image),
+                    }
+                }
+                if !kept.is_empty() {
+                    section.body.push_str(&inset_mark(section.insets.len()));
+                    section.insets.push(Inset::Figure(kept));
+                }
+                continue;
+            }
+            let Section {
+                body,
+                insets,
+                items,
+                headings,
+                ..
+            } = section;
+            if let Some((level, content, depth)) = heading {
+                body.push_str(&format!("<h{level}>"));
+                body.append(xhtml(content));
+                body.push_str(&format!("</h{level}>"));
+                headings.push(Heading {
+                    text: bare(content, reading.colors),
+                    depth,
+                });
+                continue;
+            }
+            // 書きかけの見出し。題名や目次には数えない。
+            let level = line.bytes().take_while(|&b| b == b'#').count();
+            if here(line) && (1..=3).contains(&level) && line[level..].trim().is_empty() {
+                if let Some(space) = line[level..].chars().next() {
+                    body.push_str(&format!("<h{level}>"));
+                    body.append(xhtml(&line[level + space.len_utf8()..][..0]));
+                    body.push_str(&format!("</h{level}>"));
+                    headings.push(Heading {
+                        text: String::new(),
+                        depth: None,
+                    });
+                    continue;
+                }
+            }
+            if let Some(first) = item_line(line) {
+                let mut found = vec![first];
+                while let Some(line) = lines.peek() {
+                    if let Some(next) = item_line(line) {
+                        found.push(next);
+                    } else if !line.trim().is_empty() || here(line) {
+                        break;
+                    }
+                    lines.next();
+                }
+                let base = f32::from(u8::from(indented));
+                for (item, (.., content)) in list(&found, base, reading.room, vertical)
+                    .into_iter()
+                    .zip(&found)
+                {
+                    body.push_str(&format!(
+                        "{ITEM} style=\"margin-inline-start:{}em;text-indent:0\">",
+                        item.indent
+                    ));
+                    body.append(xhtml(content));
+                    body.push_str("</p>");
+                    items.push(item);
+                }
+                continue;
+            }
+            if line == "---" {
+                body.push_str("<hr/>");
+                continue;
+            }
+            if let Some(first) = table_cells(line, offset(text, line)) {
+                let mut rows = vec![first];
+                while let Some(row) = lines
+                    .peek()
+                    .and_then(|line| table_cells(line, offset(text, line)))
+                {
+                    rows.push(row);
+                    lines.next();
+                }
+                body.push_str(&inset_mark(insets.len()));
+                insets.push(Inset::Table(table(rows, notation)));
+                continue;
+            }
+            // 続く行が表でなければ、書いた文字のまま段落にする。
+            if let Some(found) = chart_line(line) {
+                let mut rows = vec![];
+                let mut end = 0;
+                let mut ahead = lines.clone();
+                while ahead.next_if(|line| line.trim().is_empty()).is_some() {}
+                if ahead
+                    .peek()
+                    .is_some_and(|line| table_cells(line, 0).is_some())
+                {
+                    lines = ahead;
+                }
+                while let Some(row) = lines
+                    .peek()
+                    .and_then(|line| table_cells(line, offset(text, line)))
+                {
+                    rows.push(row);
+                    end = lines
+                        .next()
+                        .map_or(end, |line| offset(text, line) + line.len());
+                }
+                if !rows.is_empty() {
+                    let place = (offset(text, line) as u32, end as u32);
+                    body.push_str(&inset_mark(insets.len()));
+                    insets.push(Inset::Chart(chart(found, text, rows, notation, place)));
+                    continue;
+                }
+            }
+            // 書式で字下げするときは、原稿の字下げを重ねない。
+            let content = match indented {
+                true => line.strip_prefix('　').unwrap_or(line),
+                false => line,
+            };
+            body.push_str("<p>");
+            body.append(xhtml(content));
+            body.push_str("</p>");
+        }
+        sections.retain(|section| !section.body.html.is_empty());
+        sections
     }
 }
 
@@ -1150,7 +1509,7 @@ mod tests {
     #[test]
     fn lines_of_images_make_figures() {
         let source =
-            "![海《うみ》](海 1.jpg){width=60%}\n![](a.png) ![b](b.png)\n文![c](c.png)\n![d](d.png){width=x%}";
+            "![海《うみ》](海 1.jpg){width= 60 %}\n![](a.png) ![b](b.png)\n文![c](c.png)\n![d](d.png){width=x%}";
         let doc = parse(source, false, true, 30.);
         let shown = |name: &str, caption: &str, width| Shown {
             name: name.into(),
@@ -1172,7 +1531,7 @@ mod tests {
         assert_eq!(
             marks,
             [
-                "![海《うみ》](海 1.jpg){width=60%}",
+                "![海《うみ》](海 1.jpg){width= 60 %}",
                 "![](a.png)",
                 "![b](b.png)"
             ]
