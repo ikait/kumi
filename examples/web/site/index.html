@@ -154,8 +154,38 @@
         </select>
       </label>
     </div>
+    <div id="page-tools" role="toolbar" aria-label="紙面の編集">
+      <button id="page-undo" type="button" disabled>取り消す</button>
+      <button id="page-redo" type="button" disabled>やり直す</button>
+      <span id="page-hint">紙面を押すと、その場で直せます。</span>
+      <span id="text-tools">
+        <select id="page-kind" aria-label="段落の種類" disabled>
+          <option value="" hidden></option>
+          <option value="text">本文</option><option value="h1">大見出し</option><option value="h2">中見出し</option><option value="h3">小見出し</option>
+          <option value="bullet">箇条書き</option><option value="number">番号付き</option>
+        </select>
+        <button id="page-bold" type="button" aria-pressed="false" disabled>太字</button>
+        <select id="page-color" aria-label="文字の色" disabled>
+          <option value="">文字の色</option>
+          <option>黒</option><option>赤</option><option>青</option><option>緑</option><option>橙</option><option>紫</option><option>茶</option><option>灰</option>
+        </select>
+      </span>
+      <span id="table-tools" hidden>
+        <button data-table="row-add" type="button">行を足す</button>
+        <button data-table="column-add" type="button">列を足す</button>
+        <button data-table="row-remove" type="button">行を消す</button>
+        <button data-table="column-remove" type="button">列を消す</button>
+      </span>
+      <span id="image-tools" hidden>
+        <label>画像の幅 <input id="image-width" type="number" min="5" max="100" step="1"> %</label>
+        <label>説明 <input id="image-caption" type="text"></label>
+        <button id="image-remove" type="button">画像を消す</button>
+      </span>
+    </div>
     <p id="warning" role="alert" hidden></p>
     <div id="pages" tabindex="0" role="group" aria-label="ページの一覧"></div>
+    <!-- 紙面での入力を受け取る、見えない欄。 -->
+    <textarea id="typing" aria-label="紙面の文章" autocomplete="off" autocapitalize="off" spellcheck="false" tabindex="-1"></textarea>
   </section>
 </main>
 <!-- 値を data: の URL に替えると、一つの HTML ファイルとして配れる。 -->
@@ -164,5 +194,6 @@
  "fonts": ["fonts/NotoSerifJP-Regular.otf", "fonts/NotoSerifJP-Bold.otf", "fonts/NotoSansJP-Regular.otf", "fonts/NotoSansJP-Bold.otf"]}
 </script>
 <script src="app.js"></script>
+<script src="edit.js"></script>
 </body>
 </html>

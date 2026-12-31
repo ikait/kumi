@@ -248,6 +248,322 @@ test('表紙、目次、柱、改ページを付け、次に開いたときも�
   await expect(page.locator('[name=cover]')).toBeChecked();
 });
 
+/** 原稿の `text` の始まりにある文字の、画面での位置。`ratio` は、行の向きで文字のどこを押すか。 */
+function spotOf(page, text, ratio = 0.1) {
+  return page.evaluate(([text, ratio]) => {
+    const start = $('text').value.indexOf(text);
+    const spot = spots.find((spot) => spot.start === start);
+    const view = $('pages').children[spot.page];
+    view.scrollIntoView({ block: 'nearest' });
+    const { left, top, width } = view.getBoundingClientRect();
+    const scale = width / sheet.width;
+    const [along, across] = [(spot.along + spot.length * ratio) * scale, spot.across * scale];
+    return sheet.vertical ? [left + across, top + along] : [left + along, top + across];
+  }, [text, ratio]);
+}
+
+/** 原稿を、カーソルのある段落だけ、選択を〔〕で囲んで返す。 */
+const around = (page) => page.evaluate(() => {
+  const text = $('text').value;
+  const { start, end } = selection();
+  const [from, to] = [lineAt(text, start).from, lineAt(text, end).to];
+  return `${text.slice(from, start)}〔${text.slice(start, end)}〕${text.slice(end, to)}`;
+});
+
+const MANUSCRIPT = '# 題名\n　一段落**太字**の漢字《かんじ》です。\n\n二段落目。\n- 項目一\n| 品 | 数 |\n|---|--:|\n| りんご | 3 |\n| なし |  |\n終わり。';
+
+for (const preset of ['booklet', 'report']) {
+  test(`${preset}: 紙面を押して、文字を直接直す`, async ({ page }, info) => {
+    const problems = await ready(page);
+    await page.click(`[data-preset=${preset}]`);
+    await page.fill('#text', MANUSCRIPT);
+    await settled(page);
+    const [previous, next, , down] = preset === 'booklet'
+      ? ['ArrowUp', 'ArrowDown', 'ArrowRight', 'ArrowLeft'] : ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
+
+    // 画面の文字の位置と、原稿の文字が過不足なく対応する。
+    expect(await page.evaluate(() => {
+      const text = $('text').value;
+      const written = [];
+      for (let at = 0; at <= text.length;) {
+        const line = lineAt(text, at);
+        for (const block of line.blocks) written.push(...charsOf(text, block).map(({ start, end }) => `${start}-${end}`));
+        at = line.to + 1;
+      }
+      const shown = spots.filter(({ start, end }) => start < end).map(({ start, end }) => `${start}-${end}`);
+      return written.join() === shown.join();
+    })).toBe(true);
+
+    // 打った文字は、前の文字の書式を引き継ぐ。記号の途中や読みの中には入らない。
+    await page.mouse.click(...await spotOf(page, '太'));
+    await expect(page.locator('.caret')).toHaveCount(1);
+    await page.keyboard.type('あ');
+    await page.keyboard.press(next);
+    await page.keyboard.press(next);
+    await page.keyboard.type('い');
+    expect(await around(page)).toBe('　一段落あ**太字い〔〕**の漢字《かんじ》です。');
+    await settled(page);
+    await page.mouse.click(...await spotOf(page, '字《', 0.8));
+    await page.keyboard.type('を');
+    expect(await around(page)).toBe('　一段落あ**太字い**の漢字《かんじ》を〔〕です。');
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Backspace');
+    expect(await around(page)).toBe('　一段落あ**太字い**の〔〕です。');
+
+    // 改行で段落を分け、書きかけの空の行にもカーソルを出す。PDF には空の行を残さない。
+    await page.keyboard.press('Enter');
+    await page.keyboard.press(previous);
+    await page.keyboard.press('Enter');
+    await settled(page);
+    expect(await around(page)).toBe('　〔〕');
+    await expect(page.locator('.caret')).toHaveCount(1);
+    await savePdf(page, info);
+    expect(await page.evaluate(() => sheet.pages.flatMap(({ spots }) => spots.filter((_, i) => i % 6 === 0 && spots[i] === spots[i + 1])).length)).toBe(1);
+
+    // 段落の先頭で消すと、前の段落につながる。
+    await page.mouse.click(...await spotOf(page, '二段'));
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type('、');
+    expect(await around(page)).toBe('　です。、〔〕二段落目。');
+
+    // 段落をまたいで選び、消し、取り消す。
+    await settled(page);
+    await page.mouse.click(...await spotOf(page, '題'));
+    await page.keyboard.press('Shift+End');
+    await page.keyboard.press(`Shift+${down}`);
+    await page.keyboard.press('Backspace');
+    expect(await page.inputValue('#text')).toMatch(/^# (?!題)/);
+    await page.keyboard.press('ControlOrMeta+z');
+    expect(await page.inputValue('#text')).toMatch(/^# 題名\n/);
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    expect(await page.inputValue('#text')).toMatch(/^# (?!題)/);
+    expect(problems).toEqual([]);
+  });
+}
+
+test('紙面で、日本語入力の途中の文字も組み、確定で一回分の取り消しにする', async ({ page }) => {
+  const problems = await ready(page);
+  await page.fill('#text', MANUSCRIPT);
+  await settled(page);
+  await page.mouse.click(...await spotOf(page, '字**'));
+  // 変換の途中の出来事を、ブラウザーと同じ順で起こす。
+  const compose = (type, data) => page.evaluate(([type, data]) => {
+    if (type !== 'compositionstart') typing.value = ` ${data}`;
+    if (type === 'compositionupdate') typing.dispatchEvent(new InputEvent('input', { isComposing: true, data }));
+    else typing.dispatchEvent(new CompositionEvent(type, { data }));
+  }, [type, data]);
+  await compose('compositionstart', '');
+  for (const text of ['に', 'にほ', 'にほん']) await compose('compositionupdate', text);
+  await settled(page);
+  expect(await around(page)).toBe('　一段落**太にほん〔〕字**の漢字《かんじ》です。');
+  await expect(page.locator('.composing')).toHaveCount(1);
+  await compose('compositionupdate', '日本');
+  await compose('compositionend', '日本');
+  await settled(page);
+  expect(await around(page)).toBe('　一段落**太日本〔〕字**の漢字《かんじ》です。');
+  await expect(page.locator('.composing')).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('#text')).toHaveValue(MANUSCRIPT);
+
+  // 「文章」の欄での変換も、一回で取り消せる。
+  await page.fill('#text', '前');
+  await page.evaluate(async () => {
+    const text = $('text');
+    text.focus();
+    text.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    for (const typed of ['と', 'とうきょう', '東京']) {
+      text.value = `前${typed}`;
+      text.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
+    }
+    text.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('#text')).toHaveValue('前');
+  expect(problems).toEqual([]);
+});
+
+test('紙面の上で、段落の種類、太字、色、表を変える', async ({ page }) => {
+  const problems = await ready(page);
+  await page.click('[data-preset=report]');
+  await page.fill('#text', MANUSCRIPT);
+  await settled(page);
+  await page.mouse.dblclick(...await spotOf(page, 'りんご'));
+  expect(await around(page)).toBe('| 〔りんご〕 | 3 |');
+  await page.waitForTimeout(600);
+  await page.mouse.click(...await spotOf(page, '終わ'), { clickCount: 3 });
+  expect(await around(page)).toBe('〔終わり。〕');
+  await page.click('#page-bold');
+  await expect(page.locator('#page-bold')).toHaveAttribute('aria-pressed', 'true');
+  await page.selectOption('#page-color', '赤');
+  await page.selectOption('#page-kind', 'h2');
+  await expect(page.locator('#text')).toHaveValue(/\n## \[\*\*終わり。\*\*\]\{赤\}$/);
+  // 選んだ文字の置き換えは、一回で取り消せる。次の段落の先頭まで選んでも、その段落は変えない。
+  await page.fill('#text', 'あいう\nえお');
+  await settled(page);
+  await page.mouse.click(...await spotOf(page, 'い'));
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.type('か');
+  await expect(page.locator('#text')).toHaveValue('あかう\nえお');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('#text')).toHaveValue('あいう\nえお');
+  // 書式の変更は、直前に打った文字とは別に取り消す。組み合わせた絵文字は、一度に消す。
+  await settled(page);
+  await page.mouse.click(...await spotOf(page, 'い'));
+  await page.keyboard.type('👩‍💻');
+  await page.keyboard.press('Backspace');
+  await expect(page.locator('#text')).toHaveValue('あいう\nえお');
+  await page.evaluate(() => {
+    insert('x');
+    select(0, 1);
+    toggleBold();
+  });
+  await expect(page.locator('#text')).toHaveValue('**あ**xいう\nえお');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('#text')).toHaveValue('あxいう\nえお');
+  // カーソルを動かした後に打った文字も、別に取り消す。
+  await page.evaluate(() => {
+    select(2);
+    insert('y');
+    select(0);
+    insert('z');
+  });
+  await expect(page.locator('#text')).toHaveValue('zあxyいう\nえお');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('#text')).toHaveValue('あxyいう\nえお');
+  await page.fill('#text', 'あいう\nえお');
+
+  await settled(page);
+  await page.mouse.click(...await spotOf(page, 'あ'));
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowRight');
+  await page.selectOption('#page-kind', 'h2');
+  await expect(page.locator('#text')).toHaveValue('## あいう\nえお');
+
+  await page.fill('#text', MANUSCRIPT.replace('終わり。', '## [**終わり。**]{赤}'));
+  await settled(page);
+  await page.waitForTimeout(600);
+  await page.mouse.click(...await spotOf(page, '終わ'), { clickCount: 3 });
+  await page.selectOption('#page-color', '黒');
+  await page.click('#page-bold');
+  await expect(page.locator('#text')).toHaveValue(/\n## 終わり。$/);
+
+  await settled(page);
+  await page.mouse.click(...await spotOf(page, '3 |'));
+  await expect(page.locator('#table-tools')).toBeVisible();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('5|');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('かき');
+  await expect(page.locator('#text')).toHaveValue(/\| なし \| 5\\\| \|\n\| かき \|  \|\n/);
+  await page.click('[data-table=column-add]');
+  await page.click('[data-table=row-remove]');
+  await expect(page.locator('#text')).toHaveValue(/\| 品 \|  \| 数 \|\n\|---\|---\|--:\|\n\| りんご \|  \| 3 \|\n\| なし \|  \| 5\\\| \|\n## 終わり。$/);
+  await settled(page);
+  await expect(page.locator('#warning')).toBeHidden();
+
+  // 選んだセルで Enter を押しても、中身は消えない。
+  await page.fill('#text', '| 甲 | 乙 |\n| 丙 | 丁 |\n**前後**');
+  await settled(page);
+  await page.mouse.click(...await spotOf(page, '甲'));
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  expect(await around(page)).toBe('| 丙 | 〔丁〕 |');
+  await expect(page.locator('#text')).toHaveValue(/乙/);
+
+  // 太字の途中に何行も貼り付けても、書式の記号は段落ごとに閉じる。
+  await page.mouse.click(...await spotOf(page, '後'));
+  await page.evaluate(() => insert('一行目\n[二]{赤}行目'));
+  await expect(page.locator('#text')).toHaveValue(/\n\*\*前\*\*一行目\n\[二\]\{赤\}行目\*\*後\*\*$/);
+
+  // 二行目より後の「---」は、そろえ方ではなくセルの文字として扱う。
+  await page.fill('#text', '| 項目 |\n|---|\n| --- |\n| 終了 |');
+  await settled(page);
+  await page.mouse.click(...await spotOf(page, '--- |'));
+  await page.keyboard.press('Delete');
+  await expect(page.locator('#text')).toHaveValue('| 項目 |\n|---|\n| -- |\n| 終了 |');
+
+  // 文章の欄に移ると、紙面の編集を終える。
+  await page.click('#text');
+  await expect(page.locator('.caret')).toHaveCount(0);
+  await expect(page.locator('#page-bold')).toBeDisabled();
+  expect(problems).toEqual([]);
+});
+
+test('ルビの一部と、ページをまたぐ表の見出しを、紙面で直す', async ({ page }) => {
+  const problems = await ready(page);
+  await page.click('[data-preset=report]');
+  await page.fill('#text', '東京《とうきょう》へ');
+  await settled(page);
+  await page.mouse.click(...await spotOf(page, '東'));
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.click('#page-bold');
+  await expect(page.locator('#text')).toHaveValue('**東京《とうきょう》**へ');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#text')).toHaveValue('**東《とうきょう》**\n**京**へ');
+
+  // 半角の「|」で始めたルビの前にも、カーソルを出す。
+  await page.fill('#text', '|abc《えーびーしー》です。');
+  await settled(page);
+  await page.mouse.click(...await spotOf(page, 'abc'));
+  expect(await around(page)).toBe('〔〕|abc《えーびーしー》です。');
+  await expect(page.locator('.caret')).toHaveCount(1);
+
+  await page.fill('#text', `| 品名 | 数 |\n|---|--:|\n${Array.from({ length: 80 }, (_, i) => `| 品${i} | ${i} |`).join('\n')}`);
+  await settled(page);
+  expect(await page.locator('.page').count()).toBeGreaterThan(1);
+  await page.mouse.click(...await spotOf(page, '品3 '));
+  await expect(page.locator('.caret')).toHaveCount(1);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.type('あ');
+  expect(await around(page)).toBe('| あ〔〕品4 | 4 |');
+  // 次のページの最初の行から上に動くと、繰り返した見出しを飛ばして前のページに移る。
+  await settled(page);
+  const first = await page.evaluate(() => {
+    const row = rows.find((row) => row.page === 1 && !row.repeated);
+    select(row.spots[0].start);
+    return Number($('text').value.slice(row.spots[0].start).match(/\d+/)[0]);
+  });
+  await page.keyboard.press('ArrowUp');
+  expect(await around(page)).toContain(`品${first - 1} |`);
+  expect(problems).toEqual([]);
+});
+
+test('紙面の画像を選び、端を動かして大きさを変える', async ({ page }) => {
+  const problems = await ready(page);
+  for (const preset of ['report', 'booklet']) {
+    await page.click(`[data-preset=${preset}]`);
+    await page.fill('#text', '本文です。');
+    await page.setInputFiles('#image-file', { name: '写真.jpg', mimeType: 'image/jpeg', buffer: await picture(page, 'image/jpeg') });
+    await expect(page.locator('#text')).toHaveValue(/写真/);
+    await settled(page);
+    const middle = await page.evaluate(() => {
+      const [, , [x, y, width, height]] = sheet.pages[0].frames[0];
+      const { left, top, width: shown } = $('pages').children[0].getBoundingClientRect();
+      const scale = shown / sheet.width;
+      return [left + (x + width / 2) * scale, top + (y + height / 2) * scale];
+    });
+    await page.mouse.click(...middle);
+    const before = await page.locator('.picked').boundingBox();
+    const [right, bottom] = [before.x + before.width, before.y + before.height];
+    await page.mouse.move(right, bottom);
+    await page.mouse.down();
+    await page.mouse.move(right - before.width / 4, bottom - before.height / 4, { steps: 3 });
+    await page.mouse.up();
+    await settled(page);
+    await expect(page.locator('#text')).toHaveValue(/\{width=\d+%\}$/);
+    const after = await page.locator('.picked').boundingBox();
+    expect(Math.abs(after.width / before.width - 0.5)).toBeLessThan(0.05);
+    await page.fill('#image-caption', '説明の文');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#text')).toHaveValue(/!\[説明の文\]/);
+    await expect(page.locator('#typing')).toBeFocused();
+    await page.keyboard.press('Delete');
+    await expect(page.locator('#text')).toHaveValue('本文です。');
+  }
+  expect(problems).toEqual([]);
+});
+
 test('使えない設定は理由を示し、直すと元に戻る', async ({ page }) => {
   await ready(page);
   await page.fill('[name=marginSide]', '100');
