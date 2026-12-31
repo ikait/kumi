@@ -617,15 +617,18 @@ impl Grid {
         self.rows[rows].iter().map(|row| row.extent).sum()
     }
 
-    /// `at` の行の前後にまたがるセルの、始まりと終わりの行と、文章の長さ。
-    fn spanning(&self, at: usize) -> impl Iterator<Item = (usize, usize, f32)> + '_ {
-        let rows = self.rows[..at].iter().enumerate();
-        rows.flat_map(move |(first, row)| {
-            let cells = row.cells.iter().map(move |(_, cell)| cell);
-            cells
-                .map(move |cell| (first, first + cell.rows, cell.extent))
-                .filter(move |(_, end, _)| *end > at)
-        })
+    /// 行の境目ごとの、前後にまたがるセル。始まりと終わりの行と、文章の長さを並べる。
+    fn spanning(&self) -> Vec<Vec<(usize, usize, f32)>> {
+        let mut spanning = vec![vec![]; self.rows.len() + 1];
+        for (first, row) in self.rows.iter().enumerate() {
+            for (_, cell) in &row.cells {
+                let end = first + cell.rows;
+                for held in &mut spanning[(first + 1).min(end)..end] {
+                    held.push((first, end, cell.extent));
+                }
+            }
+        }
+        spanning
     }
 
     /// ページの境目で分けない行のまとまり。小さな表は全体を、大きな表は最初と最後の二行ずつを離さない。
@@ -638,14 +641,23 @@ impl Grid {
         if extent(0, count) < room * WHOLE_TABLE {
             return vec![(0, count)];
         }
-        let clean = |at: usize| self.spanning(at).next().is_none();
+        let spanning = self.spanning();
+        let clean = |at: usize| spanning[at].is_empty();
         // 分けたどちらの側にも、結合したセルの文章が収まる。
         let splits = |first: usize, at: usize| {
-            self.spanning(at).all(|(start, end, needed)| {
+            spanning[at].iter().all(|&(start, end, needed)| {
                 let before = self.rows_extent(start.max(first)..at);
                 before.min(self.rows_extent(at..end)) + 0.01 >= needed
             })
         };
+        // その行から後を、ページに収まるまとまりだけに分けられる。
+        let mut fits = vec![false; count + 1];
+        fits[count] = true;
+        for first in (0..count).rev() {
+            fits[first] = (first + 1..=count)
+                .take_while(|&at| extent(first, at) <= room)
+                .any(|at| fits[at] && splits(first, at));
+        }
         let mut groups = vec![];
         let mut first = 0;
         while first < count {
@@ -658,7 +670,10 @@ impl Grid {
             };
             let whole = (end..count).find(|&at| clean(at)).unwrap_or(count);
             let end = if extent(first, whole) > room * WHOLE_TABLE {
-                (end..whole).find(|&at| splits(first, at)).unwrap_or(whole)
+                let good =
+                    |at: &usize| fits[*at] && extent(first, *at) <= room && splits(first, *at);
+                let mut ends = (end..whole).chain(first + 1..end);
+                ends.find(good).unwrap_or(whole)
             } else {
                 whole
             };

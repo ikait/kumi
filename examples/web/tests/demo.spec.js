@@ -536,6 +536,17 @@ test('紙面の上で、表の列の幅を変え、セルをつなぐ', async ({
   // 道具が増えても、押した紙面は動かない。
   const top = () => page.evaluate(() => Math.round($('pages').firstElementChild.getBoundingClientRect().top));
   const shown = await top();
+  // 操作しない間は、印を描き直さない。
+  expect(await page.evaluate(async () => {
+    const wait = (time) => new Promise((done) => { setTimeout(done, time); });
+    await wait(200);
+    let changes = 0;
+    const watch = new MutationObserver((list) => { changes += list.length; });
+    watch.observe($('pages'), { subtree: true, childList: true, attributes: true });
+    await wait(300);
+    watch.disconnect();
+    return changes;
+  })).toBe(0);
   await page.mouse.click(...await spotOf(page, '終わり'));
   await expect(page.locator('#table-tools')).toBeHidden();
   expect(await top()).toBe(shown);
@@ -782,6 +793,12 @@ for (const direction of ['horizontal', 'vertical']) {
   });
 }
 
+test('見出しがなくても、囲みの題名を組める', async ({ page }) => {
+  await ready(page);
+  const needed = await page.evaluate(() => ['[囲み] 題名\n中。\n[囲み終わり]', '中。'].map((text) => bundledFonts({ ...engineOptions(readForm()), text, cover: false, contents: false }).length));
+  expect(needed).toEqual([2, 1]);
+});
+
 test('囲みの始まりと終わりを、紙面での編集で壊さない', async ({ page }) => {
   const problems = await ready(page);
   await page.click('[data-preset=report]');
@@ -982,9 +999,17 @@ test('グラフを加えて数値を直し、紙面の上でも選んで変え�
   await expect(text).toHaveValue(`${table}\n[棒グラフ]\n${table}\n終わり`);
   await settled(page);
 
+  // つないだセルは、グラフの一行の見出しと、一つずつの数値に直す。
+  await page.fill('#text', '| 月 | 来館者 | < |\n| ^ | 本館 | 分館 |\n|---|--:|--:|\n| 4月 | 3 | < |\n終わり');
+  await page.evaluate(() => $('text').setSelectionRange(4, 4));
+  await page.click('#add-chart');
+  await page.click('#chart-close');
+  await expect(text).toHaveValue(/\n\[棒グラフ\]\n\| 月 \| 本館 \| 分館 \|\n\|---\|--:\|--:\|\n\| 4月 \| 3 \| +\|\n終わり$/);
+
   // 見出しを示す行がない表でも、題名を変えるだけでは数値を失わない。
   for (const [rows, kept] of [
     ['| 4月 | １００ |\n| 5月 | ２００ |', '|  |  |\n|---|--:|\n| 4月 | １００ |\n| 5月 | ２００ |'],
+    ['| 組 | 数 |\n|---|--:|\n| < | 10 |\n| \\^ | 20 |', '| 組 | 数 |\n|---|--:|\n| < | 10 |\n| ^ | 20 |'],
     ['| 月 | 売上2025 |\n| 4月 | 100 |', '| 月 | 売上2025 |\n|---|--:|\n| 4月 | 100 |'],
   ]) {
     await page.fill('#text', `[棒グラフ] 題名\n${rows}`);

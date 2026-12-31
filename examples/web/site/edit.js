@@ -290,6 +290,8 @@ function lineAt(text, at) {
 }
 
 const isJoin = (content) => content === '<' || content === '^';
+/** つなぐ記号と同じ文字だけのセル。 */
+const MARK_TEXT = /^\\([<^])$/;
 
 /** 最後に調べた表。行ごとに調べ直さないよう、残しておく。 */
 let joinedTable = { text: null };
@@ -543,34 +545,31 @@ function overlay(page, kind, rect) {
   return element;
 }
 
+/** 紙面を送れるように、下に足した余白。 */
+let addedSpace = 0;
+
 /** 道具の段が増減しても、見えている紙面を動かさない。 */
 function keepInView(change) {
   const pages = $('pages');
   const top = () => pages.firstElementChild?.getBoundingClientRect().top ?? 0;
   const before = top();
   change();
-  if (top() !== before) pages.scrollTop += top() - before;
-  if (top() !== before) document.scrollingElement.scrollTop += top() - before;
-  const kept = pages.style.paddingBottom;
-  const settle = (padding) => {
-    const at = pages.scrollTop;
-    pages.style.paddingBottom = padding;
-    pages.scrollTop = at;
-  };
-  if (top() - before > 1) {
+  const moved = () => top() - before;
+  if (moved()) pages.scrollTop += moved();
+  if (moved()) document.scrollingElement.scrollTop += moved();
+  const own = () => parseFloat(getComputedStyle(pages).paddingBottom) - addedSpace;
+  if (moved() > 1) {
     // 紙面が短くて送れないときは、下に余白を足して送る。
-    const padding = parseFloat(getComputedStyle(pages).paddingBottom);
-    const bottom = pages.lastElementChild.getBoundingClientRect().bottom + padding;
+    const bottom = pages.lastElementChild.getBoundingClientRect().bottom + own() + addedSpace;
     const spare = Math.max(pages.getBoundingClientRect().bottom - bottom, 0);
-    settle(`${padding + spare + top() - before}px`);
-    pages.scrollTop += top() - before;
-  } else if (kept) {
-    // 要らなくなった余白を除く。紙面が動くなら残す。
-    settle('');
-    if (Math.abs(top() - before) > 1) {
-      settle(kept);
-      pages.scrollTop += top() - before;
-    }
+    const padding = own();
+    addedSpace += spare + moved();
+    pages.style.paddingBottom = `${padding + addedSpace}px`;
+    pages.scrollTop += moved();
+  } else if (addedSpace && pages.scrollTop <= pages.scrollHeight - addedSpace - pages.clientHeight) {
+    // 余白がなくても紙面が動かなくなったら、除く。
+    addedSpace = 0;
+    pages.style.paddingBottom = '';
   }
 }
 
@@ -1104,7 +1103,7 @@ function changeTable(action, column) {
   } else {
     const wide = joinedSpan(table, span, action === 'join-column' ? 'column' : 'row');
     if (!wide) return;
-    const texts = [...new Set(cellsIn(grid, wide))].map(({ raw }) => raw.trim().replace(/^\\([<^])$/, '$1')).filter(Boolean);
+    const texts = [...new Set(cellsIn(grid, wide))].map(({ raw }) => raw.trim().replace(MARK_TEXT, '$1')).filter(Boolean);
     cell = { raw: ` ${texts.join(' ')} ` };
     fillSpan(grid, wide, () => cell);
   }
@@ -1643,7 +1642,7 @@ function openChart(at) {
   const [mark, kind, wide] = head.raw.match(CHART);
   $('chart-kind').value = kind ?? wide;
   $('chart-title').value = head.raw.slice(mark.length).replace(CHART_WIDTH, '').trim();
-  const cells = rows.map(({ raw }) => cellsOf(raw).map((cell) => (isJoin(cell.trim()) ? '' : cell.trim().replaceAll('\\|', '|'))));
+  const cells = rows.map(({ raw }) => cellsOf(raw).map((cell) => cell.trim().replace(MARK_TEXT, '$1').replaceAll('\\|', '|')));
   const ruled = cells.length > 1 && Boolean(readRule(rows[1].raw));
   if (ruled) cells.splice(1, 1);
   // 見出しのない表には、系列の名前を書く行を加える。
@@ -1771,6 +1770,16 @@ $('chart-grid').addEventListener('paste', (event) => {
   }, [row, column]);
 });
 
+/** グラフにする表の行。グラフではセルをつなげず、見出しも一行なので、それに合わせる。 */
+function plainRows(lines) {
+  const { head, rule, grid, spans } = readTable(lines);
+  if (head < 2 && [...spans.values()].every(([top, left, bottom, right]) => top === bottom && left === right)) return lines.map(({ raw }) => raw).join('\n');
+  const isFirst = (cell, r, c) => spans.get(cell)[0] === r && spans.get(cell)[1] === c;
+  const written = grid.map((row, r) => `|${row.map((cell, c) => (r < head || isFirst(cell, r, c) ? cell.raw : '  ')).join('|')}|`);
+  if (!rule) return written.join('\n');
+  return [...written.slice(Math.max(head - 1, 0), head), `|${rule.map(({ mark }) => mark).join('|')}|`, ...written.slice(head)].join('\n');
+}
+
 /** カーソルのあるグラフを開く。表の中では、その表からグラフを作る。どちらでもなければ、見本の数値で始める。 */
 $('add-chart').addEventListener('click', () => {
   const text = $('text').value;
@@ -1778,7 +1787,7 @@ $('add-chart').addEventListener('click', () => {
   if (chartAt(text, at)) return openChart(at);
   const line = lineAt(text, at);
   const inside = line.kind === 'table' || line.kind === 'rule';
-  const rows = inside ? tableLines(text, line).map(({ raw }) => raw).join('\n') : '| 項目 | 数 |\n|---|--:|\n| 一つ目 | 30 |\n| 二つ目 | 45 |\n| 三つ目 | 25 |';
+  const rows = inside ? plainRows(tableLines(text, line)) : '| 項目 | 数 |\n|---|--:|\n| 一つ目 | 30 |\n| 二つ目 | 45 |\n| 三つ目 | 25 |';
   if (inside) $('text').setSelectionRange(tableLines(text, line).at(-1).to, tableLines(text, line).at(-1).to);
   const start = rawAt(text, $('text').selectionEnd).to;
   insertLines(`[棒グラフ]\n${rows}`);

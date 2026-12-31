@@ -396,6 +396,14 @@ fn long_joined_cells_continue_on_the_next_page() {
             (73, 1)
         );
     }
+    // 早く分けると残りが一ページに収まらない表では、どのまとまりも収まる位置で分ける。
+    let text = rows(&"長".repeat(1400), 39);
+    let look = json!({ "vertical": false, "width": 297., "height": 210. });
+    let joined = pages(&text, look).unwrap();
+    assert_eq!(joined.len(), 2);
+    for page in &joined {
+        assert_eq!(page.matches('長').count(), 1400);
+    }
     // 短い結合は、ページの境目で分けない。
     for lines in 0..12 {
         let text = "文。\n".repeat(lines * 2) + &rows("短い組", 4).repeat(12);
