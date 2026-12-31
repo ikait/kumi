@@ -105,6 +105,8 @@ function writeInline(chars, cell = false) {
   const dots = (list) => groups(list, 'dots', wrap('《《', () => '》》', letters));
   const bold = (list) => groups(list, 'bold', wrap('**', () => '**', dots));
   groups(chars, 'color', wrap('[', (color) => `]{${color}}`, bold));
+  // セルをつなぐ記号と同じ文字だけのセルは、文字であることを示す。
+  if (cell && isJoin(text)) return { text: `\\${text}`, at: (index) => (index ? 2 : 0) };
   return { text, at: (index) => (index ? ends[index - 1] : start) };
 }
 
@@ -173,11 +175,30 @@ const isTableRow = (raw) => {
   return row.length > 2 && row.startsWith('|') && row.endsWith('|') && !row.endsWith('\\|');
 };
 
-/** `from` から始まる行が、表の二行目にある。そろえ方を示せるのは、この行に限る。 */
-function isSecondRow(text, from) {
-  const previous = (end) => (end < 0 ? '' : text.slice(end ? text.lastIndexOf('\n', end - 1) + 1 : 0, end));
-  const first = previous(from - 1);
-  return isTableRow(first) && !isTableRow(previous(from - 2 - first.length));
+const RULE_CELL = /^\s*(:*-+:*)\s*(?:(\d+(?:\.\d*)?|\.\d+)\s*[%％]\s*)?$/;
+const cellsOf = (raw) => raw.trim().slice(1, -1).split(/(?<!\\)\|/);
+
+/** 見出しとの境の行を、そろえ方と幅の並びにする。 */
+function readRule(raw) {
+  const cells = cellsOf(raw).map((cell) => cell.match(RULE_CELL));
+  return cells.every((cell) => cell && !(cell[2] > 100)) ? cells.map(([, mark, width]) => ({ mark, width: Number(width) || null })) : null;
+}
+
+/** `from` から始まる行が、見出しとの境にある。engine/src/markup.rs の `rule_row` と同じ決まりにする。 */
+function isRuleRow(text, from) {
+  const long = (rule) => rule?.every(({ mark }) => mark.length > 2);
+  const { raw, to } = rawAt(text, from);
+  const rule = readRule(raw);
+  if (!rule) return false;
+  const above = [];
+  for (let at = from; at > 0;) {
+    const line = rawAt(text, at - 1);
+    if (!isTableRow(line.raw)) break;
+    above.unshift(readRule(line.raw));
+    at = line.from;
+  }
+  if (!above.length) return long(rule) && to < text.length && isTableRow(rawAt(text, to + 1).raw);
+  return (above.length === 1 || long(rule)) && !above.some((rule, i) => (i === 1 ? rule : long(rule)));
 }
 
 const rawAt = (text, at) => {
@@ -242,17 +263,20 @@ function lineAt(text, at) {
     // グラフの数値は紙面にそのまま出ないので、紙面の上では編集しない。
     line.kind = 'data';
   } else if (isTableRow(raw)) {
-    line.kind = /^\|(\s*:*-+:*\s*\|)+$/.test(trimmed) && isSecondRow(text, from) ? 'rule' : 'table';
+    line.kind = isRuleRow(text, from) ? 'rule' : 'table';
     // 列のそろえ方を示す行は、紙面に出ない。
     if (line.kind === 'rule') return line;
     let start = raw.indexOf('|') + 1;
     const last = raw.trimEnd().length;
+    let column = 0;
     for (let i = start; i < last; i++) {
       if (raw[i] !== '|' || raw[i - 1] === '\\') continue;
       const cell = raw.slice(start, i);
       const content = cell.trim();
       const begin = content ? start + cell.indexOf(content) : start + (cell.startsWith(' ') ? 1 : 0);
-      block(begin, begin + content.length, { column: line.blocks.length });
+      // ほかのセルとつないだ記号は、紙面に出ない。つなげなかった記号は、文字として出る。
+      if (!isJoin(content) || !isJoined(text, from, column)) block(begin, begin + content.length, { column });
+      column++;
       start = i + 1;
     }
   } else if (imagesIn(raw)) {
@@ -265,6 +289,75 @@ function lineAt(text, at) {
   return line;
 }
 
+const isJoin = (content) => content === '<' || content === '^';
+/** つなぐ記号と同じ文字だけのセル。 */
+const MARK_TEXT = /^\\([<^])$/;
+
+/** 最後に調べた表。行ごとに調べ直さないよう、残しておく。 */
+let joinedTable = { text: null };
+
+/** `from` から始まる行の `column` 番目のセルが、ほかのセルとつながっている。 */
+function isJoined(text, from, column) {
+  if (joinedTable.text !== text || !joinedTable.places.has(from)) {
+    let line = rawAt(text, from);
+    while (line.from) {
+      const above = rawAt(text, line.from - 1);
+      if (!isTableRow(above.raw)) break;
+      line = above;
+    }
+    const places = new Map();
+    const rows = [];
+    let head = 0;
+    for (; isTableRow(line.raw); line = rawAt(text, line.to + 1)) {
+      if (isRuleRow(text, line.from)) head = rows.length;
+      else {
+        places.set(line.from, rows.length);
+        rows.push(cellsOf(line.raw));
+      }
+      if (line.to === text.length) break;
+    }
+    joinedTable = { text, places, ...joinCells(rows, head) };
+  }
+  const { places, grid, spans } = joinedTable;
+  const row = places.get(from);
+  const [top, left] = spans.get(grid[row][column]);
+  return top !== row || left !== column;
+}
+
+/** つないだセルが同じ中身を指す升目と、セルごとの範囲（上、左、下、右の番号）にする。 */
+function joinCells(rows, head, columns = Math.max(...rows.map((row) => row.length))) {
+  const grid = [];
+  rows.forEach((row, r) => {
+    grid.push([]);
+    for (let c = 0; c < columns; c++) {
+      const raw = row[c] ?? ' ';
+      const from = raw.trim() === '<' ? grid[r][c - 1] : raw.trim() === '^' && r !== head ? grid[r - 1]?.[c] : null;
+      grid[r].push(from ?? { raw });
+    }
+  });
+  const spans = spansOf(grid);
+  const counts = new Map();
+  for (const cell of grid.flat()) counts.set(cell, (counts.get(cell) ?? 0) + 1);
+  // 長方形にならない結合は、紙面と同じように、つながない。
+  const broken = new Set([...spans].filter(([cell, [top, left, bottom, right]]) => (bottom - top + 1) * (right - left + 1) !== counts.get(cell)).map(([cell]) => cell));
+  if (!broken.size) return { grid, spans };
+  const kept = grid.map((row, r) => row.map((cell, c) => (broken.has(cell) ? { raw: rows[r][c] ?? ' ' } : cell)));
+  return { grid: kept, spans: spansOf(kept) };
+}
+
+/** セルごとの、上、左、下、右の番号。下と右の番号も範囲に含む。 */
+function spansOf(grid) {
+  const spans = new Map();
+  grid.forEach((row, r) => row.forEach((cell, c) => {
+    const span = spans.get(cell);
+    if (!span) return spans.set(cell, [r, c, r, c]);
+    span[1] = Math.min(span[1], c);
+    span[2] = r;
+    span[3] = Math.max(span[3], c);
+  }));
+  return spans;
+}
+
 const isPlain = ({ line }) => !['table', 'rule', 'image', 'chart', 'box'].includes(line.kind);
 
 function blockAt(text, at) {
@@ -275,6 +368,7 @@ function blockAt(text, at) {
 function charsOf(text, block) {
   const raw = text.slice(block.from, block.to);
   if (block.line.kind !== 'table') return readInline(raw, block.from);
+  if (raw[0] === '\\' && isJoin(raw.slice(1))) return [{ c: raw[1], start: block.from, end: block.to }];
   // `\|` を区切りと読み違えないよう、同じ長さの別の文字に置き換えて読む。
   return readInline(raw.replaceAll('\\|', '\u0001\u0002'), block.from)
     .filter(({ c }) => c !== '\u0002')
@@ -322,7 +416,10 @@ function followText() {
   const starts = (at) => (at >= to ? at + grown : Math.min(at, from));
   const ends = (at) => (at <= from ? at : at >= to ? at + grown : from);
   for (const spot of rows.flatMap(({ spots }) => spots)) [spot.start, spot.end] = [starts(spot.start), ends(spot.end)];
-  for (const { frames, boxes } of sheet.pages) for (const frame of [...frames, ...boxes]) [frame[0], frame[1]] = [starts(frame[0]), ends(frame[1])];
+  for (const { frames, boxes, tables } of sheet.pages) {
+    for (const frame of [...frames, ...boxes]) [frame[0], frame[1]] = [starts(frame[0]), ends(frame[1])];
+    for (const table of tables) table[0] = starts(table[0]);
+  }
   located = text;
 }
 
@@ -414,7 +511,8 @@ function select(anchor, focus = anchor, options = {}) {
   $('text').setSelectionRange(Math.min(anchor, focus), Math.max(anchor, focus), focus < anchor ? 'backward' : 'forward');
   // 書きかけの空の行は、カーソルが離れたら閉じる。
   if (sheet?.held !== undefined && !holdsLine(sheet.held)) changed(0);
-  showSelection(true);
+  // 押した所は見えているので、紙面を送らない。
+  showSelection(!options.still);
 }
 
 const holdsLine = (held) => editing && lineAt($('text').value, $('text').selectionEnd).from === held;
@@ -447,14 +545,32 @@ function overlay(page, kind, rect) {
   return element;
 }
 
+/** 紙面を送れるように、下に足した余白。 */
+let addedSpace = 0;
+
 /** 道具の段が増減しても、見えている紙面を動かさない。 */
 function keepInView(change) {
   const pages = $('pages');
   const top = () => pages.firstElementChild?.getBoundingClientRect().top ?? 0;
   const before = top();
   change();
-  if (top() !== before) pages.scrollTop += top() - before;
-  if (top() !== before) document.scrollingElement.scrollTop += top() - before;
+  const moved = () => top() - before;
+  if (moved()) pages.scrollTop += moved();
+  if (moved()) document.scrollingElement.scrollTop += moved();
+  const own = () => parseFloat(getComputedStyle(pages).paddingBottom) - addedSpace;
+  if (moved() > 1) {
+    // 紙面が短くて送れないときは、下に余白を足して送る。
+    const bottom = pages.lastElementChild.getBoundingClientRect().bottom + own() + addedSpace;
+    const spare = Math.max(pages.getBoundingClientRect().bottom - bottom, 0);
+    const padding = own();
+    addedSpace += spare + moved();
+    pages.style.paddingBottom = `${padding + addedSpace}px`;
+    pages.scrollTop += moved();
+  } else if (addedSpace && pages.scrollTop <= pages.scrollHeight - addedSpace - pages.clientHeight) {
+    // 余白がなくても紙面が動かなくなったら、除く。
+    addedSpace = 0;
+    pages.style.paddingBottom = '';
+  }
 }
 
 function showSelection(reveal = false) {
@@ -468,6 +584,7 @@ function showSelection(reveal = false) {
   if (picked) return showPicked();
   const { start, end, focus } = selection();
   showStory(focus);
+  showColumns();
   const mark = (from, to, kind) => {
     for (let i = spotAfter(from); i < spots.length && spots[i].start < to;) {
       const first = spots[i];
@@ -484,9 +601,16 @@ function showSelection(reveal = false) {
   if (!found) return;
   const caret = overlay(found.spot.page, `caret${start === end ? '' : ' quiet'}`, box(found.spot, found.along, 0, 1.2));
   if (reveal) caret.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  // 変換の候補がカーソルの近くに出るよう、入力を受け取る欄を重ねる。
-  const { left, top } = caret.getBoundingClientRect();
-  Object.assign(typing.style, { left: `${left}px`, top: `${top}px`, writingMode: sheet.vertical ? 'vertical-rl' : 'horizontal-tb' });
+  typing.style.writingMode = sheet.vertical ? 'vertical-rl' : 'horizontal-tb';
+  placeTyping();
+}
+
+/** 変換の候補がカーソルの近くに出るよう、入力を受け取る欄を、カーソルか選んだ枠に重ねる。 */
+function placeTyping() {
+  const mark = $('pages').querySelector('.caret, .picked');
+  if (!mark) return;
+  const { left, top } = mark.getBoundingClientRect();
+  Object.assign(typing.style, { left: `${left}px`, top: `${top}px` });
 }
 
 /** 紙面の位置（pt）に最も近い文字の前後に、カーソルを置く位置を求める。 */
@@ -874,12 +998,24 @@ const toCell = (block) => {
   select(placeIn(text, block, chars, 0), placeIn(text, block, chars, chars.length));
 };
 
+/** カーソルのあるセルの下にある、同じ列を占めるセル。 */
+function cellBelow() {
+  const { found, table: { grid, spans }, span: [, left, bottom] } = gridAt();
+  const lines = found.lines.filter(({ kind }) => kind === 'table');
+  for (const row of grid.slice(bottom + 1)) {
+    const [top, first] = spans.get(row[left]);
+    const block = lines[top].blocks.find(({ column }) => column === first);
+    if (block) return block;
+  }
+  return null;
+}
+
 /** 隣のセルに移る。最後のセルから先に進むと、行を足す。 */
 function moveCell(step, by = 'cell') {
   const { block, lines } = tableAt();
   const cells = lines.filter(({ kind }) => kind === 'table').flatMap(({ blocks }) => blocks);
   const index = cells.findIndex(({ from }) => from === block.from);
-  const target = by === 'cell' ? cells[index + step] : cells.slice(index + 1).find(({ column }) => column === block.column);
+  const target = by === 'cell' ? cells[index + step] : cellBelow();
   if (target) return toCell(target);
   if (step < 0) return;
   if (by === 'cell') return changeTable('row-add', 0);
@@ -888,42 +1024,159 @@ function moveCell(step, by = 'cell') {
   applyEdit(to, to, '\n', to + 1);
 }
 
-const cellsOf = (line) => line.raw.trim().slice(1, -1).split(/(?<!\\)\|/);
+/** 表を、つないだセルが同じ中身を指す升目にする。`head` は見出しの行の数。 */
+function readTable(lines) {
+  const at = lines.findIndex(({ kind }) => kind === 'rule');
+  const head = Math.max(at, 0);
+  const cells = lines.filter(({ kind }) => kind === 'table').map(({ raw }) => cellsOf(raw));
+  const columns = Math.max(...cells.map((row) => row.length), at < 0 ? 0 : cellsOf(lines[at].raw).length);
+  const rule = at < 0 ? null : readRule(lines[at].raw);
+  while (rule && rule.length < columns) rule.push({ mark: '---', width: null });
+  return { head, rule, ...joinCells(cells, head, columns) };
+}
+
+const cellsIn = (grid, [top, left, bottom, right]) => grid.slice(top, bottom + 1).flatMap((row) => row.slice(left, right + 1));
+
+/** 升目を原稿に書き、`focus` のセルにカーソルを移す。 */
+function writeTable({ lines }, { head, rule, grid }, focus) {
+  const seen = new Set();
+  let at = [0, 0];
+  const written = grid.map((row, r) => row.map((cell, c) => {
+    if (seen.has(cell)) return c && row[c - 1] === cell ? ' < ' : ' ^ ';
+    seen.add(cell);
+    if (cell === focus) at = [r, c];
+    // 記号と同じ文字だけのセルは、つなぐ記号と読み違えないようにする。
+    return isJoin(cell.raw.trim()) ? ` \\${cell.raw.trim()} ` : cell.raw;
+  }));
+  const texts = written.map((row) => `|${row.join('|')}|`);
+  if (rule) {
+    texts.splice(head, 0, `|${rule.map(({ mark, width }) => (width ? `${mark} ${width}%` : mark)).join('|')}|`);
+    if (at[0] >= head) at[0]++;
+  }
+  const [from, to] = [lines[0].from, lines.at(-1).to];
+  const start = from + texts.slice(0, at[0]).reduce((sum, line) => sum + line.length + 1, 0);
+  applyEdit(from, to, texts.join('\n'), start);
+  const { blocks } = lineAt($('text').value, start);
+  toCell(blocks.find(({ column }) => column === at[1]) ?? blocks[0]);
+}
+
+/** カーソルのある表の升目と、そのセル。 */
+function gridAt() {
+  const found = tableAt();
+  if (!found) return null;
+  const table = readTable(found.lines);
+  const row = found.lines.slice(0, found.row).filter(({ kind }) => kind === 'table').length;
+  const cell = table.grid[row][found.block.column];
+  return { found, table, cell, span: table.spans.get(cell) };
+}
+
+/** 次の列か行のセルとつないだときの範囲。つなげなければ null を返す。 */
+function joinedSpan({ head, grid, spans }, span, by) {
+  const wide = [...span];
+  wide[by === 'column' ? 3 : 2]++;
+  if (wide[3] >= grid[0].length || wide[2] >= grid.length) return null;
+  // 途中で切れるセルがなくなるまで広げる。
+  for (let before = ''; before !== wide.join();) {
+    before = wide.join();
+    for (const cell of new Set(cellsIn(grid, wide))) {
+      const [top, left, bottom, right] = spans.get(cell);
+      [wide[0], wide[1], wide[2], wide[3]] = [Math.min(wide[0], top), Math.min(wide[1], left), Math.max(wide[2], bottom), Math.max(wide[3], right)];
+    }
+  }
+  return wide[0] < head && wide[2] >= head ? null : wide;
+}
+
+function fillSpan(grid, [top, left, bottom, right], make) {
+  for (let r = top; r <= bottom; r++) for (let c = left; c <= right; c++) grid[r][c] = make(r, c);
+}
 
 function changeTable(action, column) {
-  const table = tableAt();
-  if (!table) return;
-  const { block, lines } = table;
-  let { row } = table;
-  column ??= block.column;
-  let cells = lines.map(cellsOf);
-  const ruled = lines[1]?.kind === 'rule';
-  const count = Math.max(...cells.map((row) => row.length));
-  for (const row of cells) while (row.length < count) row.push(' ');
+  const at = gridAt();
+  if (!at) return;
+  const { found, table, span } = at;
+  let { cell } = at;
+  const { grid, rule } = table;
+  const [top, left, bottom, right] = span;
+  column ??= left;
+  const blank = () => ({ raw: '  ' });
   if (action === 'row-add') {
-    // 見出しの次には、そろえ方の行がある。
-    row += ruled && row === 0 ? 2 : 1;
-    cells.splice(row, 0, Array(count).fill('  '));
+    // 上下のセルがつながっているところでは、足した行のセルもつなぐ。
+    const next = bottom + 1 === table.head ? null : grid[bottom + 1];
+    grid.splice(bottom + 1, 0, grid[bottom].map((cell, c) => (next?.[c] === cell ? cell : blank())));
+    if (bottom + 1 < table.head) table.head++;
+    cell = grid[bottom + 1][column];
   } else if (action === 'column-add') {
-    column++;
-    cells.forEach((cells, i) => cells.splice(column, 0, ruled && i === 1 ? '---' : '  '));
+    for (const row of grid) row.splice(right + 1, 0, row[right + 1] === row[right] ? row[right] : blank());
+    rule?.splice(right + 1, 0, { mark: '---', width: null });
+    cell = grid[top][right + 1];
   } else if (action === 'row-remove') {
-    // 見出しを消すときは、そろえ方の行も消す。
-    cells.splice(row, ruled && row === 0 ? 2 : 1);
-    row = Math.min(row, cells.length - 1);
-    if (ruled && row === 1) row = 0;
+    grid.splice(top, 1);
+    if (top < table.head) table.head--;
+    cell = grid[Math.min(top, grid.length - 1)]?.[left];
+  } else if (action === 'column-remove') {
+    for (const row of grid) row.splice(left, 1);
+    rule?.splice(left, 1);
+    cell = grid[top][Math.min(left, grid[top].length - 1)];
+  } else if (action === 'split') {
+    fillSpan(grid, span, (r, c) => (r === top && c === left ? cell : blank()));
   } else {
-    cells.forEach((cells) => cells.splice(column, 1));
-    column = Math.min(column, count - 2);
+    const wide = joinedSpan(table, span, action === 'join-column' ? 'column' : 'row');
+    if (!wide) return;
+    const texts = [...new Set(cellsIn(grid, wide))].map(({ raw }) => raw.trim().replace(MARK_TEXT, '$1')).filter(Boolean);
+    cell = { raw: ` ${texts.join(' ')} ` };
+    fillSpan(grid, wide, () => cell);
   }
-  const from = lines[0].from;
-  const { to } = lines.at(-1);
-  if (!cells.length || !cells[0].length) return applyEdit(from, Math.min(to + 1, $('text').value.length), '', from);
-  const written = cells.map((row) => `|${row.join('|')}|`);
-  const start = from + written.slice(0, row).reduce((sum, line) => sum + line.length + 1, 0);
-  const text = written.join('\n');
-  applyEdit(from, to, text, start);
-  toCell(lineAt($('text').value, start).blocks[Math.max(column, 0)]);
+  if (cell) return writeTable(found, table, cell);
+  const [from, to] = [found.lines[0].from, found.lines.at(-1).to];
+  applyEdit(from, Math.min(to + 1, $('text').value.length), '', from);
+}
+
+/** 列の幅を、本文の幅に対する割合で決める。null にすると、内容に合わせる。 */
+function setColumns(change) {
+  const { found, table, cell } = gridAt();
+  table.rule ??= table.grid[0].map(() => ({ mark: '---', width: null }));
+  table.rule.forEach((column, i) => { column.width = change(column.width, i); });
+  writeTable(found, table, cell);
+}
+
+/** カーソルのある表の列の境に、つかんで動かせる印を付ける。 */
+function showColumns() {
+  const lines = tableAt()?.lines;
+  if (!lines) return;
+  sheet.pages.forEach(({ tables }, page) => {
+    // 長い表は、一つのページでもいくつかのまとまりに分かれている。
+    for (const table of tables.filter(([start]) => start === lines[0].from)) {
+      const [, [left, top, width, height], edges] = table;
+      edges.forEach((edge, index) => {
+        if (!index) return;
+        const rect = sheet.vertical ? [left, top + edge, width, 0] : [left + edge, top, 0, height];
+        const line = overlay(page, `column-edge${sheet.vertical ? ' down' : ''}`, rect);
+        line.title = '列の幅を変える';
+        line.addEventListener('pointerdown', (event) => {
+          if (!event.button) moveColumn(event, line, page, table, index);
+        });
+      });
+    }
+  });
+}
+
+function moveColumn(event, line, page, [, [left, top], edges, full], index) {
+  const begin = sheet.vertical ? top : left;
+  const share = (edge) => Math.round(edge / full * 100);
+  const shares = edges.map(share);
+  const last = index === edges.length - 1;
+  // どちらの列にも、一字は入る幅を残す。
+  const [low, high] = [shares[index - 1] + 3, last ? 100 : shares[index + 1] - 3];
+  let to = null;
+  follow(event, (move) => {
+    const at = toPoints(move, $('pages').children[page])[sheet.vertical ? 1 : 0] - begin;
+    to = Math.min(Math.max(share(at), low), high);
+    line.style[sheet.vertical ? 'top' : 'left'] = `${(begin + to * full / 100) / (sheet.vertical ? sheet.height : sheet.width) * 100}%`;
+  }, (done) => {
+    if (!done || to === null || low > high) return showSelection();
+    shares[index] = to;
+    setColumns((_, i) => shares[i + 1] - shares[i]);
+  });
 }
 
 // ---- 画像
@@ -950,8 +1203,7 @@ function showPicked() {
   const frame = pickedFrame();
   if (!frame) return;
   const element = overlay(frame.page, `picked${frame.box ? ' free' : ''}`, frame.rect);
-  const { left, top } = element.getBoundingClientRect();
-  Object.assign(typing.style, { left: `${left}px`, top: `${top}px` });
+  placeTyping();
   if (frame.box) element.addEventListener('pointerdown', (event) => event.button || moveFrame(event, frame));
   for (const corner of ['nw', 'ne', 'sw', 'se']) {
     const handle = document.createElement('i');
@@ -1408,8 +1660,8 @@ function openChart(at) {
   const [mark, kind, wide] = head.raw.match(CHART);
   $('chart-kind').value = kind ?? wide;
   $('chart-title').value = head.raw.slice(mark.length).replace(CHART_WIDTH, '').trim();
-  const cells = rows.map(({ raw, from }) => cellsOf({ raw, from }).map((cell) => cell.trim().replaceAll('\\|', '|')));
-  const ruled = cells.length > 1 && cells[1].every((cell) => /^:*-+:*$/.test(cell));
+  const cells = rows.map(({ raw }) => cellsOf(raw).map((cell) => cell.trim().replace(MARK_TEXT, '$1').replaceAll('\\|', '|')));
+  const ruled = cells.length > 1 && Boolean(readRule(rows[1].raw));
   if (ruled) cells.splice(1, 1);
   // 見出しのない表には、系列の名前を書く行を加える。
   else if (cells.length < 2 || cells[0].slice(1).some(isNumber)) cells.unshift(cells[0].map(() => ''));
@@ -1536,6 +1788,16 @@ $('chart-grid').addEventListener('paste', (event) => {
   }, [row, column]);
 });
 
+/** グラフにする表の行。グラフではセルをつなげず、見出しも一行なので、それに合わせる。 */
+function plainRows(lines) {
+  const { head, rule, grid, spans } = readTable(lines);
+  if (head < 2 && [...spans.values()].every(([top, left, bottom, right]) => top === bottom && left === right)) return lines.map(({ raw }) => raw).join('\n');
+  const isFirst = (cell, r, c) => spans.get(cell)[0] === r && spans.get(cell)[1] === c;
+  const written = grid.map((row, r) => `|${row.map((cell, c) => (r < head || isFirst(cell, r, c) ? cell.raw : '  ')).join('|')}|`);
+  if (!rule) return written.join('\n');
+  return [...written.slice(Math.max(head - 1, 0), head), `|${rule.map(({ mark }) => mark).join('|')}|`, ...written.slice(head)].join('\n');
+}
+
 /** カーソルのあるグラフを開く。表の中では、その表からグラフを作る。どちらでもなければ、見本の数値で始める。 */
 $('add-chart').addEventListener('click', () => {
   const text = $('text').value;
@@ -1543,7 +1805,7 @@ $('add-chart').addEventListener('click', () => {
   if (chartAt(text, at)) return openChart(at);
   const line = lineAt(text, at);
   const inside = line.kind === 'table' || line.kind === 'rule';
-  const rows = inside ? tableLines(text, line).map(({ raw }) => raw).join('\n') : '| 項目 | 数 |\n|---|--:|\n| 一つ目 | 30 |\n| 二つ目 | 45 |\n| 三つ目 | 25 |';
+  const rows = inside ? plainRows(tableLines(text, line)) : '| 項目 | 数 |\n|---|--:|\n| 一つ目 | 30 |\n| 二つ目 | 45 |\n| 三つ目 | 25 |';
   if (inside) $('text').setSelectionRange(tableLines(text, line).at(-1).to, tableLines(text, line).at(-1).to);
   const start = rawAt(text, $('text').selectionEnd).to;
   insertLines(`[棒グラフ]\n${rows}`);
@@ -1626,7 +1888,7 @@ function selectAround(at, whole) {
       count += length;
     }
   }
-  select(placeIn(text, block, chars, from), placeIn(text, block, chars, to));
+  select(placeIn(text, block, chars, from), placeIn(text, block, chars, to), { still: true });
 }
 
 // ---- 操作の受け取り
@@ -1678,7 +1940,7 @@ function press(event, page, extend) {
   if (!found && inside?.[3]) enterStory(inside[0]);
   if (!found) return false;
   pending = null;
-  select(extend ? selection().anchor : found.at, found.at, found);
+  select(extend ? selection().anchor : found.at, found.at, { ...found, still: true });
   return true;
 }
 
@@ -1714,7 +1976,8 @@ function left() {
 }
 typing.addEventListener('blur', left);
 $('page-tools').addEventListener('focusout', left);
-$('pages').addEventListener('scroll', () => { if (editing) showSelection(); });
+// 印は紙面と一緒に動くので、描き直さない。描き直すと、つかんでいる印が消える。
+$('pages').addEventListener('scroll', () => { if (editing) placeTyping(); });
 $('pages').addEventListener('keydown', (event) => {
   if (event.key !== 'Enter' || event.target !== $('pages') || !spots.length) return;
   event.preventDefault();
@@ -1861,6 +2124,7 @@ function showTools() {
   for (const field of $('text-tools').querySelectorAll('select, button')) field.disabled = !active;
   $('page-undo').disabled = past.now <= 0;
   $('page-redo').disabled = past.now >= past.texts.length - 1;
+  if (table) showTableTools();
   if (frame?.box) showFrameTools(frame);
   else if (frame) {
     if (document.activeElement !== $('image-caption')) $('image-caption').value = readImageMark(frame)[1] ?? '';
@@ -1872,6 +2136,20 @@ function showTools() {
   const known = ['text', 'h1', 'h2', 'h3', 'bullet', 'number'].includes(line.kind);
   $('page-kind').value = known ? line.kind : '';
   $('page-kind').hidden = !known;
+}
+
+function showTableTools() {
+  const { table, span } = gridAt();
+  const [top, left, bottom, right] = span;
+  const [column, row] = sheet.vertical ? ['下', '左'] : ['右', '下'];
+  const button = (action) => $('table-tools').querySelector(`[data-table=${action}]`);
+  button('join-column').textContent = `${column}とつなぐ`;
+  button('join-row').textContent = `${row}とつなぐ`;
+  button('join-column').disabled = !joinedSpan(table, span, 'column');
+  button('join-row').disabled = !joinedSpan(table, span, 'row');
+  button('split').disabled = top === bottom && left === right;
+  const field = $('column-width');
+  if (document.activeElement !== field) field.value = table.rule?.[left].width ?? '';
 }
 
 const tool = (id, type, action) => $(id).addEventListener(type, (event) => {
@@ -1913,6 +2191,11 @@ for (const key of ['width', 'height']) tool(`frame-${key}`, 'change', ({ value }
 tool('frame-full', 'click', () => changeFrame({ full: true }));
 tool('frame-return', 'click', returnFrame);
 tool('frame-remove', 'click', removePicked);
+tool('column-width', 'change', ({ value }) => {
+  const at = gridAt();
+  const width = Number(value) > 0 ? Math.min(Math.max(Number(value), 1), 100) : null;
+  if (at) setColumns((before, i) => (i === at.span[1] ? width : before));
+});
 for (const button of $('table-tools').querySelectorAll('[data-table]')) button.addEventListener('click', () => { changeTable(button.dataset.table); startEditing(); });
 
 /** 組み直した後に呼ぶ。 */

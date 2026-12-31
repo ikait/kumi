@@ -278,6 +278,8 @@ pub struct Page {
     pub overflow: Vec<String>,
     /// 列が狭く、語の途中で改行した表がある。
     pub narrow_table: bool,
+    /// つなげられない結合の記号を書いた表がある。
+    pub broken_table: bool,
     /// 段の最後に残り、続く本文と離れた見出し。
     pub stranded: Vec<String>,
     /// 紙面に出す番号。表紙と、その裏の白いページにはない。
@@ -286,6 +288,20 @@ pub struct Page {
     pub links: Vec<([f32; 4], usize)>,
     /// 本文、表、画像の説明の文字が占める場所。`Options::spots` を指定したときだけ入る。
     pub spots: Vec<Spot>,
+    /// 表の場所。`Options::spots` を指定したときだけ入る。
+    pub tables: Vec<Tabled>,
+}
+
+/// 紙面の上の表。ページをまたぐ表は、ページごとに分ける。
+#[derive(Clone, Debug)]
+pub struct Tabled {
+    /// 原稿の中の始まり。
+    pub start: u32,
+    pub rect: [f32; 4],
+    /// 表の始まりから、列の境までの長さ。最初は 0、最後は表の幅になる。
+    pub edges: Vec<f32>,
+    /// 表が使える幅。列の幅の割合は、これに対するもの。
+    pub full: f32,
 }
 
 impl Page {
@@ -295,7 +311,8 @@ impl Page {
         glyphs.for_each(|glyph| (glyph.x, glyph.y) = (glyph.x + dx, glyph.y + dy));
         let rects = (self.rules.iter_mut().map(|rule| &mut rule.0))
             .chain(self.images.iter_mut().map(|image| &mut image.rect))
-            .chain(self.spots.iter_mut().map(|spot| &mut spot.rect));
+            .chain(self.spots.iter_mut().map(|spot| &mut spot.rect))
+            .chain(self.tables.iter_mut().map(|table| &mut table.rect));
         rects.for_each(|rect| (rect[0], rect[1]) = (rect[0] + dx, rect[1] + dy));
         for step in self.shapes.iter_mut().flat_map(|shape| &mut shape.steps) {
             match step {
@@ -319,7 +336,9 @@ impl Page {
         self.troubles.extend(other.troubles);
         self.overflow.extend(other.overflow);
         self.spots.extend(other.spots);
+        self.tables.extend(other.tables);
         self.narrow_table |= other.narrow_table;
+        self.broken_table |= other.broken_table;
     }
 }
 

@@ -55,7 +55,7 @@ function chooseFonts(fonts, { body, heading = 'same', latin = 'same' }) {
 function bundledFonts(options) {
   const [body, heading] = [options.sans, options.sansHeadings ?? options.sans].map((sans) => (sans ? 2 : 0));
   const needed = new Set([body]);
-  if (options.cover || options.contents || /^#{1,3}[ 　]/m.test(options.text)) needed.add(heading + 1);
+  if (options.cover || options.contents || /^(?:#{1,3}[ 　]|\s*[[［]\s*囲み)/m.test(options.text)) needed.add(heading + 1);
   if (/^\s*\||\*\*/m.test([options.text, options.title, options.subtitle, options.author, options.date].join('\n'))) needed.add(body + 1);
   return [...needed];
 }

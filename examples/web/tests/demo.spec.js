@@ -492,6 +492,149 @@ test('紙面の上で、段落の種類、太字、色、表を変える', async
   expect(problems).toEqual([]);
 });
 
+test('つなげなかった記号も、紙面の上で直せる', async ({ page }) => {
+  const problems = await ready(page);
+  await page.fill('#text', '| 品 | 数 |\n|---|--:|\n| ^ | 丙 |\n| 甲 | < |\n| ^ | 乙 |');
+  await settled(page);
+  await page.mouse.click(...await spotOf(page, '^'));
+  await page.keyboard.press('Tab');
+  expect(await around(page)).toBe('| ^ | 〔丙〕 |');
+  await page.keyboard.press('Shift+Tab');
+  expect(await around(page)).toBe('| 〔^〕 | 丙 |');
+  await page.keyboard.type('丁');
+  await expect(page.locator('#text')).toHaveValue(/\n\| 丁 \| 丙 \|\n/);
+
+
+  // Enter では、つないだセルも含めて、すぐ下のセルに移る。
+  await page.fill('#text', '| 甲 | 乙 |\n| 丙 | < |\n| 丁 | 戊 |');
+  await settled(page);
+  await page.mouse.click(...await spotOf(page, '乙'));
+  await page.keyboard.press('Enter');
+  expect(await around(page)).toBe('| 〔丙〕 | < |');
+  await page.keyboard.press('Enter');
+  expect(await around(page)).toBe('| 〔丁〕 | 戊 |');
+
+  // 記号と同じ文字のセルも、つなぐと文字のまま続く。
+  await page.fill('#text', '| \\< | 乙 |\n| 丙 | 丁 |');
+  await settled(page);
+  await page.mouse.click(...await spotOf(page, '\\<'));
+  await page.click('[data-table=join-column]');
+  await expect(page.locator('#text')).toHaveValue('| < 乙 | < |\n| 丙 | 丁 |');
+  expect(problems).toEqual([]);
+});
+
+test('長い表の下のほうでも、列の境をつかめる', async ({ page }) => {
+  await ready(page);
+  await page.click('[data-preset=report]');
+  await page.fill('#text', `| 品 | 数 |\n|---|--:|\n${'| 甲 | 一 |\n'.repeat(20)}| 終 | 二 |`);
+  await settled(page);
+  await page.mouse.click(...await spotOf(page, '終'));
+  const covers = await page.evaluate(() => {
+    const caret = document.querySelector('.caret').getBoundingClientRect();
+    return [...document.querySelectorAll('.column-edge')].some((edge) => { const { top, bottom } = edge.getBoundingClientRect(); return top < caret.bottom && bottom > caret.top; });
+  });
+  expect(covers).toBe(true);
+});
+
+test('紙面の上で、表の列の幅を変え、セルをつなぐ', async ({ page }, info) => {
+  const problems = await ready(page);
+  const text = page.locator('#text');
+  await page.click('[data-preset=report]');
+  await page.fill('#text', '| 年 | 春 | 秋 |\n|---|--:|--:|\n| 甲 | 一 | 二 |\n| 乙 | 三 | 四 |\n終わり');
+  await settled(page);
+  await page.mouse.click(...await spotOf(page, '春'));
+  // 道具が増えても、押した紙面は動かない。
+  const top = () => page.evaluate(() => Math.round($('pages').firstElementChild.getBoundingClientRect().top));
+  const shown = await top();
+  // 紙面を送っても、つかめる印は残り、入力を受け取る欄はカーソルに付いていく。
+  expect(await page.evaluate(async () => {
+    const edge = document.querySelector('.column-edge');
+    const caret = document.querySelector('.caret');
+    const before = $('pages').scrollTop;
+    $('pages').scrollTop = before - 20;
+    await new Promise((done) => { setTimeout(done, 100); });
+    const apart = Math.abs(document.querySelector('#typing').getBoundingClientRect().top - caret.getBoundingClientRect().top);
+    const kept = edge.isConnected && caret.isConnected;
+    $('pages').scrollTop = before;
+    return { kept, near: apart < 1, sent: before > 0 };
+  })).toEqual({ kept: true, near: true, sent: true });
+  // 操作しない間は、印を描き直さない。
+  expect(await page.evaluate(async () => {
+    const wait = (time) => new Promise((done) => { setTimeout(done, time); });
+    await wait(200);
+    let changes = 0;
+    const watch = new MutationObserver((list) => { changes += list.length; });
+    watch.observe($('pages'), { subtree: true, childList: true, attributes: true });
+    await wait(300);
+    watch.disconnect();
+    return changes;
+  })).toBe(0);
+  await page.mouse.click(...await spotOf(page, '終わり'));
+  await expect(page.locator('#table-tools')).toBeHidden();
+  expect(await top()).toBe(shown);
+  await page.mouse.click(...await spotOf(page, '春'));
+  await page.click('[data-table=join-column]');
+  await expect(text).toHaveValue(/^\| 年 \| 春 秋 \| < \|\n\|---\|--:\|--:\|\n/);
+  // 見出しと本文はつなげない。
+  await expect(page.locator('[data-table=join-row]')).toBeDisabled();
+  await page.click('[data-table=row-add]');
+  await page.keyboard.type('上');
+  await expect(text).toHaveValue(/^\| 年 \| 春 秋 \| < \|\n\|---\|--:\|--:\|\n\| +\| 上 \| +\|\n\| 甲 /);
+  await page.click('[data-table=row-remove]');
+  await settled(page);
+
+  await page.mouse.click(...await spotOf(page, '甲'));
+  await page.click('[data-table=join-row]');
+  await expect(text).toHaveValue(/\| 甲 乙 \| 一 \| 二 \|\n\| \^ \| 三 \| 四 \|\n終わり$/);
+  await settled(page);
+  // つないだ範囲に足した行と列も、つないだままにする。
+  await page.mouse.click(...await spotOf(page, '三'));
+  await page.click('[data-table=column-add]');
+  await expect(text).toHaveValue(/^\| 年 \| 春 秋 \| < \| < \|\n\|---\|--:\|---\|--:\|\n/);
+  await page.click('#page-undo');
+  await settled(page);
+  expect(await page.evaluate(() => sheet.pages[0].tables[0][2].length)).toBe(4);
+
+  // 列の境をつかんで動かす。
+  const edge = page.locator('.column-edge').first();
+  const { x, y, height } = await edge.boundingBox();
+  const { wide } = await page.evaluate(() => ({ wide: sheet.pages[0].tables[0][3] / sheet.width * document.querySelector('.page').clientWidth }));
+  await page.mouse.move(x + 0.5, y + height - 4);
+  await page.mouse.down();
+  await page.mouse.move(x + 0.5 + wide * 0.1, y + height - 4, { steps: 4 });
+  await page.mouse.up();
+  await expect(text).toHaveValue(/\|--- \d+%\|--: \d+%\|--: \d+%\|/);
+  const shares = async () => (await text.inputValue()).match(/\d+(?=%)/g).map(Number);
+  const moved = await shares();
+  expect(moved.reduce((a, b) => a + b)).toBe(100);
+  await settled(page);
+  const drawn = await page.evaluate(() => { const [, , edges, full] = sheet.pages[0].tables[0]; return edges[1] / full * 100; });
+  expect(Math.abs(drawn - moved[0])).toBeLessThan(0.6);
+  await page.fill('#column-width', '20');
+  await page.locator('#column-width').blur();
+  await expect(text).toHaveValue(/--: 20%/);
+  await page.fill('#column-width', '');
+  await page.locator('#column-width').blur();
+  await expect.poll(async () => (await shares()).length).toBe(2);
+
+  await settled(page);
+  await page.mouse.click(...await spotOf(page, '甲'));
+  await page.click('[data-table=split]');
+  await expect(text).toHaveValue(/\| 甲 乙 \| 一 \| 二 \|\n\| +\| 三 \| 四 \|\n終わり$/);
+  // つなぐ記号と同じ文字を打つと、文字として出す。
+  await page.mouse.click(...await spotOf(page, '四'));
+  await page.keyboard.press('Shift+End');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  await page.keyboard.type('<');
+  await expect(text).toHaveValue(/\| 三 \| \\< \|\n終わり$/);
+  await settled(page);
+  const { file } = await savePdf(page, info);
+  // 文字が少なく、細い線の描き方の違いが目立つので、広めに取る。
+  expect((await inkDifference(page, file, info)).difference).toBeLessThan(0.3);
+  expect(problems).toEqual([]);
+});
+
 test('ルビの一部と、ページをまたぐ表の見出しを、紙面で直す', async ({ page }) => {
   const problems = await ready(page);
   await page.click('[data-preset=report]');
@@ -671,6 +814,12 @@ for (const direction of ['horizontal', 'vertical']) {
     expect(problems).toEqual([]);
   });
 }
+
+test('見出しがなくても、囲みの題名を組める', async ({ page }) => {
+  await ready(page);
+  const needed = await page.evaluate(() => ['[囲み] 題名\n中。\n[囲み終わり]', '中。'].map((text) => bundledFonts({ ...engineOptions(readForm()), text, cover: false, contents: false }).length));
+  expect(needed).toEqual([2, 1]);
+});
 
 test('囲みの始まりと終わりを、紙面での編集で壊さない', async ({ page }) => {
   const problems = await ready(page);
@@ -872,9 +1021,17 @@ test('グラフを加えて数値を直し、紙面の上でも選んで変え�
   await expect(text).toHaveValue(`${table}\n[棒グラフ]\n${table}\n終わり`);
   await settled(page);
 
+  // つないだセルは、グラフの一行の見出しと、一つずつの数値に直す。
+  await page.fill('#text', '| 月 | 来館者 | < |\n| ^ | 本館 | 分館 |\n|---|--:|--:|\n| 4月 | 3 | < |\n終わり');
+  await page.evaluate(() => $('text').setSelectionRange(4, 4));
+  await page.click('#add-chart');
+  await page.click('#chart-close');
+  await expect(text).toHaveValue(/\n\[棒グラフ\]\n\| 月 \| 本館 \| 分館 \|\n\|---\|--:\|--:\|\n\| 4月 \| 3 \| +\|\n終わり$/);
+
   // 見出しを示す行がない表でも、題名を変えるだけでは数値を失わない。
   for (const [rows, kept] of [
     ['| 4月 | １００ |\n| 5月 | ２００ |', '|  |  |\n|---|--:|\n| 4月 | １００ |\n| 5月 | ２００ |'],
+    ['| 組 | 数 |\n|---|--:|\n| < | 10 |\n| \\^ | 20 |', '| 組 | 数 |\n|---|--:|\n| < | 10 |\n| ^ | 20 |'],
     ['| 月 | 売上2025 |\n| 4月 | 100 |', '| 月 | 売上2025 |\n|---|--:|\n| 4月 | 100 |'],
   ]) {
     await page.fill('#text', `[棒グラフ] 題名\n${rows}`);

@@ -223,6 +223,11 @@ impl Engine {
                         json!([start, end, frame.rect, frame.story, troubles])
                     });
                     result["boxes"] = boxes.collect();
+                    let tables = page.tables.iter();
+                    let tables = tables.map(|table| {
+                        json!([unit(table.start), table.rect, table.edges, table.full])
+                    });
+                    result["tables"] = tables.collect();
                 }
                 result
             })

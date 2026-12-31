@@ -123,6 +123,7 @@ textarea.dropping { outline: 2px dashed var(--accent); outline-offset: -4px; }
 #image-caption { width: 220px; }
 #frame-caption { width: 160px; }
 #frame-width, #frame-height { width: 60px; }
+#column-width { width: 76px; }
 #frame-note { flex-basis: 100%; color: var(--warn); white-space: pre-line; }
 .page { cursor: text; }
 #typing { position: fixed; top: 0; left: 0; width: 1em; height: 1em; padding: 0; border: 0; opacity: 0; pointer-events: none; resize: none; overflow: hidden; white-space: pre; font-size: 16px; }
@@ -134,6 +135,13 @@ textarea.dropping { outline: 2px dashed var(--accent); outline-offset: -4px; }
 .picked { outline: 2px solid #0b5d4e; }
 .free { pointer-events: auto; cursor: move; touch-action: none; }
 .moving { outline: 2px dashed #0b5d4e; background: #0b5d4e1f; }
+.column-edge { width: 0; pointer-events: auto; touch-action: none; cursor: col-resize; }
+.column-edge.down { cursor: row-resize; }
+.column-edge::before { content: ""; position: absolute; inset: 0 -1px; background: #0b5d4e; opacity: .35; }
+.column-edge.down::before { inset: -1px 0; }
+.column-edge::after { content: ""; position: absolute; inset: 0 -5px; }
+.column-edge.down::after { inset: -5px 0; }
+.column-edge:hover::before { opacity: 1; }
 .story { outline: 1px dashed #0b5d4e; }
 .grip { position: absolute; top: -14px; left: -14px; width: 24px; height: 24px; border-radius: 12px; background: #0b5d4e; color: #fff; font: normal 15px/24px sans-serif; text-align: center; pointer-events: auto; touch-action: none; cursor: move; }
 .grip::after { content: "✥"; }
