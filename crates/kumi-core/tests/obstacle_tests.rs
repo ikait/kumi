@@ -278,3 +278,63 @@ fn known_pages_give_the_same_result() {
         known.truncate(page + 2);
     }
 }
+
+/// 語の途中で改行できない段落は、文字の量から見積もるより行が増える。
+#[test]
+fn lines_with_wide_gaps_stay_beside_the_frame() {
+    for vertical in [false, true] {
+        for length in 5..13 {
+            let body = format!(
+                "<p style=\"word-break:keep-all\">{}</p>",
+                ("a".repeat(length) + " ").repeat(9)
+            );
+            let frame = frame(vertical, (0., EM * 2.), (0., LINE * 9.));
+            let pages = compose(&body, vertical, &[vec![frame]]);
+            for (rect, text) in runs(&pages, vertical).remove(0) {
+                // 長さを間違えた行は、枠の反対側で紙面からはみ出す。
+                let end = if vertical {
+                    rect.bottom()
+                } else {
+                    rect.right()
+                };
+                assert!(
+                    !overlaps(&rect, &frame) && end < PAGE.0 + 0.1,
+                    "{vertical} {length} {text} {rect:?}"
+                );
+            }
+        }
+    }
+}
+
+/// ルビと傍点は、親文字の前の行側に出る。
+#[test]
+fn readings_and_dots_do_not_touch_the_frame() {
+    let body = "<p>前の段落。</p><p><ruby>図書館<rt>としょかん</rt></ruby>の夜間開館は、\
+                <span style=\"text-emphasis:sesame\">声</span>から始まりました。</p>"
+        .to_owned()
+        + &"<p>後の段落。</p>".repeat(6);
+    for vertical in [false, true] {
+        for step in 0..40 {
+            let edge = step as f32 * 3.;
+            let frame = frame(vertical, (0., PAGE.0 / 2.), (edge, edge + 10.));
+            let pages = compose(&body, vertical, &[vec![frame]]);
+            let clip = pages.pages[0].clip;
+            let items = pages.layout.chunks.iter().flat_map(|c| &c.items);
+            let mut found = 0;
+            for item in items {
+                let DisplayItem::RubyText { ruby_rect, .. } = item else {
+                    continue;
+                };
+                found += 1;
+                let mut rect = *ruby_rect;
+                if vertical {
+                    rect.origin.x += PAGE.1 - clip.right();
+                } else {
+                    rect.origin.y -= clip.origin.y;
+                }
+                assert!(!overlaps(&rect, &frame), "{vertical} {edge} {rect:?}");
+            }
+            assert_eq!(found, 1);
+        }
+    }
+}

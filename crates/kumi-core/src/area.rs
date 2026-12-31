@@ -192,27 +192,31 @@ impl Area {
         }
     }
 
-    /// `at` から続く段落の、行ごとの長さ。最後の値は、それより後ろのすべての行に使う。
+    /// `at` から続く段落の、行ごとの長さと、正しい長さが分かっている行の数。
+    /// 最後の値は、それより後ろのすべての行に使う。よける場所をすべて過ぎれば、行の数に限りはない。
     /// `total` は段落を一行に置いたときの長さで、必要な行の数を見積もるために使う。
-    pub fn lengths(&self, mut at: f32, line: Line, total: f32, em: f32) -> Vec<f32> {
+    pub fn lengths(&self, mut at: f32, line: Line, total: f32, em: f32) -> (Vec<f32>, usize) {
         let after = self.bands.iter().map(|band| band.end).fold(0., f32::max);
         let mut lengths = vec![];
         let mut room = 0.;
-        loop {
+        let known = loop {
             let slot = self.slot(at, line);
             lengths.push(slot.length);
             // 行末に空きが残ることを見込んで、多めに用意する。
             room += (slot.length - em * 4.).max(em);
             at = slot.at + line.pitch;
-            if at >= after || room > total {
-                break;
+            if at >= after {
+                break usize::MAX;
             }
-        }
+            if room > total {
+                break lengths.len();
+            }
+        };
         lengths.push((self.length - line.indent).max(0.));
         while lengths.len() > 1 && lengths[lengths.len() - 1] == lengths[lengths.len() - 2] {
             lengths.pop();
         }
-        lengths
+        (lengths, known)
     }
 
     /// 新しいページから始めるものの位置。次のページの始まりが分かっていれば、そこまで送る。
@@ -283,7 +287,14 @@ mod tests {
     #[test]
     fn repeats_the_last_length() {
         let area = area(vec![Rect::new(0., 20., 80., 20.)]);
-        assert_eq!(area.lengths(0., LINE, 1000., 10.), [200., 120., 200.]);
-        assert_eq!(area.lengths(40., LINE, 1000., 10.), [200.]);
+        assert_eq!(
+            area.lengths(0., LINE, 1000., 10.),
+            (vec![200., 120., 200.], usize::MAX)
+        );
+        assert_eq!(area.lengths(0., LINE, 100., 10.), (vec![200.], 1));
+        assert_eq!(
+            area.lengths(40., LINE, 1000., 10.),
+            (vec![200.], usize::MAX)
+        );
     }
 }

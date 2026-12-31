@@ -845,38 +845,57 @@ impl<S: Shaper> LayoutEngine<S> {
                 (emphasis - metrics.inset).max(0.)
             }
         };
+        // 読みと圏点は、文字より前の行側に出る。
+        let reading = if paragraph.has_ruby() {
+            metrics.ruby + metrics.gap
+        } else {
+            0.
+        };
+        let body = raised + metrics.inset;
+        let side = (metrics.body - style.font_size) * 0.5;
+        let above = reading.max(whole);
+        let inset = if above > 0. {
+            (body - above).max(0.)
+        } else {
+            body + side
+        };
         let line_box = Line {
             pitch: metrics.pitch + raised,
-            inset: raised + metrics.inset + (metrics.body - style.font_size) * 0.5,
-            thick: style.font_size,
+            inset,
+            thick: body + side + style.font_size - inset,
             indent: horizontal_indent,
         };
-        let widths = if around {
-            let position = match style.writing_mode {
-                WritingMode::HorizontalTb => *y,
-                WritingMode::VerticalRl => *column_offset,
+        let mut total = shaped.total_advance();
+        let (spacing, lines) = loop {
+            let (widths, known) = if around {
+                let position = match style.writing_mode {
+                    WritingMode::HorizontalTb => *y,
+                    WritingMode::VerticalRl => *column_offset,
+                };
+                area.lengths(position, line_box, total, style.font_size)
+            } else {
+                let width = inline_constraint(style.writing_mode, viewport, horizontal_indent);
+                (vec![width], usize::MAX)
             };
-            area.lengths(position, line_box, shaped.total_advance(), style.font_size)
-        } else {
-            vec![inline_constraint(
-                style.writing_mode,
-                viewport,
-                horizontal_indent,
-            )]
+            let spacing = Spacing::new(
+                &shaped,
+                style,
+                widths,
+                paragraph.squares(style.writing_mode),
+                |offset| paragraph.can_break_at(offset, false),
+            );
+            let lines = self.line_breaker.break_paragraph(
+                &shaped,
+                &spacing,
+                &LineBreakRules::japanese(style.typography.kinsoku),
+                |offset, split_ruby| paragraph.can_break_at(offset, split_ruby),
+            );
+            if lines.len() <= known {
+                break (spacing, lines);
+            }
+            // 行末の空きが多く、見積もりより行が増えたので、先の行の長さも調べて選び直す。
+            total = total * 2. + style.font_size;
         };
-        let spacing = Spacing::new(
-            &shaped,
-            style,
-            widths,
-            paragraph.squares(style.writing_mode),
-            |offset| paragraph.can_break_at(offset, false),
-        );
-        let lines = self.line_breaker.break_paragraph(
-            &shaped,
-            &spacing,
-            &LineBreakRules::japanese(style.typography.kinsoku),
-            |offset, split_ruby| paragraph.can_break_at(offset, split_ruby),
-        );
 
         let char_count = shaped.text.chars().count();
         let ordered = shaped
@@ -1645,6 +1664,11 @@ impl FlattenedParagraph {
         } else {
             0.0
         }
+    }
+
+    fn has_ruby(&self) -> bool {
+        let ruby = |segment: &InlineSegment| matches!(segment, InlineSegment::Ruby { .. });
+        self.segments.iter().any(ruby)
     }
 
     fn images(&self) -> impl Iterator<Item = Range<usize>> + '_ {
