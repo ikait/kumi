@@ -22,7 +22,9 @@ fn plain(inlines: &[Inline]) -> String {
             Inline::Link {
                 inlines, target, ..
             } => format!("[{}]({target})", plain(inlines)),
-            Inline::Span { inlines, .. } | Inline::Emphasis { inlines, .. } => plain(inlines),
+            Inline::Span { inlines, .. }
+            | Inline::Styled { inlines, .. }
+            | Inline::Emphasis { inlines, .. } => plain(inlines),
             Inline::NoteRef { note_id, .. } => format!("*{note_id}"),
             Inline::InlineImage { asset_id, .. } => format!("img{}", asset_id.0),
         })

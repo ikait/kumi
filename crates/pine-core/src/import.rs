@@ -516,6 +516,23 @@ fn xhtml_inlines(
     inlines
 }
 
+/// `data-pine-style` がある span は、その部分だけ文字の太さと色を変える。
+fn styled(node: roxmltree::Node<'_, '_>, inlines: Vec<Inline>, source: SourceRange) -> Inline {
+    let (font_weight, color_rgba) = node
+        .attribute("data-pine-style")
+        .map(crate::stylesheet::inline_style)
+        .unwrap_or_default();
+    if font_weight.is_none() && color_rgba.is_none() {
+        return Inline::Span { inlines, source };
+    }
+    Inline::Styled {
+        font_weight,
+        color_rgba,
+        inlines,
+        source,
+    }
+}
+
 fn note_target<'a>(link: roxmltree::Node<'a, '_>) -> Option<&'a str> {
     link.attribute("data-pine-noteref").or_else(|| {
         link.attribute("href")
@@ -583,10 +600,9 @@ fn push_xhtml_inline(
                     source: node_source(child, input),
                 });
             } else {
-                inlines.push(Inline::Span {
-                    inlines: xhtml_inlines(child, input, context),
-                    source: node_source(child, input),
-                });
+                let source = node_source(child, input);
+                let inlines_of_child = xhtml_inlines(child, input, context);
+                inlines.push(styled(child, inlines_of_child, source));
             }
         } else if name.eq_ignore_ascii_case("em") || name.eq_ignore_ascii_case("strong") {
             inlines.push(Inline::Emphasis {
@@ -733,7 +749,9 @@ fn inline_plain_text(inlines: &[Inline]) -> String {
     for inline in inlines {
         match inline {
             Inline::Text { text: value, .. } => text.push_str(value),
-            Inline::Link { inlines, .. } | Inline::Span { inlines, .. } => {
+            Inline::Link { inlines, .. }
+            | Inline::Span { inlines, .. }
+            | Inline::Styled { inlines, .. } => {
                 text.push_str(&inline_plain_text(inlines));
             }
             Inline::Ruby { base, .. }

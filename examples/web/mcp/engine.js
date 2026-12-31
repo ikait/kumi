@@ -59,7 +59,7 @@ export class Engine {
     this.#start();
     const needed = [options.sans ? 2 : 0];
     if (/^#{1,3}[ 　]/m.test(options.text)) needed.push(options.sans || options.sansHeadings ? 3 : 1);
-    if (/^\s*\|/m.test(options.text)) needed.push(options.sans ? 3 : 1);
+    if (/^\s*\||\*\*/m.test(options.text)) needed.push(options.sans ? 3 : 1);
     for (const slot of needed) {
       if (this.#fonts.has(slot)) continue;
       this.#call('pine_add_font', slot, ...this.#put(readFileSync(join(this.#folder, 'fonts', `${FONTS[slot]}.otf`))));

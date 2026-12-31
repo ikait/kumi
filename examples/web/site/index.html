@@ -28,19 +28,29 @@
       <label for="text">文章</label>
       <textarea id="text" name="text" spellcheck="false" aria-describedby="notation"></textarea>
       <div class="insert">
+        <button id="bold" type="button">太字</button>
+        <select id="color" aria-label="選んだ文字の色">
+          <option value="">文字の色</option>
+          <option>赤</option><option>青</option><option>緑</option><option>橙</option><option>紫</option><option>茶</option><option>灰</option>
+        </select>
+        <button data-list="bullet" type="button">箇条書き</button>
+        <button data-list="number" type="button">番号付き</button>
         <button id="add-image" type="button">画像を入れる</button>
         <button id="add-table" type="button">表を入れる</button>
         <input id="image-file" type="file" accept="image/*" multiple hidden>
       </div>
       <ul id="images" aria-label="画像"></ul>
       <details id="notation">
-        <summary>見出し、ルビ、表、画像の書き方</summary>
+        <summary>見出し、太字、ルビ、表などの書き方</summary>
         <dl>
           <dt><code># 見出し</code></dt><dd>大見出し。<code>##</code> は中見出し、<code>###</code> は小見出し</dd>
           <dt><code>漢字《かんじ》</code></dt><dd>直前の漢字にルビを付ける</dd>
           <dt><code>｜ABC《エービーシー》</code></dt><dd>｜から後ろにルビを付ける</dd>
           <dt><code>《《強調》》</code></dt><dd>傍点を付ける</dd>
-          <dt><code>- 項目</code></dt><dd>箇条書き</dd>
+          <dt><code>**太字**</code></dt><dd>太字</dd>
+          <dt><code>[文字]{赤}</code></dt><dd>文字の色。赤、青、緑、橙、紫、茶、灰か、<code>#0b5d4e</code> のような値で指定する</dd>
+          <dt><code>- 項目</code></dt><dd>箇条書き。先頭に半角の空白を2つずつ加えると、入れ子になる</dd>
+          <dt><code>1. 項目</code></dt><dd>番号付きの箇条書き</dd>
           <dt><code>| 品名 | 数 |</code></dt><dd>表の行。二行目を <code>|---|--:|</code> にすると、一行目が見出しになる。<code>--:</code> は右ぞろえ、<code>:-:</code> は中央ぞろえ</dd>
           <dt><code>![説明](写真.jpg)</code></dt><dd>画像。<code>{width=60%}</code> を続けると、本文の幅に対する大きさを決める。一行に並べて書くと、横に並ぶ</dd>
           <dt><code>---</code></dt><dd>区切りの線</dd>
@@ -88,6 +98,7 @@
         <label>見出しの書体
           <select name="headings"><option value="same">本文と同じ</option><option value="sans">ゴシック</option></select>
         </label>
+        <label>見出しの色<input type="color" name="headingColor"></label>
         <label>大きさ（pt）<input type="number" name="fontSize" min="5" max="40" step="0.5"></label>
         <label>行送り（倍）<input type="number" name="lineHeight" min="1.5" max="2.5" step="0.05"></label>
       </div>

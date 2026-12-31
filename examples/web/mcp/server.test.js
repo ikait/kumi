@@ -57,12 +57,12 @@ test('どのひな形でも、見本の原稿を問題なく組める', async ()
 
 test('原稿から作り、直し、見て、PDF にする', async () => {
   const name = '議事録';
-  const first = await value('create_document', { name, template: 'report', text: '# 議事録\n**決定**は次のとおりです。\n\n- 予算を承認する😀' });
+  const first = await value('create_document', { name, template: 'report', text: '# 議事録\n[決定](a)は次のとおりです。\n\n- 予算を承認する😀' });
   assert.deepEqual(first.issues.map(({ kind }) => kind), ['unsupported_markup', 'missing_glyph']);
   const second = await value('update_document', {
     name,
     settings: { direction: 'vertical', paper: { width: 100, height: 150 } },
-    edits: [{ find: '**決定**', replace: '《《決定》》' }, { find: '😀', replace: '。' }],
+    edits: [{ find: '[決定](a)', replace: '《《決定》》' }, { find: '😀', replace: '。' }],
   });
   assert.deepEqual(second.issues, []);
   const { content } = await call('render_preview', { name, width: 500 });
@@ -87,6 +87,26 @@ test('原稿から作り、直し、見て、PDF にする', async () => {
   assert.equal(saved.settings.paper, 'A5');
   assert.equal(saved.text, '# 議事録\n《《決定》》は次のとおりです。\n\n- 予算を承認する。');
   assert.deepEqual(readdirSync(folder).filter((file) => file.endsWith('.tmp')), []);
+});
+
+test('太字、色、番号付きの箇条書きを使う', async () => {
+  const name = '書式';
+  const text = '# 書式\n**太字**と[赤い字]{赤}\n1. 一つ目\n  - 内側\n1. 二つ目\n- **注意**';
+  const made = await value('create_document', { name, template: 'report', text, settings: { headingColor: '#0b4f9e' } });
+  assert.deepEqual(made.issues, []);
+  const { path } = await value('export_pdf', { name });
+  const found = execFileSync('pdftotext', ['-layout', path, '-']).toString();
+  assert.match(found, /太字と赤い字[^]*1\.\s*一つ目[^]*内側[^]*2\.\s*二つ目/);
+  assert.match(execFileSync('pdffonts', [path]).toString(), /Bold[^]*Regular|Regular[^]*Bold/);
+  const wrong = await value('update_document', { name, text: '[色]{ピンク}<b>太字</b>' });
+  assert.deepEqual(wrong.issues.map(({ kind }) => kind), ['unsupported_markup', 'unsupported_markup']);
+
+  // 見出しの色がなかったころに保存した文書も読める。
+  const file = join(folder, `${name}.pine.json`);
+  const old = JSON.parse(readFileSync(file, 'utf8'));
+  delete old.settings.headingColor;
+  writeFileSync(file, JSON.stringify(old));
+  assert.equal((await value('get_document', { name })).settings.headingColor, '#000000');
 });
 
 test('表と画像を入れる', async () => {

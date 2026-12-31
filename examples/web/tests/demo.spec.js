@@ -147,6 +147,57 @@ test('表と画像を入れると、画面と PDF の両方に出て、次に開
   expect(problems).toEqual([]);
 });
 
+test('太字、色、箇条書きのボタンで原稿を変え、画面と PDF に同じ色で出す', async ({ page }, info) => {
+  await ready(page);
+  await page.click('[data-preset=report]');
+  const text = page.locator('#text');
+  await text.fill('# 題名\n大事な予定\n一つ目\n二つ目');
+  const select = (start, end) => text.evaluate((field, range) => { field.focus(); field.setSelectionRange(...range); }, [start, end]);
+  await select(5, 8);
+  await page.click('#bold');
+  await page.selectOption('#color', '赤');
+  await expect(text).toHaveValue('# 題名\n[**大事な**]{赤}予定\n一つ目\n二つ目');
+  const end = (await text.inputValue()).length;
+  await select(end - 7, end);
+  await page.click('[data-list=number]');
+  await expect(text).toHaveValue(/予定\n1\. 一つ目\n2\. 二つ目$/);
+  await page.click('[data-list=number]');
+  await expect(text).toHaveValue(/予定\n一つ目\n二つ目$/);
+  // 行末の改行まで選んでも、次の行は変えない。
+  await select(end - 7, end - 3);
+  await page.click('[data-list=number]');
+  await expect(text).toHaveValue(/予定\n1\. 一つ目\n二つ目$/);
+  await page.click('[data-list=number]');
+  await select(end - 7, end);
+  await page.click('[data-list=bullet]');
+  await expect(text).toHaveValue(/予定\n- 一つ目\n- 二つ目$/);
+  await page.locator('[name=headingColor]').fill('#0b4f9e');
+  await settled(page);
+  expect(await page.evaluate(() => sheet.pages[0].colors.map(([, color]) => color))).toEqual(['#0b4f9e', '#c00000', '#000000']);
+  // 赤と青の画素が、画面と PDF の両方にある。
+  const { file } = await savePdf(page, info);
+  const image = info.outputPath('colors');
+  execFileSync('pdftoppm', ['-png', '-singlefile', '-r', '100', file, image]);
+  const found = await page.evaluate(async (png) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+    const canvas = document.createElement('canvas');
+    draw(canvas, sheet.pages[0], 827 / devicePixelRatio);
+    return [canvas, bitmap].map((source) => {
+      const copy = new OffscreenCanvas(source.width, source.height);
+      const context = copy.getContext('2d');
+      context.drawImage(source, 0, 0);
+      const { data } = context.getImageData(0, 0, copy.width, copy.height);
+      let [red, blue] = [0, 0];
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] > 150 && data[i + 1] < 60 && data[i + 2] < 60) red++;
+        if (data[i] < 60 && data[i + 2] > 130) blue++;
+      }
+      return red > 50 && blue > 50;
+    });
+  }, fs.readFileSync(`${image}.png`).toString('base64'));
+  expect(found).toEqual([true, true]);
+});
+
 test('画像を貼り付けやドラッグで入れる', async ({ page }) => {
   await ready(page);
   await page.fill('#text', '文章。');

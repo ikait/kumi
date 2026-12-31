@@ -113,7 +113,20 @@ impl Engine {
                     .iter()
                     .map(|glyph| glyph.text.as_str())
                     .collect();
-                json!({ "glyphs": glyphs, "rules": page.rules, "images": images, "text": text })
+                // 色は、変わる位置の字形の番号とともに渡す。
+                let mut colors = vec![];
+                let mut last = [0; 3];
+                for (index, glyph) in page.glyphs.iter().enumerate() {
+                    if glyph.color != last {
+                        let [red, green, blue] = glyph.color;
+                        colors.push(json!([index, format!("#{red:02x}{green:02x}{blue:02x}")]));
+                        last = glyph.color;
+                    }
+                }
+                json!({
+                    "glyphs": glyphs, "colors": colors, "rules": page.rules,
+                    "images": images, "text": text,
+                })
             })
             .collect();
         let result = json!({

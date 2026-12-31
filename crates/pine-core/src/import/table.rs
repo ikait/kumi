@@ -1,7 +1,8 @@
 //! HTML の表を、列の境界と結合が決まった行のまとまりに直す。
 
 use super::{
-    node_source, note_target, push_xhtml_inline, xhtml_inlines, SourceText, XhtmlImportContext,
+    node_source, note_target, push_xhtml_inline, styled, xhtml_inlines, SourceText,
+    XhtmlImportContext,
 };
 use crate::model::{Block, Inline, TableCell, MAX_TABLE_DEPTH};
 use crate::source::SourceRange;
@@ -219,6 +220,7 @@ fn cell_blocks(
                 });
             }
             "em" | "strong" => wrap(&mut inner, &|inlines| Inline::Emphasis { inlines, source }),
+            "span" => wrap(&mut inner, &|inlines| styled(child, inlines, source)),
             _ => {}
         }
         blocks.extend(inner);
@@ -247,9 +249,9 @@ fn is_blank(inline: &Inline) -> bool {
     match inline {
         // 全角空白は著者が置いた文字として残す。
         Inline::Text { text, .. } => text.bytes().all(|b| b.is_ascii_whitespace()),
-        Inline::Span { inlines, .. } | Inline::Emphasis { inlines, .. } => {
-            inlines.iter().all(is_blank)
-        }
+        Inline::Span { inlines, .. }
+        | Inline::Styled { inlines, .. }
+        | Inline::Emphasis { inlines, .. } => inlines.iter().all(is_blank),
         _ => false,
     }
 }

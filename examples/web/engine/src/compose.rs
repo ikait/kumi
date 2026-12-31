@@ -47,6 +47,8 @@ pub struct Options {
     pub proportional: bool,
     pub hanging: bool,
     pub page_numbers: bool,
+    /// 見出しの色。色の名前か `#rrggbb` で指定する。
+    pub heading_color: Option<String>,
     /// 原稿に書いた画像の名前と、読み込んだ画像の識別子。
     pub images: HashMap<String, String>,
 }
@@ -71,6 +73,7 @@ impl Default for Options {
             proportional: false,
             hanging: false,
             page_numbers: true,
+            heading_color: None,
             images: HashMap::new(),
         }
     }
@@ -86,6 +89,8 @@ pub struct Placed {
     pub size: f32,
     /// 右に 90 度倒す。
     pub sideways: bool,
+    /// 赤、緑、青。
+    pub color: [u8; 3],
     pub text: String,
 }
 
@@ -144,6 +149,7 @@ struct Cell {
     y: f32,
     size: f32,
     mark: bool,
+    color: [u8; 3],
 }
 
 pub(crate) struct Sheet<'a> {
@@ -154,6 +160,13 @@ pub(crate) struct Sheet<'a> {
     /// 組版の座標の原点を紙面に置く位置（pt）と、組版の 1 が表す長さ（pt）。
     pub origin: (f32, f32),
     pub scale: f32,
+    /// これから置く字形の色。
+    color: [u8; 3],
+}
+
+fn ink(style: &ResolvedStyle) -> [u8; 3] {
+    let [red, green, blue, _] = style.color_rgba.to_be_bytes();
+    [red, green, blue]
 }
 
 impl Sheet<'_> {
@@ -185,6 +198,7 @@ impl Sheet<'_> {
             y: self.origin.1 + (y + dy * size) * self.scale,
             size: size * self.scale,
             sideways,
+            color: self.color,
             text: text.into(),
         });
     }
@@ -221,6 +235,7 @@ impl Sheet<'_> {
                         center_y
                     },
                     size,
+                    color: self.color,
                     mark: c.is_alphanumeric() || matches!(c, 'ー' | '々' | '〇'),
                 });
                 pen += advance;
@@ -302,31 +317,31 @@ impl Sheet<'_> {
             .cells
             .iter()
             .filter(|cell| {
-                let (along, start, length, across, edge) = if vertical {
+                // 前の行の文字に付けないよう、行の端より内側にある文字だけを選ぶ。
+                let (along, start, length, inside) = if vertical {
                     (
                         cell.y,
                         rect.origin.y,
                         rect.size.height,
-                        cell.x,
-                        rect.origin.x,
+                        rect.origin.x - cell.x,
                     )
                 } else {
                     (
                         cell.x,
                         rect.origin.x,
                         rect.size.width,
-                        cell.y,
-                        rect.bottom(),
+                        cell.y - rect.bottom(),
                     )
                 };
                 cell.mark
                     && along > start
                     && along < start + length
-                    && (across - edge).abs() < cell.size * 1.5
+                    && (0. ..cell.size * 1.5).contains(&inside)
             })
-            .map(|cell| (cell.x, cell.y, cell.size))
+            .map(|cell| (cell.x, cell.y, cell.size, cell.color))
             .collect();
-        for (x, y, size) in targets {
+        for (x, y, size, color) in targets {
+            self.color = color;
             let small = size * 0.5;
             let (x, y) = if vertical {
                 (x + size * 0.72, y)
@@ -356,25 +371,19 @@ impl Sheet<'_> {
         let rect = match item {
             DisplayItem::TextRun { rect, .. }
             | DisplayItem::TateChuYoko { rect, .. }
-            | DisplayItem::ListMarker { rect, .. }
             | DisplayItem::Rule { rect, .. }
             | DisplayItem::Decoration { rect, .. } => rect,
             DisplayItem::RubyText { base_rect, .. } => base_rect,
             _ => return,
         };
         let (x, y) = center(rect);
+        if let DisplayItem::TextRun { style, .. }
+        | DisplayItem::TateChuYoko { style, .. }
+        | DisplayItem::RubyText { style, .. } = item
+        {
+            self.color = ink(style);
+        }
         match item {
-            DisplayItem::ListMarker { style, .. } => {
-                // 段落の字下げは項目の一行目にもかかるので、記号も同じだけ下げる。
-                let shift = f32::from(u8::from(options.indent)) * BODY;
-                let mut rect = *rect;
-                if options.vertical {
-                    rect.origin.y += shift;
-                } else {
-                    rect.origin.x += shift;
-                }
-                self.run("・", &rect, style);
-            }
             DisplayItem::TextRun { text, style, .. } => self.run(text, rect, style),
             DisplayItem::TateChuYoko { text, style, .. } => self.together(text, rect, style),
             DisplayItem::RubyText {
@@ -399,6 +408,49 @@ impl Sheet<'_> {
             }
             _ => {}
         }
+    }
+
+    /// 箇条書きの記号を、項目の一行目の文章の前に置く。`line` は一行目にある文字の枠。
+    fn marker(&mut self, item: &markup::Item, line: &Rect, style: &ResolvedStyle) {
+        let mut style = style.clone();
+        (style.font_weight, style.color_rgba) = (400, 0x0000_00ff);
+        self.color = ink(&style);
+        let vertical = style.writing_mode == WritingMode::VerticalRl;
+        let size = style.font_size;
+        let end = item.indent * size;
+        let place = |start: f32, length: f32| {
+            if vertical {
+                Rect::new(line.origin.x, start, line.size.width, length)
+            } else {
+                Rect::new(start, line.origin.y, length, line.size.height)
+            }
+        };
+        let Some(number) = item.number else {
+            let mark = if item.level.is_multiple_of(2) {
+                "・"
+            } else {
+                "◦"
+            };
+            let length = self.length(mark, &style);
+            return self.run(mark, &place(end - (size + length) / 2., length), &style);
+        };
+        let digits = number.to_string();
+        if vertical && digits.len() <= 2 {
+            return self.together(&digits, &place(end - size * 1.4, size), &style);
+        }
+        let text = format!("{digits}.");
+        let length = self.length(&text, &style);
+        self.run(&text, &place(end - size * 0.4 - length, length), &style);
+    }
+
+    fn length(&self, text: &str, style: &ResolvedStyle) -> f32 {
+        let vertical = style.writing_mode == WritingMode::VerticalRl;
+        let face = self.faces.get(Faces::index(style));
+        face.map_or(0., |face| {
+            let runs = face.runs(text, vertical).into_iter();
+            let glyphs = runs.flat_map(|(_, part, upright)| face.shape(part, upright, None));
+            glyphs.map(|glyph| glyph.advance).sum::<f32>() * style.font_size
+        })
     }
 
     /// 画像を置く。見つからない画像の場所は、枠の線で示す。
@@ -496,7 +548,7 @@ fn stylesheet(options: &Options, body: &str) -> String {
          text-autospace:normal;word-break:keep-all;\
          --pine-first-bracket:{bracket};--pine-wrap-bracket:flush;\
          font-feature-settings:{features}}}\
-         h1,h2,h3{{font-family:{heading};font-weight:bold;text-indent:0;text-align:start}}\
+         h1,h2,h3{{font-family:{heading};font-weight:bold;color:{color};text-indent:0;text-align:start}}\
          h1{{font-size:1.7em;line-height:1.5;margin-block-start:1em;margin-block-end:1em}}\
          h2{{font-size:1.25em;margin-block-start:1.2em;margin-block-end:.4em}}\
          h3{{font-size:1em;margin-block-start:.8em}}\
@@ -505,6 +557,7 @@ fn stylesheet(options: &Options, body: &str) -> String {
         family = family(options.sans),
         heading = family(options.sans || options.sans_headings),
         line = options.line_height,
+        color = heading_color(options).unwrap_or_else(|| "#000000".into()),
         align = if options.justify { "justify" } else { "start" },
         indent = u8::from(options.indent),
         bracket = if options.indent {
@@ -519,6 +572,28 @@ fn stylesheet(options: &Options, body: &str) -> String {
             "normal"
         },
     )
+}
+
+fn heading_color(options: &Options) -> Option<String> {
+    options.heading_color.as_deref().and_then(markup::color)
+}
+
+/// `open` で始まり `close` で終わる要素の、文字数で数えた範囲。
+fn elements(html: &str, open: &str, close: &str) -> Vec<std::ops::Range<u32>> {
+    let (mut found, mut at, mut count) = (vec![], 0, 0);
+    let mut advance = |to: usize| {
+        count += html[at..to].chars().count() as u32;
+        at = to;
+        count
+    };
+    for (start, _) in html.match_indices(open) {
+        let end = html[start..]
+            .find(close)
+            .map_or(html.len(), |end| start + end);
+        let start = advance(start);
+        found.push(start..advance(end));
+    }
+    found
 }
 
 fn page_number_size(options: &Options) -> f32 {
@@ -582,7 +657,21 @@ pub fn compose(options: &Options, faces: &Faces, pictures: &Pictures) -> Result<
         );
     }
 
-    let document = markup::parse(&options.text, options.vertical, options.indent);
+    if options.heading_color.is_some() && heading_color(options).is_none() {
+        return Err(
+            "見出しの色は、赤、青などの名前か #0b5d4e のような形で指定してください。".into(),
+        );
+    }
+    let scale = options.font_size / BODY;
+    // 段の一つずつを、pine-core には一ページとして組ませる。
+    let gap = COLUMN_GAP * BODY;
+    let column = (along / scale - gap * (columns - 1.)) / columns;
+    let document = markup::parse(
+        &options.text,
+        options.vertical,
+        options.indent,
+        column / BODY,
+    );
     let mut composed = Composed {
         width,
         height,
@@ -596,10 +685,6 @@ pub fn compose(options: &Options, faces: &Faces, pictures: &Pictures) -> Result<
     }
     let failed =
         |error: pine_core::error::PineCoreError| format!("組版できませんでした（{error}）。");
-    let scale = options.font_size / BODY;
-    // 段の一つずつを、pine-core には一ページとして組ませる。
-    let gap = COLUMN_GAP * BODY;
-    let column = (along / scale - gap * (columns - 1.)) / columns;
     let viewport = if options.vertical {
         ViewportSpec {
             width: inner_width / scale,
@@ -612,17 +697,16 @@ pub fn compose(options: &Options, faces: &Faces, pictures: &Pictures) -> Result<
         }
     };
     let mut blocks = Blocks::new(&document.insets, faces, options, pictures, viewport)?;
-    let chapter = loop {
+    let (chapter, html) = loop {
         let body = blocks.fill(&document.body);
-        let publication = XhtmlAdapter
-            .import(&stylesheet(options, &body))
-            .map_err(failed)?;
+        let html = stylesheet(options, &body);
+        let publication = XhtmlAdapter.import(&html).map_err(failed)?;
         let chapter = LayoutEngine::new(faces)
             .layout_chapter(&publication, viewport)
             .map_err(failed)?;
         // 見出しを繰り返すと後ろのページだけが変わるので、前から一か所ずつ決めれば必ず終わる。
         if !blocks.repeat_header(&chapter) {
-            break chapter;
+            break (chapter, html);
         }
     };
     let mut missing = Default::default();
@@ -638,6 +722,28 @@ pub fn compose(options: &Options, faces: &Faces, pictures: &Pictures) -> Result<
         .copied()
         .filter(|item| matches!(item, DisplayItem::Image { .. }))
         .collect();
+    // 各項目で最初に組まれたものは一行目にあるので、記号の行の位置に使う。
+    let mut markers = HashMap::new();
+    for (item, range) in document
+        .items
+        .iter()
+        .zip(elements(&html, markup::ITEM, "</p>"))
+    {
+        let first = items
+            .iter()
+            .position(|item| range.contains(&item.source().start));
+        markers.extend(first.map(|first| (first, item)));
+    }
+    let mut titles: Vec<_> = ["1", "2", "3"]
+        .iter()
+        .flat_map(|level| elements(&html, &format!("<h{level}>"), &format!("</h{level}>")))
+        .collect();
+    titles.sort_unstable_by_key(|range| range.start);
+    let is_title = |item: &DisplayItem| {
+        let at = item.source().start;
+        let next = titles.partition_point(|range| range.end <= at);
+        titles.get(next).is_some_and(|range| range.contains(&at))
+    };
     for (number, columns_of_page) in chapter.pages.chunks(options.columns).enumerate() {
         let mut sheet = Sheet {
             faces,
@@ -646,6 +752,7 @@ pub fn compose(options: &Options, faces: &Faces, pictures: &Pictures) -> Result<
             missing: &mut missing,
             origin: (0., 0.),
             scale,
+            color: [0; 3],
         };
         for (position, page) in columns_of_page.iter().enumerate() {
             let shift = (column + gap) * position as f32 * scale;
@@ -668,11 +775,10 @@ pub fn compose(options: &Options, faces: &Faces, pictures: &Pictures) -> Result<
                     top - page.clip.origin.y * scale,
                 )
             };
-            for item in &items {
+            for (order, item) in items.iter().enumerate() {
                 let rect = match item {
                     DisplayItem::TextRun { rect, .. }
                     | DisplayItem::TateChuYoko { rect, .. }
-                    | DisplayItem::ListMarker { rect, .. }
                     | DisplayItem::Rule { rect, .. }
                     | DisplayItem::Image { rect, .. }
                     | DisplayItem::Decoration { rect, .. } => rect,
@@ -692,6 +798,9 @@ pub fn compose(options: &Options, faces: &Faces, pictures: &Pictures) -> Result<
                 if let DisplayItem::TextRun { text, style, .. }
                 | DisplayItem::TateChuYoko { text, style, .. } = item
                 {
+                    if let Some(marker) = markers.get(&order) {
+                        sheet.marker(marker, rect, style);
+                    }
                     let (end, limit) = if options.vertical {
                         (rect.bottom(), viewport.height)
                     } else {
@@ -702,7 +811,7 @@ pub fn compose(options: &Options, faces: &Faces, pictures: &Pictures) -> Result<
                     if end > limit + allowed {
                         sheet.page.overflow.push(text.clone());
                     }
-                    heading = if style.font_weight >= 600 {
+                    heading = if is_title(item) {
                         Some(heading.unwrap_or_default() + text)
                     } else {
                         None
@@ -731,6 +840,7 @@ pub fn compose(options: &Options, faces: &Faces, pictures: &Pictures) -> Result<
             let advance: f32 = glyphs.iter().map(|glyph| glyph.advance).sum::<f32>() * size;
             sheet.origin = (0., 0.);
             sheet.scale = 1.;
+            sheet.color = [0; 3];
             let mut x = (width - advance) / 2.;
             let y = height - options.margin_bottom * POINTS_PER_MM / 2. + BASELINE * size;
             for glyph in &glyphs {
