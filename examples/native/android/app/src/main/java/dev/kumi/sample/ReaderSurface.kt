@@ -15,6 +15,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.OverScroller
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+import dev.kumi.KumiNativeTextView
 
 internal class ReaderSurface(context: Context, sideInsetPx: Int) : View(context) {
     init {

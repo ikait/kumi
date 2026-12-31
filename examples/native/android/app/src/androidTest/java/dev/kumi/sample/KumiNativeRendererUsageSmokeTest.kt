@@ -24,6 +24,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.math.abs
+import dev.kumi.ACTION_LINK
+import dev.kumi.ACTION_NOTE
+import dev.kumi.CheckedULongCounter
+import dev.kumi.KumiNativeRenderer
+import dev.kumi.KumiNativeScrollView
+import dev.kumi.KumiNativeTextView
+import dev.kumi.KumiVerticalRunLayout
+import dev.kumi.KumiVerticalTextLayout
+import dev.kumi.NativeAction
+import dev.kumi.NativeContentCoordinateMode
+import dev.kumi.NativeResolvedAction
+import dev.kumi.PositiveVirtualIdAllocator
+import dev.kumi.nativeActionFromJni
+import dev.kumi.nativeDocumentPoint
 
 @RunWith(AndroidJUnit4::class)
 class KumiNativeRendererUsageSmokeTest {
@@ -41,7 +55,7 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun nativeActionPreservesUnsignedJniBitsAndDecodedPayload() {
-        val renderer = KumiNativeRendererSample()
+        val renderer = KumiNativeRenderer()
         val target = "https://例.example/😀\u0000x"
 
         val action = renderer.nativeActionFromJni(
@@ -92,7 +106,7 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun debugNativeUnsignedRoundTripAndCandidateOrderingAreBitExact() {
-        val renderer = KumiNativeRendererSample()
+        val renderer = KumiNativeRenderer()
 
         assertEquals(Long.MIN_VALUE.toULong(), renderer.debugRoundTripU64(Long.MIN_VALUE).toULong())
         assertEquals(ULong.MAX_VALUE, renderer.debugRoundTripU64(-1L).toULong())
@@ -121,19 +135,19 @@ class KumiNativeRendererUsageSmokeTest {
                     ActionFixture(
                         xhtml = "<html><body><p><a href=\"https://example.com/text\">link</a></p></body></html>",
                         source = "<a href=\"https://example.com/text\">link</a>",
-                        role = KumiNativeRendererSample.ACCESSIBILITY_ROLE_LINK,
+                        role = KumiNativeRenderer.ACCESSIBILITY_ROLE_LINK,
                         kind = NativeAction.Kind.Link("https://example.com/text"),
                     ),
                     ActionFixture(
                         xhtml = "<html><body><p><a data-kumi-noteref=\"note-7\">*</a></p></body></html>",
                         source = "<a data-kumi-noteref=\"note-7\">*</a>",
-                        role = KumiNativeRendererSample.ACCESSIBILITY_ROLE_NOTE,
+                        role = KumiNativeRenderer.ACCESSIBILITY_ROLE_NOTE,
                         kind = NativeAction.Kind.Note("note-7"),
                     ),
                     ActionFixture(
                         xhtml = "<html><body><p><a href=\"https://example.com/image\"><img src=\"linked.png\" width=\"24\" height=\"24\"/></a></p></body></html>",
                         source = "<a href=\"https://example.com/image\"><img src=\"linked.png\" width=\"24\" height=\"24\"/></a>",
-                        role = KumiNativeRendererSample.ACCESSIBILITY_ROLE_LINK,
+                        role = KumiNativeRenderer.ACCESSIBILITY_ROLE_LINK,
                         kind = NativeAction.Kind.Link("https://example.com/image"),
                     ),
                 )
@@ -403,7 +417,7 @@ class KumiNativeRendererUsageSmokeTest {
                 )
                 activity.setContentView(scrollView)
                 layoutView(scrollView, 720, 1000)
-                view.setXhtml(KumiNativeRendererSample.longXhtmlFixture(repetitions = 80))
+                view.setXhtml(KumiNativeRenderer.longXhtmlFixture(repetitions = 80))
                 view.relayoutForViewport(720, 1000)
                 view.layoutParams.height = view.contentHeight
                 intermediate.layoutParams.height = view.contentHeight
@@ -465,7 +479,7 @@ class KumiNativeRendererUsageSmokeTest {
                 val scrollView = activity.scrollView
                 val view = scrollView.textView
                 layoutView(scrollView, 720, 1000)
-                scrollView.setXhtml(KumiNativeRendererSample.longXhtmlFixture(repetitions = 80))
+                scrollView.setXhtml(KumiNativeRenderer.longXhtmlFixture(repetitions = 80))
                 layoutView(scrollView, 720, 1000)
                 var callbackCount = 0
                 view.onAction = {
@@ -568,7 +582,7 @@ class KumiNativeRendererUsageSmokeTest {
                     drawView(view)
                     val items = view.nativeAccessibilityItems
                     val item = items.singleOrNull {
-                        it.role == KumiNativeRendererSample.ACCESSIBILITY_ROLE_LINK
+                        it.role == KumiNativeRenderer.ACCESSIBILITY_ROLE_LINK
                     } ?: error("tap fixture has roles ${items.map { it.role }}")
                     val density = context.resources.displayMetrics.density
                     val x = (item.x + item.width / 2f) * density
@@ -656,14 +670,14 @@ class KumiNativeRendererUsageSmokeTest {
                 layoutView(scrollView, width, height)
                 drawView(view)
                 val firstTarget = view.nativeAccessibilityItems
-                    .first { it.role == KumiNativeRendererSample.ACCESSIBILITY_ROLE_LINK }
+                    .first { it.role == KumiNativeRenderer.ACCESSIBILITY_ROLE_LINK }
                     .label
 
                 val maximumScroll = (view.contentHeight - scrollView.height).coerceAtLeast(0)
                 assertTrue("fixture did not create a second viewport", maximumScroll > 0)
                 scrollView.scrollTo(0, maximumScroll)
                 val currentItem = view.nativeAccessibilityItems
-                    .first { it.role == KumiNativeRendererSample.ACCESSIBILITY_ROLE_LINK }
+                    .first { it.role == KumiNativeRenderer.ACCESSIBILITY_ROLE_LINK }
                 assertNotEquals(firstTarget, currentItem.label)
 
                 scrollView.scrollTo(0, 0)
@@ -780,15 +794,15 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun throwingDrawSinkStopsNativeCallbacksAndKeepsLayoutReusable() {
-        val renderer = KumiNativeRendererSample()
+        val renderer = KumiNativeRenderer()
         val layoutHandle = renderer.layoutXhtml(
-            KumiNativeRendererSample.sampleXhtmlFixture.toByteArray(Charsets.UTF_8),
+            KumiNativeRenderer.sampleXhtmlFixture.toByteArray(Charsets.UTF_8),
             360f,
             720f,
-            KumiNativeRendererSample.AndroidPaintHostShaper(),
+            KumiNativeRenderer.AndroidPaintHostShaper(),
         )
-        val delegate = KumiNativeRendererSample.RecordingDrawSink()
-        val throwingSink = object : KumiNativeRendererSample.DrawSink {
+        val delegate = KumiNativeRenderer.RecordingDrawSink()
+        val throwingSink = object : KumiNativeRenderer.DrawSink {
             var callbackCount = 0
 
             private fun beforeCallback() {
@@ -936,7 +950,7 @@ class KumiNativeRendererUsageSmokeTest {
         }
 
         try {
-            val baselineSink = KumiNativeRendererSample.RecordingDrawSink()
+            val baselineSink = KumiNativeRenderer.RecordingDrawSink()
             val baselineVisibleCount = renderer.drawVisible(
                 layoutHandle,
                 0f,
@@ -947,10 +961,10 @@ class KumiNativeRendererUsageSmokeTest {
             )
             val baselineEvents = baselineSink.events.toList()
             assertTrue(baselineEvents.size >= 2)
-            assertTrue(baselineEvents.any { it is KumiNativeRendererSample.DrawEvent.TextRun })
-            assertTrue(baselineEvents.any { it is KumiNativeRendererSample.DrawEvent.Ruby })
-            assertTrue(baselineEvents.any { it is KumiNativeRendererSample.DrawEvent.InlineAtom })
-            assertTrue(baselineEvents.any { it is KumiNativeRendererSample.DrawEvent.Image })
+            assertTrue(baselineEvents.any { it is KumiNativeRenderer.DrawEvent.TextRun })
+            assertTrue(baselineEvents.any { it is KumiNativeRenderer.DrawEvent.Ruby })
+            assertTrue(baselineEvents.any { it is KumiNativeRenderer.DrawEvent.InlineAtom })
+            assertTrue(baselineEvents.any { it is KumiNativeRenderer.DrawEvent.Image })
 
             var failure: IllegalStateException? = null
             try {
@@ -962,7 +976,7 @@ class KumiNativeRendererUsageSmokeTest {
             assertEquals(1, throwingSink.callbackCount)
             assertTrue(delegate.events.isEmpty())
 
-            val recoveredSink = KumiNativeRendererSample.RecordingDrawSink()
+            val recoveredSink = KumiNativeRenderer.RecordingDrawSink()
             val visibleCount = renderer.drawVisible(
                 layoutHandle,
                 0f,
@@ -989,7 +1003,7 @@ class KumiNativeRendererUsageSmokeTest {
                 val displayMetrics = activity.resources.displayMetrics
                 val scrollView = activity.scrollView
                 layoutView(scrollView, displayMetrics.widthPixels, displayMetrics.heightPixels)
-                scrollView.setXhtml(KumiNativeRendererSample.longXhtmlFixture(repetitions = 64))
+                scrollView.setXhtml(KumiNativeRenderer.longXhtmlFixture(repetitions = 64))
                 layoutView(scrollView, displayMetrics.widthPixels, displayMetrics.heightPixels)
                 val view = scrollView.textView
 
@@ -1027,7 +1041,7 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun accessibilityVisibleCountsFailedNativeAttempts() {
-        val renderer = KumiNativeRendererSample()
+        val renderer = KumiNativeRenderer()
         val sink = RecordingNativeAccessibilitySink()
 
         assertEquals(0, renderer.accessibilityVisibleCallCount)
@@ -1044,12 +1058,12 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun visibleAccessibilityRecordsPreserveLabelsRolesAndSourceRanges() {
-        val renderer = KumiNativeRendererSample()
+        val renderer = KumiNativeRenderer()
         val layoutHandle = renderer.layoutXhtml(
-            KumiNativeRendererSample.sampleXhtmlFixture.toByteArray(Charsets.UTF_8),
+            KumiNativeRenderer.sampleXhtmlFixture.toByteArray(Charsets.UTF_8),
             360f,
             720f,
-            KumiNativeRendererSample.AndroidPaintHostShaper(),
+            KumiNativeRenderer.AndroidPaintHostShaper(),
         )
         val firstSink = RecordingNativeAccessibilitySink()
         try {
@@ -1081,16 +1095,16 @@ class KumiNativeRendererUsageSmokeTest {
             assertEquals(items.map { it.recordIndex }, repeatedItems.map { it.recordIndex })
             assertEquals(items.size, items.map { it.recordIndex }.toSet().size)
             assertTrue(items.any {
-                it.role == KumiNativeRendererSample.ACCESSIBILITY_ROLE_TEXT && it.label.contains("本文")
+                it.role == KumiNativeRenderer.ACCESSIBILITY_ROLE_TEXT && it.label.contains("本文")
             })
             assertTrue(items.any {
-                it.role == KumiNativeRendererSample.ACCESSIBILITY_ROLE_TEXT && it.label == "12"
+                it.role == KumiNativeRenderer.ACCESSIBILITY_ROLE_TEXT && it.label == "12"
             })
             assertTrue(items.any {
-                it.role == KumiNativeRendererSample.ACCESSIBILITY_ROLE_NOTE && it.label == "*"
+                it.role == KumiNativeRenderer.ACCESSIBILITY_ROLE_NOTE && it.label == "*"
             })
             assertTrue(items.any {
-                it.role == KumiNativeRendererSample.ACCESSIBILITY_ROLE_IMAGE && it.label == "挿絵"
+                it.role == KumiNativeRenderer.ACCESSIBILITY_ROLE_IMAGE && it.label == "挿絵"
             })
             assertTrue(items.all { it.sourceEnd > it.sourceStart })
             assertTrue(items.all { it.width > 0f && it.height > 0f && it.label.isNotEmpty() })
@@ -1101,7 +1115,7 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun nativeViewExposesRoleSpecificVirtualNodesAndFocus() {
-        withFixtureView(KumiNativeRendererSample.sampleXhtmlFixture) { view ->
+        withFixtureView(KumiNativeRenderer.sampleXhtmlFixture) { view ->
             val items = view.nativeAccessibilityItems
             assertEquals(1, view.nativeAccessibilityExtractionCount)
             val provider = requireNotNull(view.accessibilityNodeProvider)
@@ -1109,7 +1123,7 @@ class KumiNativeRendererUsageSmokeTest {
             assertEquals(items.size, hostNode.childCount)
 
             val imageIndex = items.indexOfFirst {
-                it.role == KumiNativeRendererSample.ACCESSIBILITY_ROLE_IMAGE
+                it.role == KumiNativeRenderer.ACCESSIBILITY_ROLE_IMAGE
             }
             val imageVirtualId = view.virtualIdFor(items[imageIndex])
             val imageNode = requireNotNull(provider.createAccessibilityNodeInfo(imageVirtualId))
@@ -1117,7 +1131,7 @@ class KumiNativeRendererUsageSmokeTest {
             assertEquals("挿絵", imageNode.contentDescription)
 
             val noteIndex = items.indexOfFirst {
-                it.role == KumiNativeRendererSample.ACCESSIBILITY_ROLE_NOTE
+                it.role == KumiNativeRenderer.ACCESSIBILITY_ROLE_NOTE
             }
             val noteVirtualId = view.virtualIdFor(items[noteIndex])
             val noteNode = requireNotNull(provider.createAccessibilityNodeInfo(noteVirtualId))
@@ -1146,7 +1160,7 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun virtualIdsAreStableOnlyForTheCurrentSemanticIntersectionAndLiveMapsStayBounded() {
-        withFixtureScrollView(KumiNativeRendererSample.longXhtmlFixture(repetitions = 64)) { scrollView ->
+        withFixtureScrollView(KumiNativeRenderer.longXhtmlFixture(repetitions = 64)) { scrollView ->
             val view = scrollView.textView
             val firstItems = view.nativeAccessibilityItems
             val firstIds = firstItems.associate { it.recordIndex to view.virtualIdFor(it) }
@@ -1185,7 +1199,7 @@ class KumiNativeRendererUsageSmokeTest {
             view.accessibilityEventSink = sink
             val provider = requireNotNull(view.accessibilityNodeProvider)
             val oldItem = view.nativeAccessibilityItems.first {
-                it.role == KumiNativeRendererSample.ACCESSIBILITY_ROLE_NOTE
+                it.role == KumiNativeRenderer.ACCESSIBILITY_ROLE_NOTE
             }
             val oldId = view.virtualIdFor(oldItem)
             val received = mutableListOf<NativeAction.Kind>()
@@ -1196,7 +1210,7 @@ class KumiNativeRendererUsageSmokeTest {
 
             view.setXhtml("<html><body><p><a data-kumi-noteref=\"new-note\">*</a></p></body></html>")
             val newItem = view.nativeAccessibilityItems.first {
-                it.role == KumiNativeRendererSample.ACCESSIBILITY_ROLE_NOTE
+                it.role == KumiNativeRenderer.ACCESSIBILITY_ROLE_NOTE
             }
             val newId = view.virtualIdFor(newItem)
             assertEquals(oldItem.recordIndex, newItem.recordIndex)
@@ -1235,8 +1249,8 @@ class KumiNativeRendererUsageSmokeTest {
                 val id = view.virtualIdFor(item)
                 val node = requireNotNull(provider.createAccessibilityNodeInfo(id))
                 val hasClick = node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }
-                val interactive = item.role == KumiNativeRendererSample.ACCESSIBILITY_ROLE_LINK ||
-                    item.role == KumiNativeRendererSample.ACCESSIBILITY_ROLE_NOTE
+                val interactive = item.role == KumiNativeRenderer.ACCESSIBILITY_ROLE_LINK ||
+                    item.role == KumiNativeRenderer.ACCESSIBILITY_ROLE_NOTE
                 assertEquals(interactive, node.isClickable)
                 assertEquals(interactive, hasClick)
                 if (!interactive) {
@@ -1244,8 +1258,8 @@ class KumiNativeRendererUsageSmokeTest {
                 }
             }
 
-            val link = items.first { it.role == KumiNativeRendererSample.ACCESSIBILITY_ROLE_LINK }
-            val note = items.first { it.role == KumiNativeRendererSample.ACCESSIBILITY_ROLE_NOTE }
+            val link = items.first { it.role == KumiNativeRenderer.ACCESSIBILITY_ROLE_LINK }
+            val note = items.first { it.role == KumiNativeRenderer.ACCESSIBILITY_ROLE_NOTE }
             assertTrue(provider.performAction(view.virtualIdFor(link), AccessibilityNodeInfo.ACTION_CLICK, null))
             assertTrue(provider.performAction(view.virtualIdFor(note), AccessibilityNodeInfo.ACTION_CLICK, null))
             assertEquals(
@@ -1265,7 +1279,7 @@ class KumiNativeRendererUsageSmokeTest {
             view.accessibilityEventSink = sink
             val provider = requireNotNull(view.accessibilityNodeProvider)
             val item = view.nativeAccessibilityItems.first {
-                it.role == KumiNativeRendererSample.ACCESSIBILITY_ROLE_LINK
+                it.role == KumiNativeRenderer.ACCESSIBILITY_ROLE_LINK
             }
             val id = view.virtualIdFor(item)
 
@@ -1302,7 +1316,7 @@ class KumiNativeRendererUsageSmokeTest {
             view.accessibilityEventSink = sink
             val provider = requireNotNull(view.accessibilityNodeProvider)
             val oldId = view.virtualIdFor(view.nativeAccessibilityItems.first {
-                it.role == KumiNativeRendererSample.ACCESSIBILITY_ROLE_LINK
+                it.role == KumiNativeRenderer.ACCESSIBILITY_ROLE_LINK
             })
             sink.events.clear()
             view.onAction = {
@@ -1314,7 +1328,7 @@ class KumiNativeRendererUsageSmokeTest {
             assertTrue(sink.events.none { it.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED })
             assertEquals(null, provider.createAccessibilityNodeInfo(oldId))
             val newItem = view.nativeAccessibilityItems.first {
-                it.role == KumiNativeRendererSample.ACCESSIBILITY_ROLE_LINK
+                it.role == KumiNativeRenderer.ACCESSIBILITY_ROLE_LINK
             }
             assertTrue(view.virtualIdFor(newItem) > oldId)
         }
@@ -1342,8 +1356,8 @@ class KumiNativeRendererUsageSmokeTest {
 
         var callbackCount = 0
         view.onAction = { callbackCount += 1; true }
-        val actionItem = KumiNativeRendererSample.AccessibilityItem(
-            0, 0, 0, 0, 0, KumiNativeRendererSample.ACCESSIBILITY_ROLE_LINK,
+        val actionItem = KumiNativeRenderer.AccessibilityItem(
+            0, 0, 0, 0, 0, KumiNativeRenderer.ACCESSIBILITY_ROLE_LINK,
             0, 5, 0f, 0f, 20f, 20f, "touch",
         )
         view.actionQuery = { _, _, _, _, sourceGeneration, layoutGeneration ->
@@ -1400,7 +1414,7 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun focusEventsStopWhenEventSinkReplacesTheVirtualTree() {
-        withFixtureView(KumiNativeRendererSample.sampleXhtmlFixture) { view ->
+        withFixtureView(KumiNativeRenderer.sampleXhtmlFixture) { view ->
             val provider = requireNotNull(view.accessibilityNodeProvider)
             val items = view.nativeAccessibilityItems
             val firstId = view.virtualIdFor(items[0])
@@ -1410,7 +1424,7 @@ class KumiNativeRendererUsageSmokeTest {
             view.accessibilityEventSink = sink
             sink.onEvent = { event ->
                 if (event.eventType == AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED) {
-                    view.setXhtml(KumiNativeRendererSample.verticalXhtmlFixture)
+                    view.setXhtml(KumiNativeRenderer.verticalXhtmlFixture)
                 }
             }
 
@@ -1429,14 +1443,14 @@ class KumiNativeRendererUsageSmokeTest {
             assertEquals(null, provider.createAccessibilityNodeInfo(secondId))
         }
 
-        withFixtureView(KumiNativeRendererSample.sampleXhtmlFixture) { view ->
+        withFixtureView(KumiNativeRenderer.sampleXhtmlFixture) { view ->
             val provider = requireNotNull(view.accessibilityNodeProvider)
             val id = view.virtualIdFor(view.nativeAccessibilityItems.first())
             val sink = RecordingAccessibilityEventSink()
             view.accessibilityEventSink = sink
             sink.onEvent = { event ->
                 if (event.eventType == AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED) {
-                    view.setXhtml(KumiNativeRendererSample.verticalXhtmlFixture)
+                    view.setXhtml(KumiNativeRenderer.verticalXhtmlFixture)
                 }
             }
             assertEquals(
@@ -1450,7 +1464,7 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun hoverEventsStopWhenEventSinkReplacesTheVirtualTree() {
-        withFixtureView(KumiNativeRendererSample.sampleXhtmlFixture) { view ->
+        withFixtureView(KumiNativeRenderer.sampleXhtmlFixture) { view ->
             val provider = requireNotNull(view.accessibilityNodeProvider)
             val first = view.nativeAccessibilityItems[0]
             val firstBounds = Rect().also {
@@ -1462,7 +1476,7 @@ class KumiNativeRendererUsageSmokeTest {
             sink.events.clear()
             sink.onEvent = { event ->
                 if (event.eventType == AccessibilityEvent.TYPE_VIEW_HOVER_EXIT) {
-                    view.setXhtml(KumiNativeRendererSample.verticalXhtmlFixture)
+                    view.setXhtml(KumiNativeRenderer.verticalXhtmlFixture)
                 }
             }
 
@@ -1485,7 +1499,7 @@ class KumiNativeRendererUsageSmokeTest {
             assertEquals(View.NO_ID, view.nativeAccessibilityState.hoveredVirtualId)
         }
 
-        withFixtureView(KumiNativeRendererSample.sampleXhtmlFixture) { view ->
+        withFixtureView(KumiNativeRenderer.sampleXhtmlFixture) { view ->
             val provider = requireNotNull(view.accessibilityNodeProvider)
             val item = view.nativeAccessibilityItems.first()
             val bounds = Rect().also {
@@ -1495,7 +1509,7 @@ class KumiNativeRendererUsageSmokeTest {
             view.accessibilityEventSink = sink
             sink.onEvent = { event ->
                 if (event.eventType == AccessibilityEvent.TYPE_VIEW_HOVER_ENTER) {
-                    view.setXhtml(KumiNativeRendererSample.verticalXhtmlFixture)
+                    view.setXhtml(KumiNativeRenderer.verticalXhtmlFixture)
                 }
             }
             assertEquals(
@@ -1513,7 +1527,7 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun lazyRebuildDiscardsPublishWhenFocusCleanupRefocusesRetiringNode() {
-        withFixtureScrollView(KumiNativeRendererSample.longXhtmlFixture(repetitions = 64)) { scrollView ->
+        withFixtureScrollView(KumiNativeRenderer.longXhtmlFixture(repetitions = 64)) { scrollView ->
             val view = scrollView.textView
             val provider = requireNotNull(view.accessibilityNodeProvider)
             val oldId = view.virtualIdFor(view.nativeAccessibilityItems.first())
@@ -1551,7 +1565,7 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun lazyRebuildDiscardsPublishWhenHoverCleanupRehoversRetiringNode() {
-        withFixtureScrollView(KumiNativeRendererSample.longXhtmlFixture(repetitions = 64)) { scrollView ->
+        withFixtureScrollView(KumiNativeRenderer.longXhtmlFixture(repetitions = 64)) { scrollView ->
             val view = scrollView.textView
             val provider = requireNotNull(view.accessibilityNodeProvider)
             val item = view.nativeAccessibilityItems.first()
@@ -1596,7 +1610,7 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun disappearingNodeCleanupAttemptsBothEventsAndPublishesBeforeRethrow() {
-        withFixtureScrollView(KumiNativeRendererSample.longXhtmlFixture(repetitions = 64)) { scrollView ->
+        withFixtureScrollView(KumiNativeRenderer.longXhtmlFixture(repetitions = 64)) { scrollView ->
             val view = scrollView.textView
             val sink = RecordingAccessibilityEventSink()
             view.accessibilityEventSink = sink
@@ -1613,7 +1627,7 @@ class KumiNativeRendererUsageSmokeTest {
             }
             var failure: Throwable? = null
             try {
-                view.setXhtml(KumiNativeRendererSample.verticalXhtmlFixture)
+                view.setXhtml(KumiNativeRenderer.verticalXhtmlFixture)
             } catch (error: Throwable) {
                 failure = error
             }
@@ -1637,7 +1651,7 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun providerDelegatesHostActionsAndPublishesTranslatedScreenBounds() {
-        withFixtureScrollView(KumiNativeRendererSample.longXhtmlFixture(repetitions = 64)) { scrollView ->
+        withFixtureScrollView(KumiNativeRenderer.longXhtmlFixture(repetitions = 64)) { scrollView ->
             val view = scrollView.textView
             val provider = requireNotNull(view.accessibilityNodeProvider)
             var clickCount = 0
@@ -1672,7 +1686,7 @@ class KumiNativeRendererUsageSmokeTest {
             val beforeQueries = view.actionQueryInvocationCount
             val beforeActionCallbacks = view.nativeAccessibilityActionTableCallbackCount
             val links = view.nativeAccessibilityItems.filter {
-                it.role == KumiNativeRendererSample.ACCESSIBILITY_ROLE_LINK
+                it.role == KumiNativeRenderer.ACCESSIBILITY_ROLE_LINK
             }
             assertTrue("link fixture did not wrap: ${links.size}", links.size > 1)
             val actions = links.map { requireNotNull(view.nativeAccessibilityAction(it.recordIndex)) }
@@ -1685,7 +1699,7 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun verticalViewExposesTateChuYokoGeometry() {
-        withFixtureView(KumiNativeRendererSample.verticalXhtmlFixture) { view ->
+        withFixtureView(KumiNativeRenderer.verticalXhtmlFixture) { view ->
             val itemIndex = view.nativeAccessibilityItems.indexOfFirst { it.label == "12" }
             assertTrue("missing tate-chu-yoko accessibility item", itemIndex >= 0)
             val virtualId = view.virtualIdFor(view.nativeAccessibilityItems[itemIndex])
@@ -1705,7 +1719,7 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun everyAccessibilityEntryPointRebuildsBeforeReadingDirtyCache() {
-        withFixtureScrollView(KumiNativeRendererSample.longXhtmlFixture(repetitions = 64)) { scrollView ->
+        withFixtureScrollView(KumiNativeRenderer.longXhtmlFixture(repetitions = 64)) { scrollView ->
             val view = scrollView.textView
             val sink = RecordingAccessibilityEventSink()
             view.accessibilityEventSink = sink
@@ -1758,7 +1772,7 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun hoverExitAsFirstPostScrollQueryRebuildsBeforeClearingHover() {
-        withFixtureScrollView(KumiNativeRendererSample.longXhtmlFixture(repetitions = 64)) { scrollView ->
+        withFixtureScrollView(KumiNativeRenderer.longXhtmlFixture(repetitions = 64)) { scrollView ->
             val view = scrollView.textView
             val sink = RecordingAccessibilityEventSink()
             view.accessibilityEventSink = sink
@@ -1790,7 +1804,7 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun scrollViewOwnsScrolledEventsWhileTextViewSendsOnlySubtreeChanges() {
-        withFixtureScrollView(KumiNativeRendererSample.longXhtmlFixture(repetitions = 64)) { scrollView ->
+        withFixtureScrollView(KumiNativeRenderer.longXhtmlFixture(repetitions = 64)) { scrollView ->
             val view = scrollView.textView
             val sink = RecordingAccessibilityEventSink()
             view.accessibilityEventSink = sink
@@ -1810,7 +1824,7 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun frameworkDeliveredScrolledEventsAreForwardedOncePerDistinctPosition() {
-        withFixtureScrollView(KumiNativeRendererSample.longXhtmlFixture(repetitions = 64)) { scrollView ->
+        withFixtureScrollView(KumiNativeRenderer.longXhtmlFixture(repetitions = 64)) { scrollView ->
             val acceptedEvents = mutableListOf<Triple<KumiNativeScrollView, Int, Int>>()
             scrollView.accessibilityEventDispatcher = KumiNativeScrollView.AccessibilityEventDispatcher {
                     source, event ->
@@ -1838,7 +1852,7 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun accessibilityFocusTransferClearsOldFocusBeforeFocusingNewNode() {
-        withFixtureView(KumiNativeRendererSample.sampleXhtmlFixture) { view ->
+        withFixtureView(KumiNativeRenderer.sampleXhtmlFixture) { view ->
             val sink = RecordingAccessibilityEventSink()
             view.accessibilityEventSink = sink
             val items = view.nativeAccessibilityItems
@@ -1867,7 +1881,7 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun reentrantProviderQueryDuringExtractionReturnsOldCompleteSnapshot() {
-        withFixtureScrollView(KumiNativeRendererSample.longXhtmlFixture(repetitions = 64)) { scrollView ->
+        withFixtureScrollView(KumiNativeRenderer.longXhtmlFixture(repetitions = 64)) { scrollView ->
             val view = scrollView.textView
             val provider = requireNotNull(view.accessibilityNodeProvider)
             val oldItems = view.nativeAccessibilityItems
@@ -1912,7 +1926,7 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun extractionFailureKeepsOldCacheDirtyAndRetriesOnNextQuery() {
-        withFixtureScrollView(KumiNativeRendererSample.longXhtmlFixture(repetitions = 64)) { scrollView ->
+        withFixtureScrollView(KumiNativeRenderer.longXhtmlFixture(repetitions = 64)) { scrollView ->
             val view = scrollView.textView
             val oldItems = view.nativeAccessibilityItems
             val oldIds = oldItems.map { view.virtualIdFor(it) }
@@ -1961,7 +1975,7 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun viewportChangeDuringExtractionDiscardsStaleBuildAndRetries() {
-        withFixtureScrollView(KumiNativeRendererSample.longXhtmlFixture(repetitions = 64)) { scrollView ->
+        withFixtureScrollView(KumiNativeRenderer.longXhtmlFixture(repetitions = 64)) { scrollView ->
             val view = scrollView.textView
             val oldItems = view.nativeAccessibilityItems
             val productionExtractor = view.accessibilityExtractor
@@ -2003,7 +2017,7 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun layoutReplacementDuringExtractionDoesNotPublishObsoleteBuild() {
-        withFixtureScrollView(KumiNativeRendererSample.longXhtmlFixture(repetitions = 64)) { scrollView ->
+        withFixtureScrollView(KumiNativeRenderer.longXhtmlFixture(repetitions = 64)) { scrollView ->
             val view = scrollView.textView
             view.nativeAccessibilityItems
             val productionExtractor = view.accessibilityExtractor
@@ -2044,7 +2058,7 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun lazyRebuildClearsDisappearingFocusAndHoverUsingOldItems() {
-        withFixtureScrollView(KumiNativeRendererSample.longXhtmlFixture(repetitions = 64)) { scrollView ->
+        withFixtureScrollView(KumiNativeRenderer.longXhtmlFixture(repetitions = 64)) { scrollView ->
             val view = scrollView.textView
             val sink = RecordingAccessibilityEventSink()
             view.accessibilityEventSink = sink
@@ -2115,7 +2129,7 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun sourceAndViewportLayoutReplacementCleanUpBeforeSubtreeEvent() {
-        withFixtureScrollView(KumiNativeRendererSample.longXhtmlFixture(repetitions = 64)) { scrollView ->
+        withFixtureScrollView(KumiNativeRenderer.longXhtmlFixture(repetitions = 64)) { scrollView ->
             val view = scrollView.textView
             val sink = RecordingAccessibilityEventSink()
             view.accessibilityEventSink = sink
@@ -2127,7 +2141,7 @@ class KumiNativeRendererUsageSmokeTest {
             sink.onEvent = { event ->
                 sourceObservations.add(AccessibilityEventObservation(event, view.nativeAccessibilityState))
             }
-            view.setXhtml(KumiNativeRendererSample.verticalXhtmlFixture)
+            view.setXhtml(KumiNativeRenderer.verticalXhtmlFixture)
             sink.onEvent = null
             assertCleanupEvents(oldId, sink.events)
             assertStrongCleanupStates(oldId, sourceObservations)
@@ -2148,7 +2162,7 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun cleanupEventFailuresStillCompleteSourceReplacementInSingleCall() {
-        withFixtureView(KumiNativeRendererSample.sampleXhtmlFixture) { view ->
+        withFixtureView(KumiNativeRenderer.sampleXhtmlFixture) { view ->
             val sink = RecordingAccessibilityEventSink()
             view.accessibilityEventSink = sink
             focusAndHoverFirstItem(view)
@@ -2171,7 +2185,7 @@ class KumiNativeRendererUsageSmokeTest {
 
             var failure: Throwable? = null
             try {
-                view.setXhtml(KumiNativeRendererSample.verticalXhtmlFixture)
+                view.setXhtml(KumiNativeRenderer.verticalXhtmlFixture)
             } catch (error: Throwable) {
                 failure = error
             }
@@ -2205,7 +2219,7 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun layoutAndSubtreeFailuresPreservePrimaryAndLeaveCoherentEmptyState() {
-        withFixtureView(KumiNativeRendererSample.sampleXhtmlFixture) { view ->
+        withFixtureView(KumiNativeRenderer.sampleXhtmlFixture) { view ->
             val sink = RecordingAccessibilityEventSink()
             view.accessibilityEventSink = sink
             layoutView(view, view.width, view.height)
@@ -2248,7 +2262,7 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun subtreeEventsAreDeduplicatedAndDisabledSinkSuppressesAllEvents() {
-        withFixtureScrollView(KumiNativeRendererSample.longXhtmlFixture(repetitions = 64)) { scrollView ->
+        withFixtureScrollView(KumiNativeRenderer.longXhtmlFixture(repetitions = 64)) { scrollView ->
             val view = scrollView.textView
             val sink = RecordingAccessibilityEventSink()
             view.accessibilityEventSink = sink
@@ -2271,7 +2285,7 @@ class KumiNativeRendererUsageSmokeTest {
             val provider = requireNotNull(view.accessibilityNodeProvider)
             val secondId = view.virtualIdFor(view.nativeAccessibilityItems[1])
             provider.performAction(secondId, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
-            view.setXhtml(KumiNativeRendererSample.verticalXhtmlFixture)
+            view.setXhtml(KumiNativeRenderer.verticalXhtmlFixture)
             view.relayoutForViewport(scrollView.width - 1, scrollView.height)
             scrollView.scrollTo(0, 3)
             drawView(view)
@@ -2282,7 +2296,7 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun scrollingRefreshesVisibleAccessibilitySourceRanges() {
-        withFixtureScrollView(KumiNativeRendererSample.longXhtmlFixture(64)) { scrollView ->
+        withFixtureScrollView(KumiNativeRenderer.longXhtmlFixture(64)) { scrollView ->
             val view = scrollView.textView
             drawView(view)
             val firstRanges = view.nativeAccessibilityItems.map { it.sourceStart to it.sourceEnd }
@@ -2484,7 +2498,7 @@ class KumiNativeRendererUsageSmokeTest {
 
     @Test
     fun verticalXhtmlReachesEveryTextDrawKind() {
-        val sink = KumiNativeRendererSample().recordVisibleVerticalXhtmlFixture()
+        val sink = KumiNativeRenderer().recordVisibleVerticalXhtmlFixture()
 
         assertTrue("missing vertical text run in ${sink.events}", sink.hasVerticalTextRun)
         assertTrue("missing vertical ruby in ${sink.events}", sink.hasVerticalRuby)
@@ -2492,17 +2506,17 @@ class KumiNativeRendererUsageSmokeTest {
         assertTrue(
             "vertical fixture long sound mark did not reach a draw callback: ${sink.events}",
             sink.events.any {
-                it is KumiNativeRendererSample.DrawEvent.TextRun && it.text.contains("ページ")
+                it is KumiNativeRenderer.DrawEvent.TextRun && it.text.contains("ページ")
             },
         )
     }
 
     @Test
     fun hostShaperKeepsLogicalAdvancesAcrossDisplayDensities() {
-        val unitDensityAdvance = KumiNativeRendererSample.AndroidPaintHostShaper(1f)
+        val unitDensityAdvance = KumiNativeRenderer.AndroidPaintHostShaper(1f)
             .shapeRun("本文", "system", 16f, 400, 24f, 0)
             .sum()
-        val highDensityAdvance = KumiNativeRendererSample.AndroidPaintHostShaper(3f)
+        val highDensityAdvance = KumiNativeRenderer.AndroidPaintHostShaper(3f)
             .shapeRun("本文", "system", 16f, 400, 24f, 0)
             .sum()
 
@@ -2629,13 +2643,13 @@ class KumiNativeRendererUsageSmokeTest {
     }
 
     private fun KumiNativeTextView.virtualIdFor(
-        item: KumiNativeRendererSample.AccessibilityItem,
+        item: KumiNativeRenderer.AccessibilityItem,
     ): Int = requireNotNull(nativeAccessibilityVirtualId(item.recordIndex)) {
         "missing virtual id for accessibility record ${item.recordIndex}"
     }
 
     private fun nativeActionFor(
-        item: KumiNativeRendererSample.AccessibilityItem,
+        item: KumiNativeRenderer.AccessibilityItem,
         sourceGeneration: ULong,
         kind: NativeAction.Kind,
     ) = NativeAction(
@@ -2670,7 +2684,7 @@ class KumiNativeRendererUsageSmokeTest {
         }
     }
 
-    private fun KumiNativeRendererSample.AccessibilitySink.recordSyntheticAccessibility(
+    private fun KumiNativeRenderer.AccessibilitySink.recordSyntheticAccessibility(
         recordIndex: Int,
         label: String,
     ) {
@@ -2680,7 +2694,7 @@ class KumiNativeRendererUsageSmokeTest {
             0,
             recordIndex,
             0,
-            KumiNativeRendererSample.ACCESSIBILITY_ROLE_TEXT,
+            KumiNativeRenderer.ACCESSIBILITY_ROLE_TEXT,
             recordIndex,
             recordIndex + 1,
             0f,
@@ -2836,7 +2850,7 @@ class KumiNativeRendererUsageSmokeTest {
             eventType: Int,
             virtualId: Int,
             contentChangeTypes: Int,
-            item: KumiNativeRendererSample.AccessibilityItem?,
+            item: KumiNativeRenderer.AccessibilityItem?,
         ) {
             val event = AccessibilityEventTuple(eventType, virtualId, contentChangeTypes)
             events.add(event)
@@ -2844,8 +2858,8 @@ class KumiNativeRendererUsageSmokeTest {
         }
     }
 
-    private class RecordingNativeAccessibilitySink : KumiNativeRendererSample.AccessibilitySink {
-        val items = mutableListOf<KumiNativeRendererSample.AccessibilityItem>()
+    private class RecordingNativeAccessibilitySink : KumiNativeRenderer.AccessibilitySink {
+        val items = mutableListOf<KumiNativeRenderer.AccessibilityItem>()
         var actionCallbackCount = 0
 
         override fun recordAccessibilityAction(
@@ -2877,7 +2891,7 @@ class KumiNativeRendererUsageSmokeTest {
             actionIdBits: Long,
         ) {
             items.add(
-                KumiNativeRendererSample.AccessibilityItem(
+                KumiNativeRenderer.AccessibilityItem(
                     recordIndex,
                     sectionId,
                     chunkId,

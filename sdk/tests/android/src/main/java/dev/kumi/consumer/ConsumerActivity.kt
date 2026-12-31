@@ -544,7 +544,7 @@ class ConsumerActivity : Activity() {
             view.text = ""
         }
         // 文書の画像から離れたら、アプリが設定したものに戻す。
-        val own = dev.kumi.sample.KumiNativeTextView.ImageProvider { null }
+        val own = dev.kumi.KumiNativeTextView.ImageProvider { null }
         view.renderer.imageProvider = own
         view.show(epub.document, KumiPosition(ids[0]))
         view.style = view.style.copy(fontSize = 21f)

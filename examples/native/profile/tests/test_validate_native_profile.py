@@ -150,7 +150,7 @@ class NativeProfileValidatorTests(unittest.TestCase):
         for flavor in ("standard", "profile"):
             kotlin_source = (
                 ROOT
-                / f"examples/native/android/app/src/{flavor}/java/dev/kumi/sample/KumiNativeRendererSample.kt"
+                / f"examples/native/android/app/src/{flavor}/java/dev/kumi/KumiNativeRenderer.kt"
             ).read_text()
             with self.subTest(flavor=flavor):
                 ios_bytes, android_bytes = self.validator.native_fixture_bytes_from_sources(
@@ -164,7 +164,7 @@ class NativeProfileValidatorTests(unittest.TestCase):
         for flavor in ("standard", "profile"):
             kotlin_source = (
                 ROOT
-                / f"examples/native/android/app/src/{flavor}/java/dev/kumi/sample/KumiNativeRendererSample.kt"
+                / f"examples/native/android/app/src/{flavor}/java/dev/kumi/KumiNativeRenderer.kt"
             ).read_text()
             mutations = (
                 (

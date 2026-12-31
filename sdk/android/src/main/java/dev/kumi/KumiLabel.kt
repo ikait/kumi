@@ -4,8 +4,6 @@ import android.content.Context
 import android.content.res.Configuration
 import android.util.AttributeSet
 import android.widget.FrameLayout
-import dev.kumi.sample.KumiNativeRendererSample
-import dev.kumi.sample.KumiNativeTextView
 
 /** 縦書きでは高さ、横書きでは幅を親から指定する。 */
 class KumiLabel @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) :
@@ -14,10 +12,10 @@ class KumiLabel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
     private var vertical = false
     private var appliedStyle = KumiTextStyle()
     private var source = ""
-    private var format = KumiNativeRendererSample.SOURCE_FORMAT_PLAIN_TEXT
+    private var format = KumiNativeRenderer.SOURCE_FORMAT_PLAIN_TEXT
     var text: String
         get() = source
-        set(value) = setSource(value, KumiNativeRendererSample.SOURCE_FORMAT_PLAIN_TEXT)
+        set(value) = setSource(value, KumiNativeRenderer.SOURCE_FORMAT_PLAIN_TEXT)
     var style = KumiTextStyle()
         set(value) { if (field != value) { field = value; refresh() } }
     var maxLines = 0
@@ -27,7 +25,7 @@ class KumiLabel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
 
     init { addView(renderer) }
 
-    fun setXhtml(value: String) = setSource(value, KumiNativeRendererSample.SOURCE_FORMAT_XHTML)
+    fun setXhtml(value: String) = setSource(value, KumiNativeRenderer.SOURCE_FORMAT_XHTML)
 
     private fun setSource(value: String, kind: Int) {
         if (source == value && format == kind) return
@@ -57,11 +55,11 @@ class KumiLabel @JvmOverloads constructor(context: Context, attrs: AttributeSet?
         val (value, kind) = style.input(source, format, maxLines, truncatesTail)
         vertical = style.writingMode == KumiTextStyle.Direction.VERTICAL_RL
         if (style.writingMode == null && source.isNotEmpty() &&
-            (format == KumiNativeRendererSample.SOURCE_FORMAT_XHTML || style.styleSheet != null)) {
+            (format == KumiNativeRenderer.SOURCE_FORMAT_XHTML || style.styleSheet != null)) {
             val (query, queryKind) = style.input(source, format, probe = true)
-            val probe = KumiNativeRendererSample()
+            val probe = KumiNativeRenderer()
             val handle = probe.layoutSource(query.toByteArray(), queryKind, 128f, 128f,
-                KumiNativeRendererSample.AndroidPaintHostShaper(resources.displayMetrics.density))
+                KumiNativeRenderer.AndroidPaintHostShaper(resources.displayMetrics.density))
             if (handle != 0L) {
                 try {
                     probe.visitSelectionRuns(handle, 0f, 0f, 128f, 128f) { _, _, _, _, _, _, _, mode ->

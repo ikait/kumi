@@ -110,7 +110,7 @@ iOS では CI の `demo-ios` が同じ検査を行う。
 
 | 役割 | iOS | Android |
 |---|---|---|
-| C ABI の呼び出しと結果の保持 | `ios/KumiNativeRendererSample.swift` | `KumiNativeRendererSample.kt`、`kumi_native_bridge_sample.cpp` |
+| C ABI の呼び出しと結果の保持 | `ios/KumiNativeRendererSample.swift` | `KumiNativeRenderer.kt`、`kumi_native_bridge_sample.cpp` |
 | 本文の描画 | `KumiNativeTextView` | `KumiNativeTextView` |
 | スクロール | `KumiNativeScrollView` | `KumiNativeScrollView` |
 | 画像 | `KumiNativeImageProvider` | `KumiNativeTextView.ImageProvider` |

@@ -15,8 +15,6 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import dev.kumi.sample.NativeAction
-import dev.kumi.sample.KumiNativeTextView
 
 /** 注の画面を開き、注への移動と参照元への復帰を受け持つ。 */
 internal class KumiNoteNavigator(private val view: KumiTextView) {

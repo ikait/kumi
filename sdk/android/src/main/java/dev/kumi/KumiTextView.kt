@@ -11,9 +11,6 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
-import dev.kumi.sample.KumiNativeRendererSample
-import dev.kumi.sample.KumiNativeScrollView
-import dev.kumi.sample.KumiNativeTextView
 
 /** 読み取り専用の本文。XHTML の組み方向に合わせてスクロール軸を選ぶ。 */
 class KumiTextView @JvmOverloads constructor(
@@ -106,10 +103,10 @@ class KumiTextView @JvmOverloads constructor(
     internal val currentBook get() = shownBook?.first
 
     /** 注だけを表示する。書式は [style] に従い、紙面の区切りと段組は使わない。 */
-    fun show(note: KumiNote) = setSource(note.source, KumiNativeRendererSample.SOURCE_FORMAT_XHTML, note.id)
+    fun show(note: KumiNote) = setSource(note.source, KumiNativeRenderer.SOURCE_FORMAT_XHTML, note.id)
 
     private var source = ""
-    private var sourceFormat = KumiNativeRendererSample.SOURCE_FORMAT_PLAIN_TEXT
+    private var sourceFormat = KumiNativeRenderer.SOURCE_FORMAT_PLAIN_TEXT
     var style = KumiTextStyle()
         set(value) {
             if (field == value) return
@@ -192,7 +189,7 @@ class KumiTextView @JvmOverloads constructor(
         show(document.sourceFor(at.chapter), document.format, at, document)
     }
 
-    internal val isXhtml get() = sourceFormat == KumiNativeRendererSample.SOURCE_FORMAT_XHTML
+    internal val isXhtml get() = sourceFormat == KumiNativeRenderer.SOURCE_FORMAT_XHTML
 
     /**
      * 原文の [start] 以上 [end] 未満に重なる本文の矩形を、行・列ごとにまとめて読む順に返す。
@@ -289,7 +286,7 @@ class KumiTextView @JvmOverloads constructor(
 
     var text: String
         get() = source
-        set(value) = setSource(value, KumiNativeRendererSample.SOURCE_FORMAT_PLAIN_TEXT)
+        set(value) = setSource(value, KumiNativeRenderer.SOURCE_FORMAT_PLAIN_TEXT)
 
     private val columns = object : HorizontalScrollView(context) {
         var startAtRight = true
@@ -341,8 +338,8 @@ class KumiTextView @JvmOverloads constructor(
         addView(columns)
     }
 
-    fun setXhtml(source: String) = setSource(source, KumiNativeRendererSample.SOURCE_FORMAT_XHTML)
-    fun setMarkdown(source: String) = setSource(source, KumiNativeRendererSample.SOURCE_FORMAT_MARKDOWN)
+    fun setXhtml(source: String) = setSource(source, KumiNativeRenderer.SOURCE_FORMAT_XHTML)
+    fun setMarkdown(source: String) = setSource(source, KumiNativeRenderer.SOURCE_FORMAT_MARKDOWN)
 
     /** 文書が用意した画像を表示する。アプリが renderer に設定したものは、文書が画像を持つ間だけ置き換える。 */
     private fun setImages(images: KumiNativeTextView.ImageProvider?) {

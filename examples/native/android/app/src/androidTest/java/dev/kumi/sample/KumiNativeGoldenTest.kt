@@ -18,6 +18,8 @@ import kotlin.math.abs
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import dev.kumi.KumiNativeRenderer
+import dev.kumi.KumiNativeScrollView
 
 internal data class KumiNativeGoldenDiff(
     val changedPixelRatio: Double,
@@ -96,12 +98,12 @@ class KumiNativeGoldenTest {
 
     @Test
     fun horizontalViewMatchesGolden() {
-        captureAndCompare("horizontal", KumiNativeRendererSample.sampleXhtmlFixture)
+        captureAndCompare("horizontal", KumiNativeRenderer.sampleXhtmlFixture)
     }
 
     @Test
     fun verticalViewMatchesGolden() {
-        captureAndCompare("vertical", KumiNativeRendererSample.verticalXhtmlFixture)
+        captureAndCompare("vertical", KumiNativeRenderer.verticalXhtmlFixture)
     }
 
     private fun captureAndCompare(name: String, fixture: String) {

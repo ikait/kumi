@@ -13,6 +13,9 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.HorizontalScrollView
 import kotlin.math.roundToInt
+import dev.kumi.KumiNativeRenderer
+import dev.kumi.KumiNativeScrollView
+import dev.kumi.KumiNativeTextView
 
 class KumiNativeDemoActivity : Activity() {
     lateinit var scrollView: KumiNativeScrollView
@@ -32,7 +35,7 @@ class KumiNativeDemoActivity : Activity() {
             KumiNativeProfileLaunch.start(this, scrollView)
             scrollView.post {
                 KumiNativeProfileLaunch.layout(this) {
-                    scrollView.setXhtml(KumiNativeRendererSample.longXhtmlFixture(repetitions = 64))
+                    scrollView.setXhtml(KumiNativeRenderer.longXhtmlFixture(repetitions = 64))
                 }
             }
             return
@@ -65,8 +68,8 @@ class KumiNativeDemoActivity : Activity() {
         })
         val vertical = intent.getBooleanExtra(VERTICAL_DEMO_EXTRA, false)
         if (fixture) {
-            showText(vertical, if (vertical) KumiNativeRendererSample.verticalXhtmlFixture
-                else KumiNativeRendererSample.longXhtmlFixture(repetitions = 64))
+            showText(vertical, if (vertical) KumiNativeRenderer.verticalXhtmlFixture
+                else KumiNativeRenderer.longXhtmlFixture(repetitions = 64))
         } else {
             surface = ReaderSurface(this, margin)
             reader.addView(surface)

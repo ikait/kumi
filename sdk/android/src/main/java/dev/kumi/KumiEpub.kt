@@ -4,8 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.LruCache
-import dev.kumi.sample.KumiNativeRendererSample
-import dev.kumi.sample.KumiNativeTextView
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -233,7 +231,7 @@ class KumiEpub private constructor(input: ByteArray, isPath: Boolean) : AutoClos
 /** C ABI の本。渡すポインターの有効性は [KumiEpub] が守る。 */
 internal object KumiEpubFile {
     init {
-        KumiNativeRendererSample().validateAbiVersion()
+        KumiNativeRenderer().validateAbiVersion()
     }
 
     external fun open(input: ByteArray, isPath: Boolean, status: IntArray): Long

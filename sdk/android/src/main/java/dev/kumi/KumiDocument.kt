@@ -1,7 +1,6 @@
 package dev.kumi
 
 import android.content.SharedPreferences
-import dev.kumi.sample.KumiNativeTextView
 import org.json.JSONException
 import org.json.JSONObject
 

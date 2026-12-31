@@ -1,25 +1,27 @@
 package dev.kumi.sample
 
+import dev.kumi.KumiNativeRenderer
+
 object KumiNativeRendererUsageSmoke {
     class MissingExpectedFixturePayloads(
-        val result: KumiNativeRendererSample.FixtureSmokeResult,
+        val result: KumiNativeRenderer.FixtureSmokeResult,
     ) : IllegalStateException(
         "native fixture smoke did not record every expected payload kind: $result",
     )
 
     class MissingExpectedScrollingFixturePayloads(
-        val result: KumiNativeRendererSample.ScrollSmokeResult,
+        val result: KumiNativeRenderer.ScrollSmokeResult,
     ) : IllegalStateException(
         "native scrolling fixture smoke did not record every expected payload kind: $result",
     )
 
     fun runVisibleXhtmlFixtureSmoke(
-        renderer: KumiNativeRendererSample = KumiNativeRendererSample(),
+        renderer: KumiNativeRenderer = KumiNativeRenderer(),
         viewportWidth: Float = 360f,
         viewportHeight: Float = 720f,
-        shaper: KumiNativeRendererSample.HostShaper =
-            KumiNativeRendererSample.AndroidPaintHostShaper(),
-    ): KumiNativeRendererSample.FixtureSmokeResult {
+        shaper: KumiNativeRenderer.HostShaper =
+            KumiNativeRenderer.AndroidPaintHostShaper(),
+    ): KumiNativeRenderer.FixtureSmokeResult {
         val result = renderer.smokeVisibleXhtmlFixture(
             viewportWidth = viewportWidth,
             viewportHeight = viewportHeight,
@@ -37,15 +39,15 @@ object KumiNativeRendererUsageSmoke {
     }
 
     fun runScrollingXhtmlFixtureSmoke(
-        renderer: KumiNativeRendererSample = KumiNativeRendererSample(),
+        renderer: KumiNativeRenderer = KumiNativeRenderer(),
         repetitions: Int = 32,
         frameCount: Int = 8,
         viewportWidth: Float = 360f,
         viewportHeight: Float = 720f,
         viewportStep: Float = 540f,
-        shaper: KumiNativeRendererSample.HostShaper =
-            KumiNativeRendererSample.AndroidPaintHostShaper(),
-    ): KumiNativeRendererSample.ScrollSmokeResult {
+        shaper: KumiNativeRenderer.HostShaper =
+            KumiNativeRenderer.AndroidPaintHostShaper(),
+    ): KumiNativeRenderer.ScrollSmokeResult {
         val result = renderer.smokeScrollingXhtmlFixture(
             repetitions = repetitions,
             frameCount = frameCount,

@@ -318,7 +318,7 @@ def check_android_visible_lookup_probes(source):
     implementation = source.split("template <typename Profile>", 1)
     require(len(implementation) == 2, "missing Android compile-time visible lookup specialization")
     implementation = implementation[1].split(
-        'extern "C" JNIEXPORT jint JNICALL\nJava_dev_kumi_sample_KumiNativeRendererSample_drawVisible',
+        'extern "C" JNIEXPORT jint JNICALL\nJava_dev_kumi_KumiNativeRenderer_drawVisible',
         1,
     )[0]
     require(

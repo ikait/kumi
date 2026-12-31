@@ -1,11 +1,11 @@
-package dev.kumi.sample
+package dev.kumi
 
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.Build
 import java.util.Locale
 
-class KumiNativeRendererSample {
+class KumiNativeRenderer {
     data class AccessibilityItem(
         val recordIndex: Int,
         val sectionId: Int,
@@ -141,7 +141,7 @@ class KumiNativeRendererSample {
         }
 
         private fun typeface(fontFamily: String, fontWeight: Int): Typeface {
-            val family = KumiNativeRendererSample.resolveFamily(fontFamily)
+            val family = KumiNativeRenderer.resolveFamily(fontFamily)
             return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 Typeface.create(Typeface.create(family, Typeface.NORMAL), fontWeight, false)
             } else {

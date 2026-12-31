@@ -21,6 +21,7 @@ import dev.kumi.KumiTextStyle
 import dev.kumi.KumiTextView
 import org.json.JSONArray
 import kotlin.math.roundToInt
+import dev.kumi.KumiNativeTextView
 
 /** 両 OS で共有する組版見本。gallery.json に一行加え、同じ名前の XHTML を置くと一覧に増える。 */
 internal class GallerySample(

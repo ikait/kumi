@@ -15,8 +15,8 @@ import dev.kumi.KumiPosition
 import dev.kumi.KumiTextStyle
 import dev.kumi.KumiTextView
 import dev.kumi.note
-import dev.kumi.sample.NativeAction
-import dev.kumi.sample.KumiNativeTextView
+import dev.kumi.NativeAction
+import dev.kumi.KumiNativeTextView
 import java.util.concurrent.FutureTask
 
 /** 別の章にまとめた注を開き、注へ移動して元の位置へ戻るまでを確かめる。背景のスレッドで [run] を呼ぶ。 */

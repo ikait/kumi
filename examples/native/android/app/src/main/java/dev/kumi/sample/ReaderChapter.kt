@@ -3,11 +3,13 @@ package dev.kumi.sample
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
-import dev.kumi.sample.KumiNativeRendererSample.DrawEvent
+import dev.kumi.KumiNativeRenderer
+import dev.kumi.KumiNativeRenderer.DrawEvent
+import dev.kumi.KumiNativeTextView
 
 internal class ReaderSelection {
     external fun fragments(content: ByteArray, width: Float, height: Float,
-                           shaper: KumiNativeRendererSample.HostShaper): FloatArray
+                           shaper: KumiNativeRenderer.HostShaper): FloatArray
 }
 
 // 計測用の長文は同じ章を繰り返す。行番号を章内に戻し、描画命令の複製を避ける。
@@ -31,7 +33,7 @@ internal class ReaderChapter(
     private val vertical = options.vertical
     private val highlight = Paint().apply { color = 0x5032b7b2 }
     private val bytes = source.toByteArray()
-    private val shaper = KumiNativeRendererSample.AndroidPaintHostShaper(density)
+    private val shaper = KumiNativeRenderer.AndroidPaintHostShaper(density)
     private val selectionRects by lazy {
         val rects = ReaderSelection().fragments(bytes, width, height, shaper)
         (rects.indices step 4).mapTo(HashSet()) { i ->
@@ -44,9 +46,9 @@ internal class ReaderChapter(
         private set
 
     init {
-        val renderer = KumiNativeRendererSample()
-        val sink = KumiNativeRendererSample.RecordingDrawSink()
-        val handle = renderer.layoutSource(bytes, KumiNativeRendererSample.SOURCE_FORMAT_XHTML, width, height, shaper)
+        val renderer = KumiNativeRenderer()
+        val sink = KumiNativeRenderer.RecordingDrawSink()
+        val handle = renderer.layoutSource(bytes, KumiNativeRenderer.SOURCE_FORMAT_XHTML, width, height, shaper)
         try {
             val overflow = renderer.leftOverflow(handle)
             renderer.drawVisible(handle, -overflow, 0f, width + overflow,

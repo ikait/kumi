@@ -1,8 +1,6 @@
 package dev.kumi
 
 import android.net.Uri
-import dev.kumi.sample.NativeAction
-import dev.kumi.sample.KumiNativeRendererSample
 
 /** 章から取り出した注。[KumiTextView.show] に渡すと、ルビ、リンク、縦中横を保って表示する。 */
 class KumiNote internal constructor(
@@ -96,13 +94,13 @@ internal class NoteFinder(
         return null
     }
 
-    private fun <T> layout(source: String, query: String, style: String = "", read: (KumiNativeRendererSample, Long) -> T): T? {
-        val renderer = KumiNativeRendererSample()
+    private fun <T> layout(source: String, query: String, style: String = "", read: (KumiNativeRenderer, Long) -> T): T? {
+        val renderer = KumiNativeRenderer()
         val input = """<kumi-source format="xhtml" $query style="$style"/>$source"""
         // 段落ごとに一行へ収まる幅で組み、行の違いを段落の違いとして読む。
         val handle = try {
-            renderer.layoutSource(input.toByteArray(), KumiNativeRendererSample.SOURCE_FORMAT_XHTML,
-                WIDTH, 1_000f, KumiNativeRendererSample.AndroidPaintHostShaper(1f))
+            renderer.layoutSource(input.toByteArray(), KumiNativeRenderer.SOURCE_FORMAT_XHTML,
+                WIDTH, 1_000f, KumiNativeRenderer.AndroidPaintHostShaper(1f))
         } catch (_: IllegalStateException) {
             // 当てはまる要素がない場合と、読み込めない章の場合に起きる。
             return null

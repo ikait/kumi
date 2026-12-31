@@ -6,10 +6,10 @@ python3 "${ROOT_DIR}/scripts/check-native-profile-source-contract.py" --root "${
 ANDROID_DIR="${ROOT_DIR}/examples/native/android"
 STANDARD_PROBE="${ANDROID_DIR}/app/src/standard/java/dev/kumi/sample/KumiNativeProfileProbe.kt"
 PROFILE_PROBE="${ANDROID_DIR}/app/src/profile/java/dev/kumi/sample/KumiNativeProfileProbe.kt"
-STANDARD_RENDERER="${ANDROID_DIR}/app/src/standard/java/dev/kumi/sample/KumiNativeRendererSample.kt"
-PROFILE_RENDERER="${ANDROID_DIR}/app/src/profile/java/dev/kumi/sample/KumiNativeRendererSample.kt"
-STANDARD_VIEW="${ANDROID_DIR}/app/src/standard/java/dev/kumi/sample/KumiNativeTextView.kt"
-PROFILE_VIEW="${ANDROID_DIR}/app/src/profile/java/dev/kumi/sample/KumiNativeTextView.kt"
+STANDARD_RENDERER="${ANDROID_DIR}/app/src/standard/java/dev/kumi/KumiNativeRenderer.kt"
+PROFILE_RENDERER="${ANDROID_DIR}/app/src/profile/java/dev/kumi/KumiNativeRenderer.kt"
+STANDARD_VIEW="${ANDROID_DIR}/app/src/standard/java/dev/kumi/KumiNativeTextView.kt"
+PROFILE_VIEW="${ANDROID_DIR}/app/src/profile/java/dev/kumi/KumiNativeTextView.kt"
 MODEL_CHECK="${ROOT_DIR}/scripts/AndroidDefaultVariantModelCheck.java"
 MODEL_READER="${ROOT_DIR}/scripts/read-android-build-model.sh"
 PROFILE_TEST="${ANDROID_DIR}/app/src/androidTestProfile/java/dev/kumi/sample/KumiNativeProfileTest.kt"
@@ -64,8 +64,8 @@ import sys
 source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 normalized_source = re.sub(r"\s+", " ", source)
 for required_target in (
-    '"dev.kumi.sample.KumiNativeTextView", "drawVerticalText"',
-    '"dev.kumi.sample.KumiVerticalTextLayout", "create"',
+    '"dev.kumi.KumiNativeTextView", "drawVerticalText"',
+    '"dev.kumi.KumiVerticalTextLayout", "create"',
 ):
     assert required_target in normalized_source, (
         f"missing vertical bytecode target: {required_target}"
@@ -113,6 +113,7 @@ python3 - \
   "${STANDARD_VIEW}" \
   "${PROFILE_VIEW}" <<'PY'
 import pathlib
+import re
 import sys
 
 
@@ -151,7 +152,17 @@ def unwrap_nested(source, opening, first_prefix=None):
     return "".join(lines)
 
 
+def drop_profile_imports(source):
+    # 計測用のコードは別のパッケージにあるため、計測版だけが import する。
+    return "".join(
+        line
+        for line in source.splitlines(keepends=True)
+        if not re.match(r"import dev\.kumi\.sample\.(?:kumiProfile|KumiNativeProfile)\w*$", line)
+    )
+
+
 def normalize_renderer(source):
+    source = drop_profile_imports(source)
     source = replace_count(
         source,
         "): FloatArray = kumiProfileHostShapeRun {",
@@ -172,6 +183,7 @@ def normalize_renderer(source):
 
 
 def normalize_view(source):
+    source = drop_profile_imports(source)
     source = replace_count(
         source,
         "            kumiProfilePrepareLayout(candidateLayoutHandle)\n",
@@ -254,8 +266,10 @@ fi
 CURRENT_JAVAP="${WORK_DIR}/current.javap"
 for variant in standardDebug profileDebug; do
   variant_class_dir="${ANDROID_DIR}/app/build/tmp/kotlin-classes/${variant}"
-  find "${variant_class_dir}/dev/kumi/sample" -type f -name '*.class' \
-    | sed 's#^.*/dev/kumi/sample/#dev.kumi.sample.#; s/\.class$//' \
+  # standard にだけ含まれる SDK の表示部品は、比較の対象から外す。
+  (cd "${variant_class_dir}" && find dev/kumi -type f -name '*.class') \
+    | sed 's#/#.#g; s/\.class$//' \
+    | grep -E '^dev\.kumi\.(sample\.|KumiNative|KumiVertical|KumiProportional|Native|CheckedULongCounter|PositiveVirtualIdAllocator)' \
     | sort >"${WORK_DIR}/${variant}.all-classes"
   if [[ "${variant}" == "profileDebug" ]]; then
     grep -Ev '^dev\.kumi\.sample\.KumiNativeProfile' \
@@ -267,10 +281,8 @@ for variant in standardDebug profileDebug; do
   else
     cp "${WORK_DIR}/${variant}.all-classes" "${WORK_DIR}/${variant}.common-classes"
   fi
-  find "${variant_class_dir}/dev/kumi/sample" -type f -name '*.class' \
-    | sed 's#^.*/dev/kumi/sample/#dev.kumi.sample.#; s/\.class$//' \
-    | grep -E '^dev\.kumi\.sample\.(KumiNative(RendererSample|TextView)|PositiveVirtualIdAllocator)' \
-    | sort >"${WORK_DIR}/${variant}.classes"
+  grep -E '^dev\.kumi\.(KumiNative(Renderer|TextView)|PositiveVirtualIdAllocator)' \
+    "${WORK_DIR}/${variant}.all-classes" >"${WORK_DIR}/${variant}.classes"
   while IFS= read -r owner; do
     printf 'OWNER %s\n' "${owner}"
     javap -classpath "${variant_class_dir}" -p -s "${owner}"
@@ -409,25 +421,25 @@ assert standard_classes == profile_classes, (
     "standard/profile generated renderer/view class sets differ"
 )
 required_duplicate_classes = {
-    "dev.kumi.sample.KumiNativeRendererSample",
-    "dev.kumi.sample.KumiNativeRendererSample$AccessibilityItem",
-    "dev.kumi.sample.KumiNativeRendererSample$AccessibilitySink",
-    "dev.kumi.sample.KumiNativeRendererSample$ActionSink",
-    "dev.kumi.sample.KumiNativeRendererSample$AndroidPaintHostShaper",
-    "dev.kumi.sample.KumiNativeRendererSample$DrawSink",
-    "dev.kumi.sample.KumiNativeRendererSample$HostShaper",
-    "dev.kumi.sample.KumiNativeTextView",
-    "dev.kumi.sample.KumiNativeTextView$AccessibilityActionRecord",
-    "dev.kumi.sample.KumiNativeTextView$AccessibilityBuildSink",
-    "dev.kumi.sample.KumiNativeTextView$AccessibilityCachedNode",
-    "dev.kumi.sample.KumiNativeTextView$AccessibilityEventSink",
-    "dev.kumi.sample.KumiNativeTextView$AccessibilityExtractor",
-    "dev.kumi.sample.KumiNativeTextView$AccessibilityNodeKey",
-    "dev.kumi.sample.KumiNativeTextView$AccessibilityInteractionState",
-    "dev.kumi.sample.KumiNativeTextView$AccessibilityStateSnapshot",
-    "dev.kumi.sample.KumiNativeTextView$InstalledLayout",
-    "dev.kumi.sample.KumiNativeTextView$KumiAccessibilityNodeProvider",
-    "dev.kumi.sample.PositiveVirtualIdAllocator",
+    "dev.kumi.KumiNativeRenderer",
+    "dev.kumi.KumiNativeRenderer$AccessibilityItem",
+    "dev.kumi.KumiNativeRenderer$AccessibilitySink",
+    "dev.kumi.KumiNativeRenderer$ActionSink",
+    "dev.kumi.KumiNativeRenderer$AndroidPaintHostShaper",
+    "dev.kumi.KumiNativeRenderer$DrawSink",
+    "dev.kumi.KumiNativeRenderer$HostShaper",
+    "dev.kumi.KumiNativeTextView",
+    "dev.kumi.KumiNativeTextView$AccessibilityActionRecord",
+    "dev.kumi.KumiNativeTextView$AccessibilityBuildSink",
+    "dev.kumi.KumiNativeTextView$AccessibilityCachedNode",
+    "dev.kumi.KumiNativeTextView$AccessibilityEventSink",
+    "dev.kumi.KumiNativeTextView$AccessibilityExtractor",
+    "dev.kumi.KumiNativeTextView$AccessibilityNodeKey",
+    "dev.kumi.KumiNativeTextView$AccessibilityInteractionState",
+    "dev.kumi.KumiNativeTextView$AccessibilityStateSnapshot",
+    "dev.kumi.KumiNativeTextView$InstalledLayout",
+    "dev.kumi.KumiNativeTextView$KumiAccessibilityNodeProvider",
+    "dev.kumi.PositiveVirtualIdAllocator",
 }
 missing_duplicate_classes = sorted(required_duplicate_classes - set(standard_classes))
 assert not missing_duplicate_classes, (
@@ -438,12 +450,12 @@ standard_api = public_api(sys.argv[7])
 profile_api = public_api(sys.argv[8])
 assert standard_api == profile_api, "standard/profile public common APIs differ"
 required_public_owners = {
-    "dev.kumi.sample.KumiNativeRendererSample",
-    "dev.kumi.sample.KumiNativeRendererSample$AccessibilityItem",
-    "dev.kumi.sample.KumiNativeRendererSample$AccessibilitySink",
-    "dev.kumi.sample.KumiNativeTextView",
-    "dev.kumi.sample.KumiNativeTextView$AccessibilityStateSnapshot",
-    "dev.kumi.sample.PositiveVirtualIdAllocator",
+    "dev.kumi.KumiNativeRenderer",
+    "dev.kumi.KumiNativeRenderer$AccessibilityItem",
+    "dev.kumi.KumiNativeRenderer$AccessibilitySink",
+    "dev.kumi.KumiNativeTextView",
+    "dev.kumi.KumiNativeTextView$AccessibilityStateSnapshot",
+    "dev.kumi.PositiveVirtualIdAllocator",
 }
 missing_public_owners = sorted(required_public_owners - set(standard_api))
 assert not missing_public_owners, (
@@ -464,11 +476,11 @@ while IFS= read -r owner; do
   printf 'OWNER %s\n' "${owner}"
   javap -classpath "${CLASS_DIR}" -c -p -s "${owner}"
 done <<'EOF' >"${CURRENT_JAVAP}"
-dev.kumi.sample.KumiNativeTextView
-dev.kumi.sample.KumiNativeTextView$KumiAccessibilityNodeProvider
-dev.kumi.sample.KumiVerticalTextLayout
-dev.kumi.sample.KumiNativeScrollView
-dev.kumi.sample.KumiNativeRendererSample$AndroidPaintHostShaper
+dev.kumi.KumiNativeTextView
+dev.kumi.KumiNativeTextView$KumiAccessibilityNodeProvider
+dev.kumi.KumiVerticalTextLayout
+dev.kumi.KumiNativeScrollView
+dev.kumi.KumiNativeRenderer$AndroidPaintHostShaper
 EOF
 
 python3 - "${CURRENT_JAVAP}" <<'PY'
@@ -478,54 +490,54 @@ import sys
 import hashlib
 
 target_specs = (
-    ("dev.kumi.sample.KumiNativeTextView", "relayout", "()V"),
-    ("dev.kumi.sample.KumiNativeTextView", "relayoutForViewport", "(II)V"),
-    ("dev.kumi.sample.KumiNativeTextView", "installLayout", "(II)V"),
-    ("dev.kumi.sample.KumiNativeTextView", "onDraw", "(Landroid/graphics/Canvas;)V"),
+    ("dev.kumi.KumiNativeTextView", "relayout", "()V"),
+    ("dev.kumi.KumiNativeTextView", "relayoutForViewport", "(II)V"),
+    ("dev.kumi.KumiNativeTextView", "installLayout", "(II)V"),
+    ("dev.kumi.KumiNativeTextView", "onDraw", "(Landroid/graphics/Canvas;)V"),
     (
-        "dev.kumi.sample.KumiNativeTextView",
+        "dev.kumi.KumiNativeTextView",
         "drawVerticalText",
         "(Landroid/graphics/Canvas;Ljava/lang/String;Ljava/lang/String;FFFFFI)V",
     ),
-    ("dev.kumi.sample.KumiNativeTextView", "getNativeAccessibilityItems", "()Ljava/util/List;"),
+    ("dev.kumi.KumiNativeTextView", "getNativeAccessibilityItems", "()Ljava/util/List;"),
     (
-        "dev.kumi.sample.KumiNativeTextView",
+        "dev.kumi.KumiNativeTextView",
         "drawTextRun",
         "(IILjava/lang/String;Ljava/lang/String;FFFFFFIFII)V",
     ),
-    ("dev.kumi.sample.KumiNativeTextView", "drawImage", "(IIIFFFFFF)V"),
-    ("dev.kumi.sample.KumiNativeTextView", "onViewportChanged$app_VARIANT", "(IIII)V"),
-    ("dev.kumi.sample.KumiNativeTextView", "ensureAccessibilityItemsCurrent", "()V"),
+    ("dev.kumi.KumiNativeTextView", "drawImage", "(IIIFFFFFF)V"),
+    ("dev.kumi.KumiNativeTextView", "onViewportChanged$app_VARIANT", "(IIII)V"),
+    ("dev.kumi.KumiNativeTextView", "ensureAccessibilityItemsCurrent", "()V"),
     (
-        "dev.kumi.sample.KumiNativeTextView",
+        "dev.kumi.KumiNativeTextView",
         "recordVisibleRect",
         "(Landroid/graphics/Rect;Z)V",
     ),
-    ("dev.kumi.sample.KumiNativeTextView", "recordVisibleRect", "(IIIIZ)V"),
+    ("dev.kumi.KumiNativeTextView", "recordVisibleRect", "(IIIIZ)V"),
     (
-        "dev.kumi.sample.KumiNativeTextView$KumiAccessibilityNodeProvider",
+        "dev.kumi.KumiNativeTextView$KumiAccessibilityNodeProvider",
         "createAccessibilityNodeInfo",
         "(I)Landroid/view/accessibility/AccessibilityNodeInfo;",
     ),
     (
-        "dev.kumi.sample.KumiNativeTextView$KumiAccessibilityNodeProvider",
+        "dev.kumi.KumiNativeTextView$KumiAccessibilityNodeProvider",
         "performAction",
         "(IILandroid/os/Bundle;)Z",
     ),
     (
-        "dev.kumi.sample.KumiNativeTextView$KumiAccessibilityNodeProvider",
+        "dev.kumi.KumiNativeTextView$KumiAccessibilityNodeProvider",
         "findFocus",
         "(I)Landroid/view/accessibility/AccessibilityNodeInfo;",
     ),
-    ("dev.kumi.sample.KumiNativeScrollView", "onScrollChanged", "(IIII)V"),
-    ("dev.kumi.sample.KumiNativeScrollView", "relayoutTextView", "()V"),
+    ("dev.kumi.KumiNativeScrollView", "onScrollChanged", "(IIII)V"),
+    ("dev.kumi.KumiNativeScrollView", "relayoutTextView", "()V"),
     (
-        "dev.kumi.sample.KumiVerticalTextLayout",
+        "dev.kumi.KumiVerticalTextLayout",
         "create",
-        "(Ljava/lang/String;FLandroid/graphics/Paint;Landroid/graphics/Paint;)Ldev/kumi/sample/KumiVerticalRunLayout;",
+        "(Ljava/lang/String;FLandroid/graphics/Paint;Landroid/graphics/Paint;)Ldev/kumi/KumiVerticalRunLayout;",
     ),
     (
-        "dev.kumi.sample.KumiNativeRendererSample$AndroidPaintHostShaper",
+        "dev.kumi.KumiNativeRenderer$AndroidPaintHostShaper",
         "shapeRun",
         "(Ljava/lang/String;Ljava/lang/String;FIFI)[F",
     ),
@@ -595,49 +607,49 @@ def parse_methods(path):
 
 # 描画に関わるメソッドの正規化した命令列の SHA-256。変更時は差分と描画結果を確認してから更新する。
 baseline = {
-    ("dev.kumi.sample.KumiNativeTextView", "relayout",
+    ("dev.kumi.KumiNativeTextView", "relayout",
      "()V"):
         "0bc726ff047a4cba7d0821d10050d5ac0a79d724ae8ee4b734f4d52d21edbd9e",
-    ("dev.kumi.sample.KumiNativeTextView", "relayoutForViewport",
+    ("dev.kumi.KumiNativeTextView", "relayoutForViewport",
      "(II)V"):
         "7db8d7e3005874f3ceba97fe3d64bd71fe48fe5841432c63069d3d7bdfb95e66",
-    ("dev.kumi.sample.KumiNativeTextView", "installLayout",
+    ("dev.kumi.KumiNativeTextView", "installLayout",
      "(II)V"):
-        "e45ee0e47549cdf8bd268ff45da5ac1749b95388e975f16332011a3c6af6a5a8",
-    ("dev.kumi.sample.KumiNativeTextView", "onDraw",
+        "378ff39b2bc910617e8373dc1e62f24296d78f24900138186b36019ef269bc35",
+    ("dev.kumi.KumiNativeTextView", "onDraw",
      "(Landroid/graphics/Canvas;)V"):
-        "ec438e40477e534401a10e0f569818aa78ee5886cd549825707cc173e31c27a5",
-    ("dev.kumi.sample.KumiNativeTextView", "drawVerticalText",
+        "43f8124d2a72ba263ab12cc318ee6d6567c845b64b9a5ebce0f04d6fa02e9726",
+    ("dev.kumi.KumiNativeTextView", "drawVerticalText",
      "(Landroid/graphics/Canvas;Ljava/lang/String;Ljava/lang/String;FFFFFI)V"):
-        "91341b8d66bc4031221a1d414017fba13eb769679fe8f871676b6b2e15b5ad17",
-    ("dev.kumi.sample.KumiNativeTextView", "getNativeAccessibilityItems",
+        "908396276f9e205e4bdb952275edc511c6809e3c4860cf6d89dcde7e11fe9607",
+    ("dev.kumi.KumiNativeTextView", "getNativeAccessibilityItems",
      "()Ljava/util/List;"):
         "cc3f8b09a859608df33f37d208a1a8d0b15270b9613fbdd0780c838fb779de8d",
-    ("dev.kumi.sample.KumiNativeTextView", "drawTextRun",
+    ("dev.kumi.KumiNativeTextView", "drawTextRun",
      "(IILjava/lang/String;Ljava/lang/String;FFFFFFIFII)V"):
         "01fd56f1191b60d0fb6b340e5617a1ab489dba933bbc3eb8ee5d3f0ff515f6c3",
-    ("dev.kumi.sample.KumiNativeTextView", "drawImage",
+    ("dev.kumi.KumiNativeTextView", "drawImage",
      "(IIIFFFFFF)V"):
-        "f42dd5ef1fa69dce47cf836457bdd254b930f7c20d1af6d06f1734cf9ff4a6cc",
-    ("dev.kumi.sample.KumiNativeTextView", "onViewportChanged$app_VARIANT",
+        "4a01b10e8f13dc9309b4e8bb3e1cc6bb0645628c02615b8bc35d714e2c697e97",
+    ("dev.kumi.KumiNativeTextView", "onViewportChanged$app_VARIANT",
      "(IIII)V"):
         "d2403a8629517d6f8b1a6a6c53ed2e48ba468f33200474aef2fbbdfcaa3e9364",
-    ("dev.kumi.sample.KumiNativeTextView", "recordVisibleRect",
+    ("dev.kumi.KumiNativeTextView", "recordVisibleRect",
      "(Landroid/graphics/Rect;Z)V"):
         "89b3f4adb74f8ca9458a2a6bf33717588d855ad94bfa78d4ed2b92ff2b6a7d8f",
-    ("dev.kumi.sample.KumiNativeTextView", "recordVisibleRect",
+    ("dev.kumi.KumiNativeTextView", "recordVisibleRect",
      "(IIIIZ)V"):
         "75502ad0287d989c2c9fdec4912c3f85a269f964960cec3b77a9e859f2b2e88a",
-    ("dev.kumi.sample.KumiNativeScrollView", "onScrollChanged",
+    ("dev.kumi.KumiNativeScrollView", "onScrollChanged",
      "(IIII)V"):
-        "21fb5a7b109917ee4a081c4eda158974cf1603269f6f3bbbdb624579b3f46819",
-    ("dev.kumi.sample.KumiNativeScrollView", "relayoutTextView",
+        "d1acc950fe9a1d8c4785f75adec4550cd4d5d56ecbc7f7f9ffb599bdec24b0a5",
+    ("dev.kumi.KumiNativeScrollView", "relayoutTextView",
      "()V"):
-        "dd982ee097215499355ea3e56b743edcc26f58a3ccc68ef16105924f0c8281a8",
-    ("dev.kumi.sample.KumiVerticalTextLayout", "create",
-     "(Ljava/lang/String;FLandroid/graphics/Paint;Landroid/graphics/Paint;)Ldev/kumi/sample/KumiVerticalRunLayout;"):
-        "40a5e4af501ad872b99103780d119d6e05dc9e2de40f0dff1930839f025a6a25",
-    ("dev.kumi.sample.KumiNativeRendererSample$AndroidPaintHostShaper", "shapeRun",
+        "4857a85cea3ea180f642cc4f81c0ccd38e9fc7f162bae3d03a01f1b9f9ba0f39",
+    ("dev.kumi.KumiVerticalTextLayout", "create",
+     "(Ljava/lang/String;FLandroid/graphics/Paint;Landroid/graphics/Paint;)Ldev/kumi/KumiVerticalRunLayout;"):
+        "723b47c37a1c38e8987a00b5d9fe6fa38e456e82b5de3f43ce07f8aa3c04d06f",
+    ("dev.kumi.KumiNativeRenderer$AndroidPaintHostShaper", "shapeRun",
      "(Ljava/lang/String;Ljava/lang/String;FIFI)[F"):
         "4f2f13972583e76fe857f6b82dc5ee35e2995e778dced6008d314d384b2b5db2",
 }
@@ -716,12 +728,12 @@ for spec, body in current.items():
         )
 
 on_draw = current[(
-    "dev.kumi.sample.KumiNativeTextView",
+    "dev.kumi.KumiNativeTextView",
     "onDraw",
     "(Landroid/graphics/Canvas;)V",
 )]
-assert any("KumiNativeRendererSample.drawVisible" in line for line in on_draw), (
-    "KumiNativeTextView.onDraw must directly call KumiNativeRendererSample.drawVisible"
+assert any("KumiNativeRenderer.drawVisible" in line for line in on_draw), (
+    "KumiNativeTextView.onDraw must directly call KumiNativeRenderer.drawVisible"
 )
 PY
 
@@ -797,8 +809,8 @@ LLVM_OBJDUMP="${NDK_BIN}/llvm-objdump"
   exit 1
 }
 
-DRAW_SYMBOL="Java_dev_kumi_sample_KumiNativeRendererSample_drawVisible"
-PROFILE_DRAW_SYMBOL="Java_dev_kumi_sample_KumiNativeRendererSample_drawVisibleProfiled"
+DRAW_SYMBOL="Java_dev_kumi_KumiNativeRenderer_drawVisible"
+PROFILE_DRAW_SYMBOL="Java_dev_kumi_KumiNativeRenderer_drawVisibleProfiled"
 PROFILE_PREPARE_SYMBOL="Java_dev_kumi_sample_KumiNativeProfileClock_nativePrepareProfileRecorder"
 "${LLVM_NM}" -D "${NATIVE_LIB}" | grep -F "${DRAW_SYMBOL}" >/dev/null
 "${LLVM_NM}" -D "${PROFILE_NATIVE_LIB}" \
@@ -849,7 +861,7 @@ source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 draw_impl = source.split(
     "static inline __attribute__((always_inline)) jint draw_visible_impl(", 1
 )[1].split(
-    'extern "C" JNIEXPORT jint JNICALL\nJava_dev_kumi_sample_KumiNativeRendererSample_drawVisible(',
+    'extern "C" JNIEXPORT jint JNICALL\nJava_dev_kumi_KumiNativeRenderer_drawVisible(',
     1,
 )[0]
 assert "kumi_visible_chunks_write_records" in draw_impl
@@ -858,13 +870,13 @@ assert "monotonic_now_ns" in draw_impl
 assert source.count("env->GetObjectClass(sink)") >= 2
 assert source.count("env->GetMethodID(local_class") >= 4
 ordinary_draw = source.split(
-    "Java_dev_kumi_sample_KumiNativeRendererSample_drawVisible(", 1
+    "Java_dev_kumi_KumiNativeRenderer_drawVisible(", 1
 )[1].split(
-    "Java_dev_kumi_sample_KumiNativeRendererSample_actionAtNative(", 1
+    "Java_dev_kumi_KumiNativeRenderer_actionAtNative(", 1
 )[0]
 assert "draw_visible_impl" in ordinary_draw
 draw = source.split(
-    "Java_dev_kumi_sample_KumiNativeRendererSample_drawVisibleProfiled(", 1
+    "Java_dev_kumi_KumiNativeRenderer_drawVisibleProfiled(", 1
 )[1].split("static bool prepare_profile_recorder", 1)[0]
 assert "JniDrawProfileSink" in draw
 assert "draw_visible_impl" in draw
