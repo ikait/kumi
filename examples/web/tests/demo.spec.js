@@ -503,7 +503,27 @@ test('つなげなかった記号も、紙面の上で直せる', async ({ page 
   expect(await around(page)).toBe('| 〔^〕 | 丙 |');
   await page.keyboard.type('丁');
   await expect(page.locator('#text')).toHaveValue(/\n\| 丁 \| 丙 \|\n/);
+
+  // 記号と同じ文字のセルも、つなぐと文字のまま続く。
+  await page.fill('#text', '| \\< | 乙 |\n| 丙 | 丁 |');
+  await settled(page);
+  await page.mouse.click(...await spotOf(page, '\\<'));
+  await page.click('[data-table=join-column]');
+  await expect(page.locator('#text')).toHaveValue('| < 乙 | < |\n| 丙 | 丁 |');
   expect(problems).toEqual([]);
+});
+
+test('長い表の下のほうでも、列の境をつかめる', async ({ page }) => {
+  await ready(page);
+  await page.click('[data-preset=report]');
+  await page.fill('#text', `| 品 | 数 |\n|---|--:|\n${'| 甲 | 一 |\n'.repeat(20)}| 終 | 二 |`);
+  await settled(page);
+  await page.mouse.click(...await spotOf(page, '終'));
+  const covers = await page.evaluate(() => {
+    const caret = document.querySelector('.caret').getBoundingClientRect();
+    return [...document.querySelectorAll('.column-edge')].some((edge) => { const { top, bottom } = edge.getBoundingClientRect(); return top < caret.bottom && bottom > caret.top; });
+  });
+  expect(covers).toBe(true);
 });
 
 test('紙面の上で、表の列の幅を変え、セルをつなぐ', async ({ page }, info) => {

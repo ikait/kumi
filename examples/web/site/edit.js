@@ -1104,7 +1104,7 @@ function changeTable(action, column) {
   } else {
     const wide = joinedSpan(table, span, action === 'join-column' ? 'column' : 'row');
     if (!wide) return;
-    const texts = [...new Set(cellsIn(grid, wide))].map(({ raw }) => raw.trim()).filter(Boolean);
+    const texts = [...new Set(cellsIn(grid, wide))].map(({ raw }) => raw.trim().replace(/^\\([<^])$/, '$1')).filter(Boolean);
     cell = { raw: ` ${texts.join(' ')} ` };
     fillSpan(grid, wide, () => cell);
   }
@@ -1126,18 +1126,19 @@ function showColumns() {
   const lines = tableAt()?.lines;
   if (!lines) return;
   sheet.pages.forEach(({ tables }, page) => {
-    const table = tables.find(([start]) => start === lines[0].from);
-    if (!table) return;
-    const [, [left, top, width, height], edges] = table;
-    edges.forEach((edge, index) => {
-      if (!index) return;
-      const rect = sheet.vertical ? [left, top + edge, width, 0] : [left + edge, top, 0, height];
-      const line = overlay(page, `column-edge${sheet.vertical ? ' down' : ''}`, rect);
-      line.title = '列の幅を変える';
-      line.addEventListener('pointerdown', (event) => {
-        if (!event.button) moveColumn(event, line, page, table, index);
+    // 長い表は、一つのページでもいくつかのまとまりに分かれている。
+    for (const table of tables.filter(([start]) => start === lines[0].from)) {
+      const [, [left, top, width, height], edges] = table;
+      edges.forEach((edge, index) => {
+        if (!index) return;
+        const rect = sheet.vertical ? [left, top + edge, width, 0] : [left + edge, top, 0, height];
+        const line = overlay(page, `column-edge${sheet.vertical ? ' down' : ''}`, rect);
+        line.title = '列の幅を変える';
+        line.addEventListener('pointerdown', (event) => {
+          if (!event.button) moveColumn(event, line, page, table, index);
+        });
       });
-    });
+    }
   });
 }
 
