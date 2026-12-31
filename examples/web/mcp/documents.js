@@ -85,7 +85,7 @@ export const Name = z.string().trim().min(1).max(60)
 
 // 後から加えた設定は、それより前に保存した文書では初めの値にする。
 const StoredSettings = z.preprocess((settings) => ({ ...PARTS, ...LOOK, ...settings }), Settings);
-const Stored = z.object({ format: z.literal('kumi-document'), version: z.literal(1), settings: StoredSettings, text: z.string(), pdfHash: z.string().nullable().default(null) });
+const Stored = z.object({ format: z.literal('kumi-document'), version: z.literal(1), settings: StoredSettings, text: z.string(), pdfHash: z.string().nullable().default(null), pressHash: z.string().nullable().default(null) });
 
 const StoredTemplate = z.object({ format: z.literal('kumi-template'), version: z.literal(1), name: Name, settings: z.preprocess((settings) => ({ ...COMMON, ...settings }), Settings) });
 
@@ -150,7 +150,7 @@ const FONT_LIMIT = 100e6;
 const FONT_FILE = /\.(otf|ttf|ttc|otc)$/i;
 
 /** 利用者のパソコンにあるファイルを読む。 */
-async function readUserFile(path, limit, tooLarge) {
+export async function readUserFile(path, limit, tooLarge) {
   const source = resolve(path.replace(/^~(?=[\\/])/, homedir()));
   let file;
   try {
@@ -196,7 +196,7 @@ export class Documents {
 
   async create(name, content) {
     await mkdir(this.folder, { recursive: true });
-    const document = { format: 'kumi-document', version: 1, ...content, pdfHash: null };
+    const document = { format: 'kumi-document', version: 1, ...content, pdfHash: null, pressHash: null };
     try {
       await writeFile(this.#path(name, '.kumi.json'), JSON.stringify(document, null, 2), { flag: 'wx' });
     } catch (error) {
@@ -225,19 +225,21 @@ export class Documents {
     await this.#replace(this.#path(name, '.kumi.json'), JSON.stringify(document, null, 2));
   }
 
-  async writePdf(name, document, bytes) {
-    const path = this.#path(name, '.pdf');
+  /** press は入稿用の PDF のとき true。普通の PDF とは別のファイルにする。 */
+  async writePdf(name, document, bytes, press = false) {
+    const path = this.#path(name, press ? '_入稿用.pdf' : '.pdf');
+    const key = press ? 'pressHash' : 'pdfHash';
     const hash = (content) => createHash('sha256').update(content).digest('hex');
     // 利用者が同じ場所に置いた別の PDF を失わないよう、前に書き出した内容のままのときだけ置き換える。
     const existing = await readFile(path).catch((error) => {
       if (error.code === 'ENOENT') return null;
       throw error;
     });
-    if (existing && hash(existing) !== document.pdfHash) {
+    if (existing && hash(existing) !== document[key]) {
       throw new Error(`${path} には、この文書から作ったものではない PDF か、後から変更した PDF があります。上書きしないので、その PDF を移すか名前を変えてから、もう一度保存してください。`);
     }
     await this.#replace(path, bytes);
-    await this.write(name, { ...document, pdfHash: hash(bytes) });
+    await this.write(name, { ...document, [key]: hash(bytes) });
     return path;
   }
 

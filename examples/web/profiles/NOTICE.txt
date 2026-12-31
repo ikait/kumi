@@ -1,0 +1,9 @@
+------------------------------------------------------------------------
+JapanColor2011Coated.icc
+
+オフセット印刷の標準の色「Japan Color 2011 Coated」を定義した ICC プロファイル。
+International Color Consortium（ICC）のプロファイル登録簿から取得し、変更せずに同梱している。
+https://registry.color.org/profile-registry/JapanColor2011Coated
+
+Kumi の MIT License の対象ではない。登録簿の記載によると、使用、埋め込み、交換、共有には制限がない。
+変更と、単独または商用製品に組み込んでの販売には、X-Rite の書面による許可が要る。

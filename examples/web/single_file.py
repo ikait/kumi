@@ -18,6 +18,7 @@ def main(folder, output):
             "worker": data(assets["worker"], "text/javascript"),
             "engine": data(assets["engine"], "application/wasm"),
             "fonts": [data(path, "font/otf") for path in assets["fonts"]],
+            "profile": data(assets["profile"], "application/vnd.iccprofile"),
             **{name: data(assets[name], "text/plain") for name in ("booklet", "report")},
         }
         return match[1] + json.dumps(assets) + match[3]
@@ -27,7 +28,7 @@ def main(folder, output):
         (r'(<script type="application/json" id="assets">)(.*?)(</script>)', embed),
         (r'<link rel="stylesheet" href="style.css">',
          lambda _: "<style>" + (folder / "style.css").read_text() + "</style>"),
-        (r'<script src="(look|app|edit)\.js"></script>',
+        (r'<script src="(look|app|edit|press)\.js"></script>',
          lambda m: "<script>" + (folder / f"{m[1]}.js").read_text() + "</script>"),
         (r'href="(OFL|NOTICE)\.txt"',
          lambda m: f'download="{m[1]}.txt" href="{data(m[1] + ".txt", "text/plain;charset=utf-8")}"'),

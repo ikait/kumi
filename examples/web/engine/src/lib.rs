@@ -12,12 +12,14 @@ pub mod markup;
 pub mod pdf;
 pub mod picture;
 pub mod place;
+pub mod press;
 pub mod text;
 
 use std::collections::HashSet;
 
 use compose::{Composed, Options};
 use picture::{Picture, Pictures};
+use press::Press;
 use serde_json::json;
 use skrifa::instance::Size;
 use skrifa::outline::{pen::SvgPen, DrawSettings};
@@ -31,6 +33,8 @@ pub struct Engine {
     sent: HashSet<(usize, u32)>,
     pictures: Pictures,
     composed: Option<(Composed, bool)>,
+    /// 印刷の色の定義。
+    profile: Option<Vec<u8>>,
 }
 
 impl Engine {
@@ -247,7 +251,45 @@ impl Engine {
             .faces
             .as_ref()
             .ok_or("書体がまだ読み込まれていません。")?;
-        pdf::write(composed, faces, &self.pictures, *vertical)
+        pdf::write(composed, faces, &self.pictures, *vertical, None)
+    }
+
+    /// 印刷の色の定義（ICC プロファイル）を読み込み、その名前を返す。
+    pub fn add_profile(&mut self, bytes: Vec<u8>) -> Result<String, String> {
+        let name = press::read(&bytes)?;
+        self.profile = Some(bytes);
+        Ok(name)
+    }
+
+    fn press(&self, settings: &str) -> Result<(&Composed, bool, Press), String> {
+        let (composed, vertical) = self.composed.as_ref().ok_or("先に紙面を組んでください。")?;
+        let settings = serde_json::from_str(settings)
+            .map_err(|error| format!("設定を読めませんでした（{error}）。"))?;
+        let profile = self
+            .profile
+            .as_ref()
+            .ok_or("印刷の色の定義がまだ読み込まれていません。")?;
+        Ok((composed, *vertical, Press::new(profile, settings)?))
+    }
+
+    /// 最後に組んだ紙面を、入稿用の PDF にする。
+    pub fn press_pdf(&self, settings: &str) -> Result<Vec<u8>, String> {
+        let (composed, vertical, press) = self.press(settings)?;
+        let faces = self
+            .faces
+            .as_ref()
+            .ok_or("書体がまだ読み込まれていません。")?;
+        pdf::write(composed, faces, &self.pictures, vertical, Some(&press))
+    }
+
+    /// 入稿の前に直したほうがよい点を JSON で返す。
+    pub fn press_check(&self) -> Result<String, String> {
+        let (composed, _) = self.composed.as_ref().ok_or("先に紙面を組んでください。")?;
+        let found: Vec<_> = press::check(composed, &self.pictures)
+            .iter()
+            .map(|(page, trouble)| json!({ "kind": trouble.kind, "page": page + 1, "text": trouble.chart, "message": trouble.message }))
+            .collect();
+        Ok(json!(found).to_string())
     }
 }
 
@@ -361,6 +403,29 @@ mod wasm {
     #[no_mangle]
     pub extern "C" fn kumi_pdf() -> u32 {
         ENGINE.with(|engine| finish(engine.borrow().pdf()))
+    }
+
+    /// # Safety
+    /// `take` と同じ。
+    #[no_mangle]
+    pub unsafe extern "C" fn kumi_add_profile(pointer: *mut u8, length: usize) -> u32 {
+        let bytes = take(pointer, length);
+        let add = |engine: &mut Engine| engine.add_profile(bytes).map(String::into_bytes);
+        ENGINE.with(|engine| finish(add(&mut engine.borrow_mut())))
+    }
+
+    /// # Safety
+    /// `take` と同じ。
+    #[no_mangle]
+    pub unsafe extern "C" fn kumi_press_pdf(pointer: *mut u8, length: usize) -> u32 {
+        let bytes = take(pointer, length);
+        let settings = String::from_utf8_lossy(&bytes);
+        ENGINE.with(|engine| finish(engine.borrow().press_pdf(&settings)))
+    }
+
+    #[no_mangle]
+    pub extern "C" fn kumi_press_check() -> u32 {
+        ENGINE.with(|engine| finish(engine.borrow().press_check().map(String::into_bytes)))
     }
 
     /// 最後に組んだ紙面の検査結果を JSON で返す。

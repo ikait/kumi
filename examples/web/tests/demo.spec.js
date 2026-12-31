@@ -1040,6 +1040,64 @@ test('使えない設定は理由を示し、直すと元に戻る', async ({ pa
   await expect(page.locator('#warning')).toBeHidden();
 });
 
+test('入稿用の PDF を、塗り足しとトンボを付けて CMYK で保存する', async ({ page }, info) => {
+  const problems = await ready(page);
+  const [name, buffer] = ['photo.png', await picture(page, 'image/png')];
+  await page.setInputFiles('#image-file', { name, mimeType: 'image/png', buffer });
+  await page.fill('#text', `![](${name}){全面 page=1}\n${'===\n本文\n'.repeat(5)}`);
+  await settled(page);
+  const saved = async () => {
+    const [download] = await Promise.all([page.waitForEvent('download'), page.click('#press-save')]);
+    const file = info.outputPath(download.suggestedFilename());
+    await download.saveAs(file);
+    return { file, about: execFileSync('pdfinfo', ['-box', file]).toString() };
+  };
+  await page.click('#press-open');
+  await expect(page.locator('#press-size')).toHaveText('仕上がり 148 × 210 mm、6 ページ');
+  await expect(page.locator('#press-issues')).toContainText(/1 ページ目解像度が \d+ ppi/);
+  await expect(page.locator('#press-issues')).toContainText('あと 2 ページ必要です');
+  const first = await saved();
+  expect(first.file).toMatch(/_入稿用\.pdf$/);
+  expect(first.about).toMatch(/MediaBox:\s+0\.00\s+0\.00\s+504\.5[^]*TrimBox:\s+42\.5[^]*PDF\/X-4/);
+  expect(execFileSync('pdfimages', ['-list', first.file]).toString()).toMatch(/image\s+800\s+400\s+cmyk/);
+
+  // 端に敷いた写真が、塗り足しまで届く。
+  const image = info.outputPath('press');
+  execFileSync('pdftoppm', ['-png', '-singlefile', '-r', '72', first.file, image]);
+  const at = (x, y) => page.evaluate(async ({ x, y, png }) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+    context.drawImage(bitmap, 0, 0);
+    return Math.max(...context.getImageData(x, y, 1, 1).data.slice(0, 3));
+  }, { x, y, png: fs.readFileSync(`${image}.png`).toString('base64') });
+  expect(await at(37, 60)).toBeLessThan(200);
+  expect(await at(30, 60)).toBe(255);
+
+  // 印刷所の指定は、次に開いたときも残る。
+  await page.setInputFiles('#press-file', path.join(root, 'examples/web/engine/tests/press/test-cmyk.icc'));
+  await expect(page.locator('#press-profile option:checked')).toHaveText('Kumi test CMYK');
+  await page.uncheck('#press-marks');
+  await page.fill('#press-bleed', '5');
+  await page.locator('#press-bleed').blur();
+  await page.reload();
+  await expect(page.locator('#press-open')).toBeEnabled({ timeout: 30_000 });
+  await page.click('#press-open');
+  await expect(page.locator('#press-profile option:checked')).toHaveText('Kumi test CMYK');
+  const second = await saved();
+  expect(second.about).toMatch(/MediaBox:\s+0\.00\s+0\.00\s+447\.8/);
+  expect(fs.readFileSync(second.file).includes('Kumi test CMYK')).toBe(true);
+
+  await page.setInputFiles('#press-file', { name: 'wrong.icc', mimeType: 'application/octet-stream', buffer });
+  await expect(page.locator('#press-note')).toContainText('CMYK');
+  await page.fill('#press-bleed', '30');
+  await page.click('#press-save');
+  await expect(page.locator('#press-note')).toContainText('0〜20 mm');
+  // 直すところを押すと、そのページに移る。
+  await page.locator('#press-issues button').first().click();
+  await expect(page.locator('#press')).toBeHidden();
+  expect(problems).toEqual([]);
+});
+
 test('印刷の画面を開くか、PDF を開くリンクを出す', async ({ page, browserName }) => {
   await page.addInitScript(() => {
     // 印刷の画面は操作できないので、呼ばれたことだけを記録する。

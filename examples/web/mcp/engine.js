@@ -12,6 +12,7 @@ export class Engine {
   #wasm;
   #fonts;
   #images;
+  #profile;
 
   /** folder には engine.wasm と fonts フォルダーを置く。 */
   constructor(folder) {
@@ -24,6 +25,7 @@ export class Engine {
     this.#wasm = new WebAssembly.Instance(this.#module, {}).exports;
     this.#fonts = new Map();
     this.#images = new Set();
+    this.#profile = undefined;
   }
 
   #put(bytes) {
@@ -99,5 +101,22 @@ export class Engine {
   /** 最後に組んだ紙面を PDF にする。 */
   pdf() {
     return this.#call('kumi_pdf');
+  }
+
+  /**
+   * 最後に組んだ紙面を、入稿用の PDF にする。
+   * profile は色の定義の内容で、省くと同梱の Japan Color 2011 Coated を使う。使った定義の名前も返す。
+   */
+  pressPdf({ bleed, marks, date }, profile) {
+    const bytes = profile ?? readFileSync(join(this.#folder, 'JapanColor2011Coated.icc'));
+    const key = createHash('sha256').update(bytes).digest('hex');
+    if (this.#profile?.key !== key) this.#profile = { key, name: this.#call('kumi_add_profile', ...this.#put(bytes)).toString() };
+    const time = [date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate(), date.getUTCHours(), date.getUTCMinutes(), date.getUTCSeconds()];
+    return { bytes: this.#call('kumi_press_pdf', ...this.#put(Buffer.from(JSON.stringify({ bleed, marks, date: time })))), profile: this.#profile.name };
+  }
+
+  /** 最後に組んだ紙面で、入稿の前に直したほうがよい点を返す。 */
+  pressIssues() {
+    return JSON.parse(this.#call('kumi_press_check').toString());
   }
 }

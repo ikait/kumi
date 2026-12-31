@@ -222,6 +222,35 @@ test('囲み記事を置き、閉じていない囲みと重なりを知らせ�
   assert.deepEqual(await kinds('入れ子', `[囲み] 外\n${box('x=左')}\n[囲み終わり]\n${body}`), ['broken_box', 'broken_box']);
 });
 
+test('入稿用の PDF を、普通の PDF とは別に保存する', async () => {
+  const name = '入稿';
+  // 一画素だけの画像を紙面いっぱいに敷き、解像度の不足を知らせることも確かめる。
+  const photo = join(folder, '点.png');
+  writeFileSync(photo, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64'));
+  await call('create_document', { name, template: 'booklet', text: '本文' });
+  const { image } = await value('add_image', { name, path: photo });
+  await call('update_document', { name, text: `![](${image}){全面 page=1}\n${'===\n本文\n'.repeat(5)}` });
+  const plain = await value('export_pdf', { name });
+  const made = await value('export_press_pdf', { name });
+  assert.equal(made.path, join(folder, '入稿_入稿用.pdf'));
+  const about = (path) => execFileSync('pdfinfo', ['-box', path]).toString();
+  // A5 に、塗り足しとトンボの分の 15 mm を四方に加えた大きさ。
+  assert.match(about(made.path), /MediaBox:\s+0\.00\s+0\.00\s+504\.5\d\s+680\.3\d[^]*PDF subtype:\s+PDF\/X-4/);
+  assert.match(about(plain.path), /MediaBox:\s+0\.00\s+0\.00\s+419/);
+  assert.deepEqual(made.issues.filter(({ kind }) => ['low_resolution', 'page_count'].includes(kind)).map(({ kind, page }) => [kind, page]), [['low_resolution', 1], ['page_count', undefined]]);
+
+  // 印刷所の指定に合わせ、前の入稿用の PDF を置き換える。
+  const profile = join(root, 'examples/web/engine/tests/press/test-cmyk.icc');
+  const own = await value('export_press_pdf', { name, bleed: 5, marks: false, profile });
+  assert.equal(own.colorProfile, 'Kumi test CMYK');
+  assert.match(about(own.path), /MediaBox:\s+0\.00\s+0\.00\s+447\.8\d/);
+  await refused('export_press_pdf', { name, profile: photo }, /CMYK/);
+  await refused('export_press_pdf', { name, profile: join(folder, 'none.icc') }, /読めませんでした/);
+  await refused('export_press_pdf', { name, bleed: 30 }, /bleed/);
+  writeFileSync(own.path, 'ほかの PDF');
+  await refused('export_press_pdf', { name }, /この文書から作ったものではない/);
+});
+
 test('使えない指定は理由を示し、ファイルを変えない', async () => {
   const name = '確認';
   await call('create_document', { name, template: 'booklet', text: '春。春。' });

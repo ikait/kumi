@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // AI エージェントが日本語の紙面を作り、見て直し、PDF にするための MCP サーバー。
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod';
-import { applyEdits, Documents, engineOptions, Name, PARTS, SomeSettings, TEMPLATES, unsupported } from './documents.js';
+import { applyEdits, Documents, engineOptions, Name, PARTS, readUserFile, SomeSettings, TEMPLATES, unsupported } from './documents.js';
 import { Engine } from './engine.js';
 
 const documents = new Documents(resolve(process.argv[2] || process.env.KUMI_DOCUMENTS || join(homedir(), 'Documents', 'Kumi')));
@@ -35,7 +35,7 @@ const INSTRUCTIONS = `日本語の縦書きと横書きの紙面を組み、PDF 
 2. 結果の issues を見て、update_document で直す。
 3. render_preview で紙面の画像を見て、見出し、余白、ページの終わり方を確かめる。気になる点を直し、もう一度見る。
 4. 何ページもある資料では、設定の cover、contents、runningHead、chapterBreaks で表紙、目次、柱、章ごとの改ページを付ける。目次や表紙を原稿に手で書かない。作成者や日付は、利用者が伝えたものだけを入れる。
-5. export_pdf で PDF を保存し、場所を伝える。
+5. export_pdf で PDF を保存し、場所を伝える。印刷所に渡すものなら export_press_pdf を使う。
 会社の書体や色を使うよう頼まれたら、書体は add_font で加え、色は設定の colors、headingColor、accentColor に入れる。できた見た目を次の資料にも使うときは、save_template でひな形にする。利用者が保存したひな形があり、頼まれた資料に合うなら、それを先に選ぶ。
 利用者が渡した原稿は、頼まれないかぎり言い換えたり削ったりせず、設定で整えてください。
 
@@ -67,6 +67,8 @@ async function findTemplate(id) {
 }
 
 const reply = (value) => ({ content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value });
+
+const withFile = (value) => ({ ...reply(value), content: [...reply(value).content, { type: 'resource_link', uri: pathToFileURL(value.path).href, name: basename(value.path), mimeType: 'application/pdf' }] });
 
 // 読んでから書くまでの間に別の変更が入らないよう、一つずつ処理する。
 let queue = Promise.resolve();
@@ -210,7 +212,28 @@ function createServer() {
     const result = await layout(name, document);
     const path = await documents.writePdf(name, document, engine.pdf());
     const value = { path, ...result };
-    return { ...reply(value), content: [...reply(value).content, { type: 'resource_link', uri: pathToFileURL(path).href, name: `${name}.pdf`, mimeType: 'application/pdf' }] };
+    return withFile(value);
+  });
+
+  tool('export_press_pdf', {
+    title: '入稿用の PDF を保存する',
+    description: '印刷所に渡す PDF を PDF/X-4 の形式で作り、文書と同じフォルダーに「名前_入稿用.pdf」として保存する。色を CMYK に変え、端に届く写真と色を塗り足しまで広げ、トンボを付ける。画像の解像度の不足、端に近すぎる文字、中綴じに合わないページ数を issues で返すので、利用者に伝えて直す。塗り足し、トンボ、色の定義に印刷所の指定があれば、それに合わせる。',
+    inputSchema: z.object({
+      name: Name,
+      bleed: z.number().min(0).max(20).default(3).describe('塗り足しの幅（mm）。国内では 3 mm が多い'),
+      marks: z.boolean().default(true).describe('トンボを付ける。印刷所が不要としているときは false'),
+      profile: z.string().min(1).optional().describe('印刷所から受け取った CMYK の ICC プロファイルの場所。絶対パスか、~/ で始まるパス。省くと Japan Color 2011 Coated（コート紙）'),
+    }),
+    annotations: { destructiveHint: true, idempotentHint: true },
+  }, async ({ name, bleed, marks, profile }) => {
+    const document = await documents.read(name);
+    const result = await layout(name, document);
+    const own = profile && (await readUserFile(profile, 20e6, '色の定義のファイルが大きすぎます。20 MB までのファイルを使ってください。')).bytes;
+    const made = engine.pressPdf({ bleed, marks, date: new Date() }, own);
+    const issues = [...result.issues.filter(({ kind }) => kind !== 'missing_image'), ...engine.pressIssues()];
+    if (result.pages > 4 && result.pages % 4) issues.push({ kind: 'page_count', message: `中綴じの冊子にするなら、ページ数を 4 の倍数にします。あと ${4 - result.pages % 4} ページ必要です。ほかのとじ方なら、このままで構いません。` });
+    const path = await documents.writePdf(name, document, made.bytes, true);
+    return withFile({ path, colorProfile: made.profile, ...result, issues });
   });
 
   return server;

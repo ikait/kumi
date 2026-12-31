@@ -7,6 +7,7 @@ use krilla::image::Image;
 use krilla::paint::FillRule;
 use krilla::surface::Surface;
 use krilla::Data;
+use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
 
 use crate::compose::Page;
 
@@ -16,8 +17,50 @@ pub struct Picture {
     pub width: f32,
     pub height: f32,
     orientation: u8,
-    #[cfg(feature = "agent")]
-    bytes: Vec<u8>,
+    bytes: Data,
+}
+
+/// 色の値に戻した画像。向きは直していない。
+pub struct Pixels {
+    pub size: (usize, usize),
+    /// 赤、緑、青の順に並べた値。
+    pub color: Vec<u8>,
+    pub alpha: Option<Vec<u8>>,
+    /// 画像に付いている色の定義。
+    pub profile: Option<Vec<u8>>,
+    /// 元が JPEG の写真。
+    pub photo: bool,
+}
+
+impl Pixels {
+    /// `step` 画素四方を平均し、縦横を `step` 分の一にする。
+    pub fn shrink(&self, step: usize) -> Self {
+        let size = (self.size.0 / step, self.size.1 / step);
+        let mean = |values: &[u8], channels: usize| {
+            let mut small = Vec::with_capacity(size.0 * size.1 * channels);
+            for y in 0..size.1 {
+                for x in 0..size.0 {
+                    for channel in 0..channels {
+                        let sum: usize = (0..step * step)
+                            .map(|i| {
+                                let (x, y) = (x * step + i % step, y * step + i / step);
+                                usize::from(values[(y * self.size.0 + x) * channels + channel])
+                            })
+                            .sum();
+                        small.push((sum / (step * step)) as u8);
+                    }
+                }
+            }
+            small
+        };
+        Self {
+            size,
+            color: mean(&self.color, 3),
+            alpha: self.alpha.as_ref().map(|alpha| mean(alpha, 1)),
+            profile: self.profile.clone(),
+            photo: self.photo,
+        }
+    }
 }
 
 /// 利用する側が付けた識別子で画像を引く。
@@ -37,7 +80,14 @@ fn shown<'a>(
     })
 }
 
-pub(crate) fn write(pictures: &Pictures, surface: &mut Surface, page: &Page, raised: bool) {
+/// `convert` は、画像を紙面での幅に応じて書き出す形に変える。
+pub(crate) fn write(
+    pictures: &Pictures,
+    surface: &mut Surface,
+    page: &Page,
+    raised: bool,
+    convert: &mut dyn FnMut(&Picture, f32) -> Result<Image, String>,
+) -> Result<(), String> {
     for (picture, rect, crop) in shown(pictures, page, raised) {
         let crop = crop.and_then(|[x, y, width, height]| {
             let mut path = PathBuilder::new();
@@ -47,11 +97,12 @@ pub(crate) fn write(pictures: &Pictures, surface: &mut Surface, page: &Page, rai
         if let Some(crop) = &crop {
             surface.push_clip_path(crop, &FillRule::NonZero);
         }
-        picture.write(surface, rect);
+        picture.write(surface, rect, convert(picture, rect[2])?);
         if crop.is_some() {
             surface.pop();
         }
     }
+    Ok(())
 }
 
 /// 確認用の画像に描く。
@@ -126,11 +177,12 @@ impl Picture {
             return Err("使える画像は JPEG と PNG です。".into());
         }
         let orientation = (!png)
-            .then(|| orientation(&bytes))
+            .then(|| orientation(bytes.as_ref()))
             .flatten()
             .filter(|value| (1..=8).contains(value))
             .unwrap_or(1);
-        let data = Data::from(bytes.clone());
+        let bytes = Data::from(bytes);
+        let data = bytes.clone();
         let image = if png {
             Image::from_png(data, true)
         } else {
@@ -149,9 +201,82 @@ impl Picture {
             width: width as f32,
             height: height as f32,
             orientation,
-            #[cfg(feature = "agent")]
             bytes,
         })
+    }
+
+    /// 紙面での幅に掛けると、向きを直す前の画像の幅になる値。
+    pub fn scale(&self) -> f32 {
+        self.image.size().0 as f32 / self.width
+    }
+
+    /// 色の値に戻す。すでに印刷の色で書かれた画像は None とし、そのまま使う。
+    pub fn decode(&self) -> Result<Option<Pixels>, String> {
+        let failed = |_| "画像を読み込めませんでした。".to_owned();
+        let bytes = self.bytes.as_ref();
+        let count = |channels: usize, values: Vec<u8>| -> (Vec<u8>, Option<Vec<u8>>) {
+            let alpha = (channels.is_multiple_of(2)).then(|| {
+                let pixels = values.chunks_exact(channels);
+                pixels.map(|pixel| pixel[channels - 1]).collect()
+            });
+            let color = match channels {
+                1 | 2 => {
+                    let pixels = values.chunks_exact(channels);
+                    pixels.flat_map(|pixel| [pixel[0]; 3]).collect()
+                }
+                4 => {
+                    let pixels = values.as_chunks::<4>().0.iter();
+                    pixels
+                        .flat_map(|pixel| [pixel[0], pixel[1], pixel[2]])
+                        .collect()
+                }
+                _ => values,
+            };
+            (color, alpha)
+        };
+        if bytes.starts_with(b"\x89PNG") {
+            let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+            decoder.set_transformations(png::Transformations::normalize_to_color8());
+            let mut reader = decoder
+                .read_info()
+                .map_err(|error| failed(error.to_string()))?;
+            let length = reader.output_buffer_size().ok_or("画像が大きすぎます。")?;
+            let mut values = vec![0; length];
+            let frame = reader
+                .next_frame(&mut values)
+                .map_err(|error| failed(error.to_string()))?;
+            values.truncate(frame.buffer_size());
+            let (color, alpha) = count(frame.color_type.samples(), values);
+            let profile = reader.info().icc_profile.as_ref().map(|icc| icc.to_vec());
+            return Ok(Some(Pixels {
+                size: (frame.width as usize, frame.height as usize),
+                color,
+                alpha: alpha.filter(|alpha| alpha.iter().any(|value| *value < 255)),
+                profile,
+                photo: false,
+            }));
+        }
+        let mut decoder = zune_jpeg::JpegDecoder::new(ZCursor::new(bytes));
+        decoder
+            .decode_headers()
+            .map_err(|error| failed(error.to_string()))?;
+        let input = decoder.input_colorspace();
+        if matches!(input, Some(ColorSpace::CMYK | ColorSpace::YCCK)) {
+            return Ok(None);
+        }
+        let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGB);
+        let mut decoder = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(bytes), options);
+        let color = decoder
+            .decode()
+            .map_err(|error| failed(error.to_string()))?;
+        let (width, height) = self.image.size();
+        Ok(Some(Pixels {
+            size: (width as usize, height as usize),
+            color,
+            alpha: None,
+            profile: decoder.icc_profile(),
+            photo: true,
+        }))
     }
 
     /// 元の画像を 1×1 とみなし、向きを直して指定した枠に合わせる変換。
@@ -176,28 +301,25 @@ impl Picture {
         ]
     }
 
-    fn write(&self, surface: &mut Surface, rect: [f32; 4]) {
+    fn write(&self, surface: &mut Surface, rect: [f32; 4], image: Image) {
         let [a, b, c, d, e, f] = self.matrix(rect);
         let Some(unit) = Size::from_wh(1., 1.) else {
             return;
         };
         surface.push_transform(&Transform::from_row(a, b, c, d, e, f));
-        surface.draw_image(self.image.clone(), unit);
+        surface.draw_image(image, unit);
         surface.pop();
     }
 
     #[cfg(feature = "agent")]
     fn pixels(&self) -> Option<tiny_skia::Pixmap> {
         use tiny_skia::{IntSize, Pixmap};
-        use zune_jpeg::zune_core::{
-            bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions,
-        };
-        if self.bytes.starts_with(b"\x89PNG") {
-            return Pixmap::decode_png(&self.bytes).ok();
+        let bytes = self.bytes.as_ref();
+        if bytes.starts_with(b"\x89PNG") {
+            return Pixmap::decode_png(bytes).ok();
         }
         let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA);
-        let mut decoder =
-            zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(&self.bytes), options);
+        let mut decoder = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(bytes), options);
         let pixels = decoder.decode().ok()?;
         let (width, height) = self.image.size();
         Pixmap::from_vec(pixels, IntSize::from_wh(width, height)?)

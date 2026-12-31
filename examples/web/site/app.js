@@ -23,6 +23,7 @@ const fontBytes = [];
 let loadedFonts = new Map();
 const outlines = new Map();
 let loadedImages = new Set();
+let loadedProfile;
 
 function call(action, data = {}, transfer = []) {
   return new Promise((resolve, reject) => {
@@ -55,6 +56,7 @@ async function startEngine() {
   calls = new Map();
   loadedFonts = new Map();
   loadedImages = new Set();
+  loadedProfile = undefined;
   outlines.clear();
   // 一つの HTML にまとめた版は data: の URL を持つ。別スレッドを data: から起動できないブラウザーがあるので移し替える。
   workerUrl ??= assets.worker.startsWith('data:') ? URL.createObjectURL(await (await fetch(assets.worker)).blob()) : assets.worker;
@@ -359,12 +361,12 @@ async function openTemplate(file) {
 const images = new Map();
 const IMAGE_LIMIT = 30e6;
 
-const STORES = ['images', 'fonts', 'font-files'];
+const STORES = ['images', 'fonts', 'font-files', 'profiles'];
 
 /** 画像と書体を次に開いたときも使えるよう、IndexedDB に置く。使えない設定のブラウザーでは、開いている間だけ使う。 */
 function browserStore(name, mode, use) {
   return new Promise((resolve, reject) => {
-    const opening = indexedDB.open(STORE, 2);
+    const opening = indexedDB.open(STORE, 3);
     opening.onupgradeneeded = () => {
       const known = opening.result.objectStoreNames;
       for (const store of STORES) if (!known.contains(store)) opening.result.createObjectStore(store);
@@ -654,7 +656,7 @@ async function compose() {
     }
   }
   sheetChanged();
-  $('save').disabled = $('print').disabled = !sheet;
+  $('save').disabled = $('print').disabled = $('press-open').disabled = !sheet;
 }
 
 function showWarning(message) {
@@ -803,21 +805,22 @@ function resizePages() {
 
 // ---- 出力
 
-async function makePdf() {
+/** 今の文章を組み直して PDF にする。write は書き出すエンジンの呼び出し。 */
+async function makePdf(write = () => call('pdf'), suffix = '') {
   // 書きかけの空の行を、PDF に残さない。
   stopEditing();
   clearTimeout(timer);
   await refresh();
   if (!sheet) return null;
-  const bytes = await call('pdf');
+  const bytes = await write();
   const title = (sheet.title ?? '').replace(/[\\/:*?"<>|\s]+/g, ' ').trim().slice(0, 60);
-  return { url: URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), name: `${title || '文書'}.pdf` };
+  return { url: URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), name: `${title || '文書'}${suffix}.pdf` };
 }
 
-async function output(button, use) {
+async function output(button, use, ...how) {
   button.disabled = true;
   try {
-    const pdf = await makePdf();
+    const pdf = await makePdf(...how);
     if (pdf) use(pdf);
   } catch (error) {
     showWarning(error.message);

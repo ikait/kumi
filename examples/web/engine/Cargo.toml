@@ -10,17 +10,20 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 # AI エージェント向けのサーバーが使う、紙面の検査と PNG の書き出し。
-agent = ["dep:tiny-skia", "dep:zune-jpeg"]
+agent = ["dep:tiny-skia"]
 
 [dependencies]
 harfrust = "0.16"
+jpeg-encoder = "0.7"
 krilla = { version = "0.8", default-features = false, features = ["raster-images"] }
 kumi-core = { path = "../../../crates/kumi-core" }
+moxcms = { version = "0.9", default-features = false, features = ["any_to_any"] }
+png = "0.18"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 skrifa = "0.42"
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd", "png-format"], optional = true }
-zune-jpeg = { version = "0.5", optional = true }
+zune-jpeg = "0.5"
 
 [profile.release]
 opt-level = "s"
@@ -31,3 +34,6 @@ strip = true
 
 # SDK の依存とロックファイルに影響しないよう、独立したワークスペースにする。
 [workspace]
+
+[dev-dependencies]
+flate2 = "1"

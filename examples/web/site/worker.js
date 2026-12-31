@@ -37,6 +37,15 @@ const actions = {
   pdf() {
     return output(engine.kumi_pdf());
   },
+  profile({ bytes }) {
+    return new TextDecoder().decode(output(engine.kumi_add_profile(...put(new Uint8Array(bytes)))));
+  },
+  pressCheck() {
+    return JSON.parse(new TextDecoder().decode(output(engine.kumi_press_check())));
+  },
+  pressPdf({ settings }) {
+    return output(engine.kumi_press_pdf(...put(new TextEncoder().encode(JSON.stringify(settings)))));
+  },
 };
 
 let queue = Promise.resolve();
