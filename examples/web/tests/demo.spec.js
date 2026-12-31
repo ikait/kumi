@@ -400,6 +400,13 @@ test('紙面の上で、段落の種類、太字、色、表を変える', async
   await settled(page);
   await expect(page.locator('#warning')).toBeHidden();
 
+  // 二行目より後の「---」は、そろえ方ではなくセルの文字として扱う。
+  await page.fill('#text', '| 項目 |\n|---|\n| --- |\n| 終了 |');
+  await settled(page);
+  await page.mouse.click(...await spotOf(page, '--- |'));
+  await page.keyboard.press('Delete');
+  await expect(page.locator('#text')).toHaveValue('| 項目 |\n|---|\n| -- |\n| 終了 |');
+
   // 文章の欄に移ると、紙面の編集を終える。
   await page.click('#text');
   await expect(page.locator('.caret')).toHaveCount(0);

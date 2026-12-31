@@ -114,6 +114,18 @@ const HEADING = /^(#{1,3})[ 　]/;
 const ITEM = /^([ \t　]*)(?:([-*+])|(\d{1,3})([.)])) /;
 const IMAGE = /!\[(.*?)\]\((.*?)\)(?:\{width=\s*([\d.]+)\s*%\})?/g;
 
+const isTableRow = (raw) => {
+  const row = raw.trim();
+  return row.length > 2 && row.startsWith('|') && row.endsWith('|') && !row.endsWith('\\|');
+};
+
+/** `from` から始まる行が、表の二行目にある。そろえ方を示せるのは、この行に限る。 */
+function isSecondRow(text, from) {
+  const previous = (end) => (end < 0 ? '' : text.slice(end ? text.lastIndexOf('\n', end - 1) + 1 : 0, end));
+  const first = previous(from - 1);
+  return isTableRow(first) && !isTableRow(previous(from - 2 - first.length));
+}
+
 /** `at` を含む行の、種類と、編集できる部分を求める。 */
 function lineAt(text, at) {
   const from = (at ? text.lastIndexOf('\n', at - 1) : -1) + 1;
@@ -133,8 +145,8 @@ function lineAt(text, at) {
   } else if (item) {
     Object.assign(line, { kind: item[2] ? 'bullet' : 'number', prefix: item[0] });
     block(item[0].length, raw.length);
-  } else if (trimmed.length > 2 && trimmed.startsWith('|') && trimmed.endsWith('|') && !trimmed.endsWith('\\|')) {
-    line.kind = /^\|(\s*:?-+:?\s*\|)+$/.test(trimmed) ? 'rule' : 'table';
+  } else if (isTableRow(raw)) {
+    line.kind = /^\|(\s*:*-+:*\s*\|)+$/.test(trimmed) && isSecondRow(text, from) ? 'rule' : 'table';
     // 列のそろえ方を示す行は、紙面に出ない。
     if (line.kind === 'rule') return line;
     let start = raw.indexOf('|') + 1;
@@ -367,6 +379,7 @@ function positionIn(row, along) {
   if (index < 0) index = row.spots.length;
   const spot = row.spots[Math.max(index - 1, 0)];
   const block = blockAt(text, spot.start);
+  if (!block) return { at: spot.start };
   const chars = charsOf(text, block);
   if (!chars.length) return { at: block.from };
   const count = indexIn(chars, index ? spot.end : spot.start);
