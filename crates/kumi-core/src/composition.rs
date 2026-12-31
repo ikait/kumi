@@ -238,7 +238,8 @@ const MIXED_LEAST: f32 = 0.125;
 /// 改行候補ごとに、行をまたぐ字間を除外する。字形クラスタ内と縦中横は分割しない。
 pub(crate) struct Spacing<'a> {
     style: &'a ResolvedStyle,
-    width: f32,
+    /// 行ごとの長さ。最後の値は、それより後ろのすべての行に使う。
+    widths: Vec<f32>,
     gaps: Vec<Option<Gap>>,
     signs: Vec<char>,
     pub natural: Vec<f32>,
@@ -248,7 +249,7 @@ impl<'a> Spacing<'a> {
     pub fn new(
         run: &ShapedRun,
         style: &'a ResolvedStyle,
-        width: f32,
+        widths: Vec<f32>,
         squares: impl Iterator<Item = Range<usize>>,
         can_split: impl Fn(usize) -> bool,
     ) -> Self {
@@ -266,7 +267,7 @@ impl<'a> Spacing<'a> {
             || style.proportional();
         let mut out = Self {
             style,
-            width,
+            widths,
             gaps: vec![],
             signs: vec![],
             natural: vec![],
@@ -356,10 +357,20 @@ impl<'a> Spacing<'a> {
         out
     }
 
-    fn head(&self, start: usize) -> (f32, f32) {
+    /// 行の長さの違いを、行の番号で区別する必要がある行の数。
+    pub fn kinds(&self) -> usize {
+        self.widths.len()
+    }
+
+    pub fn width(&self, line: usize) -> f32 {
+        let last = self.widths.len() - 1;
+        self.widths[line.min(last)]
+    }
+
+    fn head(&self, line: usize, start: usize) -> (f32, f32) {
         let em = self.style.font_size;
         let indent = if start == 0 {
-            (self.style.text_indent * em).min((self.width - em).max(0.))
+            (self.style.text_indent * em).min((self.width(line) - em).max(0.))
         } else {
             0.
         };
@@ -383,12 +394,13 @@ impl<'a> Spacing<'a> {
         }
     }
 
-    fn measure(&self) -> f32 {
+    fn measure(&self, line: usize) -> f32 {
+        let width = self.width(line);
         // ぶら下げ領域を表示枠内に取り、スクロールビューが句読点を切り落とすのを防ぐ。
-        if self.style.typography.hanging && self.width >= self.style.font_size * 3. {
-            self.width - self.style.font_size
+        if self.style.typography.hanging && width >= self.style.font_size * 3. {
+            width - self.style.font_size
         } else {
-            self.width
+            width
         }
     }
 
@@ -401,9 +413,9 @@ impl<'a> Spacing<'a> {
         self.style.font_size * 3.
     }
 
-    pub fn step(&self, start: usize, index: usize) -> (f32, f32) {
+    pub fn step(&self, line: usize, start: usize, index: usize) -> (f32, f32) {
         let extra = if start == index {
-            let (indent, trim) = self.head(start);
+            let (indent, trim) = self.head(line, start);
             indent - trim
         } else {
             self.gaps
@@ -413,9 +425,9 @@ impl<'a> Spacing<'a> {
                 .map_or(0., |g| g.advance)
         };
         // 行末の空きは紙面の外に出せるので、墨が収まる限り次の行へ送らない。
-        let limit = self.measure() + self.tail(index);
+        let limit = self.measure(line) + self.tail(index);
         if self.hangs(index) {
-            (extra, limit.max(self.width))
+            (extra, limit.max(self.width(line)))
         } else {
             (extra, limit)
         }
@@ -482,10 +494,10 @@ impl<'a> Spacing<'a> {
     }
 
     /// 文字を start から end まで一行に置いたときの、見た目の悪さ。詰めても入らなければ None。
-    pub fn cost(&self, totals: &Totals, start: usize, end: usize) -> Option<Fitness> {
+    pub fn cost(&self, totals: &Totals, line: usize, start: usize, end: usize) -> Option<Fitness> {
         let em = self.style.font_size;
-        let (indent, trim) = self.head(start);
-        let room = self.measure() - indent;
+        let (indent, trim) = self.head(line, start);
+        let room = self.measure(line) - indent;
         let (from, to) = (&totals.0[start], &totals.0[end]);
         let inner = &totals.0[start + 1];
         let width = (to.advance - from.advance + to.gap - inner.gap) as f32 - trim;
@@ -539,6 +551,7 @@ impl<'a> Spacing<'a> {
     pub fn fit_reserved(
         &self,
         run: &mut ShapedRun,
+        number: usize,
         line: &mut LineLayout,
         reserved: f32,
     ) -> LineEdges {
@@ -547,7 +560,7 @@ impl<'a> Spacing<'a> {
         if start == end {
             return LineEdges::default();
         }
-        let (indent, trim) = self.head(start);
+        let (indent, trim) = self.head(number, start);
         let mut width = line.advance - trim;
         let mut adjusted = trim > 0.
             || run.glyphs[start..end]
@@ -563,7 +576,7 @@ impl<'a> Spacing<'a> {
                 }
             }
         }
-        let room = self.measure() - indent;
+        let room = self.measure(number) - indent;
         let Ending { hung, tail } = if reserved == 0. {
             self.ending(start, end, width, room)
         } else {

@@ -2,10 +2,13 @@
 
 use std::collections::HashMap;
 
-use krilla::geom::{Size, Transform};
+use krilla::geom::{PathBuilder, Rect, Size, Transform};
 use krilla::image::Image;
+use krilla::paint::FillRule;
 use krilla::surface::Surface;
 use krilla::Data;
+
+use crate::compose::Page;
 
 pub struct Picture {
     pub(crate) image: Image,
@@ -19,6 +22,63 @@ pub struct Picture {
 
 /// 利用する側が付けた識別子で画像を引く。
 pub type Pictures = HashMap<String, Picture>;
+
+/// 紙面の画像と、それを描く場所。`raised` は、線より後に描く画像を選ぶ。
+fn shown<'a>(
+    pictures: &'a Pictures,
+    page: &'a Page,
+    raised: bool,
+) -> impl Iterator<Item = (&'a Picture, [f32; 4], Option<[f32; 4]>)> {
+    let images = page.images.iter().filter(move |i| i.raised == raised);
+    images.filter_map(|image| {
+        let picture = pictures.get(image.key.as_ref()?)?;
+        let drawn = image.drawn(picture.width, picture.height);
+        Some((picture, drawn, image.cropped.then_some(image.rect)))
+    })
+}
+
+pub(crate) fn write(pictures: &Pictures, surface: &mut Surface, page: &Page, raised: bool) {
+    for (picture, rect, crop) in shown(pictures, page, raised) {
+        let crop = crop.and_then(|[x, y, width, height]| {
+            let mut path = PathBuilder::new();
+            path.push_rect(Rect::from_xywh(x, y, width, height)?);
+            path.finish()
+        });
+        if let Some(crop) = &crop {
+            surface.push_clip_path(crop, &FillRule::NonZero);
+        }
+        picture.write(surface, rect);
+        if crop.is_some() {
+            surface.pop();
+        }
+    }
+}
+
+/// 確認用の画像に描く。
+#[cfg(feature = "agent")]
+pub(crate) fn paint(
+    pictures: &Pictures,
+    target: &mut tiny_skia::Pixmap,
+    page: &Page,
+    scale: f32,
+    raised: bool,
+) {
+    for (picture, rect, crop) in shown(pictures, page, raised) {
+        let crop = crop.and_then(|rect| {
+            let [x, y, width, height] = rect.map(|value| value * scale);
+            let rect = tiny_skia::Rect::from_xywh(x, y, width, height)?;
+            let mut mask = tiny_skia::Mask::new(target.width(), target.height())?;
+            mask.fill_path(
+                &tiny_skia::PathBuilder::from_rect(rect),
+                tiny_skia::FillRule::Winding,
+                true,
+                tiny_skia::Transform::identity(),
+            );
+            Some(mask)
+        });
+        picture.paint(target, rect.map(|value| value * scale), crop.as_ref());
+    }
+}
 
 /// JPEG の Exif から、撮影したときの向き（1〜8）を読む。
 fn orientation(jpeg: &[u8]) -> Option<u8> {
@@ -116,7 +176,7 @@ impl Picture {
         ]
     }
 
-    pub(crate) fn write(&self, surface: &mut Surface, rect: [f32; 4]) {
+    fn write(&self, surface: &mut Surface, rect: [f32; 4]) {
         let [a, b, c, d, e, f] = self.matrix(rect);
         let Some(unit) = Size::from_wh(1., 1.) else {
             return;
@@ -145,7 +205,12 @@ impl Picture {
 
     /// 確認用の画像に描く。
     #[cfg(feature = "agent")]
-    pub(crate) fn paint(&self, target: &mut tiny_skia::Pixmap, rect: [f32; 4]) {
+    fn paint(
+        &self,
+        target: &mut tiny_skia::Pixmap,
+        rect: [f32; 4],
+        mask: Option<&tiny_skia::Mask>,
+    ) {
         let Some(source) = self.pixels() else {
             return;
         };
@@ -160,7 +225,7 @@ impl Picture {
             quality: tiny_skia::FilterQuality::Bilinear,
             ..Default::default()
         };
-        target.draw_pixmap(0, 0, source.as_ref(), &paint, place, None);
+        target.draw_pixmap(0, 0, source.as_ref(), &paint, place, mask);
     }
 }
 

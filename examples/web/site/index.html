@@ -49,6 +49,7 @@
         <button id="add-image" type="button">画像</button>
         <button id="add-table" type="button">表</button>
         <button id="add-chart" type="button">グラフ</button>
+        <button id="add-box" type="button">囲み</button>
         <button id="add-break" type="button">改ページ</button>
         <input id="image-file" type="file" accept="image/*" multiple hidden>
       </div>
@@ -67,6 +68,8 @@
           <dt><code>| 品名 | 数 |</code></dt><dd>表の行。二行目を <code>|---|--:|</code> にすると、一行目が見出しになる。<code>--:</code> は右ぞろえ、<code>:-:</code> は中央ぞろえ</dd>
           <dt><code>[棒グラフ] 題名</code></dt><dd>次の行からの表を、グラフにする。<code>横棒グラフ</code>、<code>積み上げ棒グラフ</code>、<code>折れ線グラフ</code>、<code>円グラフ</code> も使える。表の一列目に項目の名前、二列目から後に数値を書く</dd>
           <dt><code>![説明](写真.jpg)</code></dt><dd>画像。<code>{width=60%}</code> を続けると、本文の幅に対する大きさを決める。一行に並べて書くと、横に並ぶ</dd>
+          <dt><code>![説明](写真.jpg){x=右 y=下 width=40%}</code></dt><dd>画像を紙面の決まった場所に置き、本文をよけて流す。<code>x</code> は左、中央、右、左端、右端、<code>y</code> は上、中央、下、上端、下端か、<code>20%</code> や <code>30mm</code> のような値で指定する。<code>page=3</code> でページを、<code>page=表紙 全面</code> で表紙の全体を指定する</dd>
+          <dt><code>[囲み] 題名{x=右 y=上 width=45%}</code></dt><dd>次の行から <code>[囲み終わり]</code> の行までを、囲み記事にする。<code>background=#f2f2ee</code> で地の色、<code>border=なし</code> で線を変えられる</dd>
           <dt><code>---</code></dt><dd>区切りの線</dd>
           <dt><code>===</code></dt><dd>改ページ</dd>
         </dl>
@@ -111,6 +114,7 @@
         <label class="wide" data-cover hidden>副題<input type="text" name="subtitle"></label>
         <label data-cover hidden>作成者<input type="text" name="author"></label>
         <label data-cover hidden>日付<input type="text" name="date" placeholder="2027年1月15日"></label>
+        <div class="wide" data-cover hidden><button id="cover-photo" type="button">表紙に写真を敷く</button><input id="cover-file" type="file" accept="image/*" hidden></div>
       </div>
       <p class="note" id="title-note">題名は、表紙、柱、PDF の名前に使います。改行は表紙にだけ出ます。</p>
       <label class="check"><input type="checkbox" name="contents"> 目次を付ける</label>
@@ -214,7 +218,22 @@
       <span id="image-tools" hidden>
         <label>画像の幅 <input id="image-width" type="number" min="5" max="100" step="1"> %</label>
         <label>説明 <input id="image-caption" type="text"></label>
+        <button id="image-free" type="button">自由に置く</button>
         <button id="image-remove" type="button">画像を消す</button>
+      </span>
+      <span id="frame-tools" hidden>
+        <label><span id="frame-name">題名</span> <input id="frame-caption" type="text"></label>
+        <label>左右 <select id="frame-x"><option>左</option><option>中央</option><option>右</option><option>左端</option><option>右端</option></select></label>
+        <label>上下 <select id="frame-y"><option>上</option><option>中央</option><option>下</option><option>上端</option><option>下端</option></select></label>
+        <label>幅 <input id="frame-width" type="number" min="1" max="200" step="1"> %</label>
+        <label>高さ <input id="frame-height" type="number" min="1" max="200" step="1" placeholder="自動"> %</label>
+        <label>ページ <select id="frame-page"></select></label>
+        <label>地の色 <select id="frame-background"><option value="">なし</option><option value="#f2f2ee">薄い灰</option><option value="#e8f1ee">薄い緑</option><option value="#eaf0f8">薄い青</option><option value="#fbf3e2">薄い黄</option><option value="#fbecea">薄い赤</option><option>赤</option><option>青</option><option>緑</option><option>橙</option><option>紫</option><option>茶</option><option>灰</option></select></label>
+        <label>線 <select id="frame-border"><option value="">標準</option><option>なし</option><option>赤</option><option>青</option><option>緑</option><option>橙</option><option>紫</option><option>茶</option><option>灰</option></select></label>
+        <button id="frame-full" type="button">全面に敷く</button>
+        <button id="frame-return" type="button">本文の中に戻す</button>
+        <button id="frame-remove" type="button">枠を消す</button>
+        <span id="frame-note" role="status" hidden></span>
       </span>
       <span id="chart-tools" hidden>
         <button id="chart-edit" type="button">数値を直す</button>

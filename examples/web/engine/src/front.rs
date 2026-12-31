@@ -8,11 +8,13 @@ use kumi_core::layout::LayoutEngine;
 use kumi_core::pagination::PaginatedChapter;
 
 use crate::block::{across, viewport, WIDE};
+use crate::chart::Trouble;
 use crate::compose::{
-    cell_stylesheet, hex, label_length, page_number_size, Landmark, Options, Page, Paper,
+    cell_stylesheet, hex, label_length, page_number_size, Landmark, Options, Page, Paper, Placed,
     RunningHead, Sheet, BASELINE, BODY, POINTS_PER_MM,
 };
-use crate::markup::{self, Align};
+use crate::frame::{overlap, Ready};
+use crate::markup::{self, Align, Framed};
 use crate::text::{Fonts, Role};
 
 /// 柱、副題、目次の点線の色。
@@ -177,6 +179,7 @@ fn cover_title(
 
 pub(crate) fn cover(
     title: &str,
+    frames: Vec<Ready>,
     options: &Options,
     fonts: &Fonts,
     paper: &Paper,
@@ -270,7 +273,7 @@ pub(crate) fn cover(
     }
     // 縦書きでは、題名の下の空いたところに作成者と日付が入ることがあるので、文字どうしの重なりを調べる。
     let (head, foot) = sheet.page.glyphs.split_at(heads);
-    let overlap = head.iter().any(|a| {
+    let crossed = head.iter().any(|a| {
         let near = (a.size + options.font_size) / 2.;
         foot.iter()
             .any(|b| (a.x - b.x).abs() < near && (a.y - b.y).abs() < near)
@@ -280,14 +283,86 @@ pub(crate) fn cover(
     } else {
         at > end
     };
-    if outside || overlap {
+    if outside || crossed {
         return Err(
             "表紙の文字が紙面に収まりません。題名、副題、作成者、日付のどれかを短くするか、余白を小さくしてください。"
                 .into(),
         );
     }
-    sheet.page.fill = 1.;
-    Ok(sheet.page)
+    // 題名の前の線も、題名の一部とみなす。
+    let bar = sheet.page.rules.first().map(|rule| rule.0);
+    let title = match (bounds(head), bar) {
+        (Some(a), Some(b)) => Some(union(a, b)),
+        (a, _) => a,
+    };
+    let texts = [title, bounds(foot)];
+    let mut page = sheet.page;
+    page.fill = 1.;
+    let mut others = vec![];
+    let mut covered = [false; 2];
+    let mut clash = None;
+    for ready in frames {
+        let rect = ready.rect(paper, 1);
+        let photo = matches!(ready.frame.content, Framed::Photo(_));
+        for (text, covered) in texts.iter().zip(&mut covered) {
+            let Some(text) = text.filter(|text| overlap(text, &rect)) else {
+                continue;
+            };
+            // 文字の全体が写真の上にあるときは、文字の下に白い地を敷く。
+            if photo && inside(&text, &rect) {
+                *covered = true;
+            } else {
+                clash.get_or_insert((ready.frame.name.clone(), ready.frame.place));
+            }
+        }
+        ready.draw(&mut page, rect, paper, &others);
+        others.push(rect);
+    }
+    for (text, covered) in texts.into_iter().zip(covered) {
+        if let Some([x, y, width, height]) = text.filter(|_| covered) {
+            let pad = options.font_size;
+            let back = [x - pad, y - pad, width + 2. * pad, height + 2. * pad];
+            page.rules.insert(0, (back, [255; 3]));
+        }
+    }
+    if let Some((name, place)) = clash {
+        page.troubles.push(Trouble {
+            kind: "cover_overlap",
+            chart: name,
+            place,
+            message: "枠が表紙の文字に重なっています。x か y を変えるか、小さくしてください。写真を表紙の全体に敷くときは「全面」と書きます。".into(),
+        });
+    }
+    Ok(page)
+}
+
+/// 文字の全体を囲む、左、上、幅、高さ。
+fn bounds(glyphs: &[Placed]) -> Option<[f32; 4]> {
+    let boxes = glyphs.iter().filter(|glyph| !glyph.text.trim().is_empty());
+    let boxes = boxes.map(|glyph| {
+        let (x, y, size) = (glyph.x, glyph.y, glyph.size);
+        // 位置は基線の左端で、倒した字形では上端になる。
+        if glyph.sideways {
+            [x - size * 0.12, y, size, size]
+        } else {
+            [x, y - size * 0.88, size, size]
+        }
+    });
+    boxes.reduce(union)
+}
+
+fn union(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    let (left, top) = (a[0].min(b[0]), a[1].min(b[1]));
+    let right = (a[0] + a[2]).max(b[0] + b[2]);
+    let bottom = (a[1] + a[3]).max(b[1] + b[3]);
+    [left, top, right - left, bottom - top]
+}
+
+fn inside(inner: &[f32; 4], outer: &[f32; 4]) -> bool {
+    inner[0] >= outer[0]
+        && inner[1] >= outer[1]
+        && inner[0] + inner[2] <= outer[0] + outer[2]
+        && inner[1] + inner[3] <= outer[1] + outer[3]
 }
 
 struct Entry {

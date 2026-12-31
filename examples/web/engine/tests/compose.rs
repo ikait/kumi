@@ -52,6 +52,9 @@ fn every_character_stays_inside_the_sheet() {
     let start = REPORT.find("[横棒グラフ]").unwrap();
     let end = start + REPORT[start..].find("\n\n").unwrap();
     let report = format!("{}{}", &REPORT[..start], &REPORT[end..]);
+    // 囲みの置き方の記述は、紙面に出ない。
+    let mark = report.find("{x=").unwrap();
+    let place = &report[mark..=mark + report[mark..].find('}').unwrap()];
     for text in [BOOKLET, &report] {
         for vertical in [true, false] {
             for columns in [1, 2, 3] {
@@ -80,11 +83,20 @@ fn every_character_stays_inside_the_sheet() {
                     let count = |c: char, all: &[char]| all.iter().filter(|x| **x == c).count();
                     let source: Vec<char> = text
                         .replace("--:", "")
+                        .replace(place, "")
+                        .replace("[囲み]", "")
+                        .replace("[囲み終わり]", "")
                         .chars()
                         .filter(|c| !c.is_whitespace() && !"#《》｜-|*".contains(*c))
                         .collect();
+                    // 段をまたぐ表では、見出しの行だけを繰り返す。
+                    let header = "方法画面での読みやすさ印刷の体裁準備にかかる期間";
+                    let header: Vec<char> = header.chars().collect();
+                    let more = |c| count(c, &found) as isize - count(c, &source) as isize;
+                    let repeats = more('準');
                     for c in source.iter().copied() {
-                        assert_eq!(count(c, &source), count(c, &found), "{case}: {c}");
+                        let expected = repeats * count(c, &header) as isize;
+                        assert_eq!(more(c), expected, "{case}: {c}");
                     }
                 }
             }
@@ -963,4 +975,140 @@ fn bars_show_the_numbers_as_written() {
     assert!((length(bars[0]) / length(bars[1]) - 2.).abs() < 0.01);
     let kinds: Vec<_> = page.troubles.iter().map(|trouble| trouble.kind).collect();
     assert_eq!(kinds, ["not_a_number"]);
+}
+
+/// 二つの長方形が、`gap` より深く重なる。
+fn crosses(a: [f32; 4], b: [f32; 4], gap: f32) -> bool {
+    (0..2).all(|i| a[i] + gap < b[i] + b[i + 2] && b[i] + gap < a[i] + a[i + 2])
+}
+
+const STORY: &str = "[囲み] 利用者の声{PLACE}\n返却口が**近く**なりました。\n- 平日は週に二回\n\n| 日 | 人 |\n|---|---|\n| 月 | 12 |\n[囲み終わり]\n";
+
+#[test]
+fn body_flows_around_frames_on_the_page() {
+    let faces = faces();
+    let paragraph = "夜間開館を始めてから、仕事の帰りに立ち寄る人が増えた。返却だけの利用も多い。";
+    let body = format!("{}\n", paragraph.repeat(3)).repeat(12);
+    for vertical in [false, true] {
+        for columns in [1, 2] {
+            for place in [
+                "x=右 y=上",
+                "x=左 y=下 width=60%",
+                "x=中央 y=中央 height=40%",
+                "x=20mm y=30% width=50% background=#0b4f9e",
+                "page=2 x=0% y=0% width=100% height=30%",
+            ] {
+                let case = format!("縦 {vertical} 段 {columns} {place}");
+                let story = STORY.replace("PLACE", place);
+                let text = format!("{body}{story}{body}");
+                let changes = json!({
+                    "vertical": vertical, "columns": columns, "width": 210, "height": 297, "spots": true,
+                    "text": text,
+                });
+                let options = serde_json::from_value(options(&text, changes)).unwrap();
+                let composed = compose(&options, &faces, &Default::default()).unwrap();
+                let start = text.find("[囲み]").unwrap() as u32;
+                let end = start + story.trim_end().len() as u32;
+                let framed: Vec<_> = composed
+                    .pages
+                    .iter()
+                    .filter(|p| !p.boxes.is_empty())
+                    .collect();
+                assert_eq!(framed.len(), 1, "{case}");
+                let page = framed[0];
+                assert!(page.troubles.is_empty(), "{case} {:?}", page.troubles);
+                assert_eq!(page.boxes.len(), 1);
+                let frame = &page.boxes[0];
+                assert_eq!(frame.place, (start, end), "{case}");
+                let mut inside = 0;
+                for spot in &page.spots {
+                    if (start..end).contains(&spot.start) {
+                        inside += 1;
+                        let [x, y, width, height] = spot.rect;
+                        let [left, top, across, down] = frame.rect;
+                        assert!(
+                            x > left
+                                && y > top
+                                && x + width < left + across
+                                && y + height < top + down,
+                            "{case} {spot:?} {frame:?}"
+                        );
+                    } else {
+                        assert!(
+                            !crosses(spot.rect, frame.rect, 0.),
+                            "{case} {spot:?} {frame:?}"
+                        );
+                    }
+                }
+                assert!(inside == 29, "{case} {inside}");
+                let count = |c: char| {
+                    composed
+                        .pages
+                        .iter()
+                        .flat_map(|p| &p.glyphs)
+                        .filter(|g| g.text.contains(c))
+                        .count()
+                };
+                assert_eq!(count('夜'), 72, "{case}");
+            }
+        }
+    }
+}
+
+#[test]
+fn frames_follow_their_text_and_explain_problems() {
+    let paragraph = "夜間開館を始めてから、仕事の帰りに立ち寄る人が増えた。\n".repeat(60);
+    let story = STORY.replace("PLACE", "x=右 y=上");
+    // 次の文章があるページに置く。
+    let composed = pages_with(
+        &format!("{paragraph}===\n{story}あとがき"),
+        json!({ "vertical": false }),
+    );
+    let last = composed.pages.last().unwrap();
+    assert_eq!(last.boxes.len(), 1);
+    assert!(last.glyphs.iter().any(|glyph| glyph.text == "が"));
+
+    let kinds = |text: &str, changes: Value| -> Vec<&'static str> {
+        let composed = pages_with(text, changes);
+        let troubles = composed.pages.iter().flat_map(|page| &page.troubles);
+        troubles.map(|trouble| trouble.kind).collect()
+    };
+    let one = |place: &str| {
+        kinds(
+            &format!("本文\n{}", STORY.replace("PLACE", place)),
+            json!({}),
+        )
+    };
+    assert_eq!(one("x=右 y=上"), [""; 0]);
+    assert_eq!(one("x=右 y=うえ"), ["broken_frame"]);
+    assert_eq!(one("x=右 background=虹"), ["broken_frame"]);
+    assert_eq!(one("x=-90mm y=上"), ["frame_outside"]);
+    assert_eq!(one("page=9"), ["frame_page"]);
+    assert_eq!(one("page=表紙"), ["frame_page"]);
+    assert_eq!(kinds(&story.repeat(2), json!({})), ["frame_overlap"]);
+    let long = story.replace(
+        "- 平日",
+        &format!("{}\n- 平日", "長い文章です。".repeat(400)),
+    );
+    assert_eq!(kinds(&long, json!({})), ["frame_overflow"]);
+    let cover = |place: &str| {
+        let text = format!("# 題名\n![](写真){{page=表紙 {place}}}\n本文");
+        kinds(&text, json!({ "cover": true, "vertical": false }))
+    };
+    assert_eq!(cover("全面"), [""; 0]);
+    assert_eq!(cover("x=左端 y=下端 width=用紙"), [""; 0]);
+    assert_eq!(cover("x=左 y=24% width=20% height=5mm"), ["cover_overlap"]);
+    // 閉じていない囲みは、書いた文字のまま残す。
+    let open = pages_with("[囲み] 題\n本文", json!({}));
+    assert!(open.pages[0].boxes.is_empty());
+    assert_eq!(open.pages[0].glyphs.len(), 8);
+}
+
+#[test]
+fn headings_in_boxes_are_not_chapters() {
+    let text = "[囲み]\n# 囲みの見出し\n[囲み終わり]\n# 文書の題名\n## 一章\n本文\n## 二章\n本文";
+    let composed = pages_with(text, json!({ "contents": true, "chapterBreaks": true }));
+    assert_eq!(composed.title.as_deref(), Some("文書の題名"));
+    let found: Vec<_> = composed.headings.iter().map(|h| h.text.as_str()).collect();
+    assert_eq!(found, ["一章", "二章"]);
 }

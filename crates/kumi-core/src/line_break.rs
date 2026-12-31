@@ -84,6 +84,17 @@ const OVERFLOW_COST: f32 = 100.;
 #[derive(Debug, Default, Clone)]
 pub struct LineBreaker;
 
+/// ある位置までの組み方のうち、最も見やすいもの。
+#[derive(Clone, Copy, Default)]
+struct Choice {
+    /// 見た目の悪さ。
+    cost: f32,
+    /// 最後の行の先頭と番号、粗密。
+    start: usize,
+    line: usize,
+    density: f32,
+}
+
 impl LineBreaker {
     pub fn break_run(&self, run: &ShapedRun, constraints: LineConstraints) -> Vec<LineLayout> {
         self.break_run_with_rules(run, constraints, &LineBreakRules::none())
@@ -97,7 +108,7 @@ impl LineBreaker {
     ) -> Vec<LineLayout> {
         self.wrap(
             run,
-            |_, _| (0., constraints.max_inline_size),
+            |_, _, _| (0., constraints.max_inline_size),
             |start, end| adjust_break_index(run, start, end, rules),
         )
     }
@@ -149,7 +160,7 @@ impl LineBreaker {
         if spacing.evens() {
             return self.even(run, spacing, is_preferred, choose);
         }
-        self.wrap(run, |start, i| spacing.step(start, i), choose)
+        self.wrap(run, |line, start, i| spacing.step(line, start, i), choose)
     }
 
     /// 段落のすべての行を合わせて、字間の伸び縮みと最後の行の短さが最も目立たない改行を選ぶ。
@@ -162,75 +173,98 @@ impl LineBreaker {
     ) -> Vec<LineLayout> {
         let count = run.glyphs.len();
         let totals = spacing.totals();
-        // その位置までを組んだときの最小の悪さと、最後の行の先頭、その行の粗密。
-        let mut best: Vec<Option<(f32, usize, f32)>> = vec![None; count + 1];
+        // 行によって長さが違う段落では、同じ位置でも何行目かによって続きが変わる。
+        // 長さが同じになった後の行は、番号を区別しない。
+        let kinds = spacing.kinds();
+        let slot = |at: usize, line: usize| at * kinds + line.min(kinds - 1);
+        // その位置までを組んだときの最も見やすい組み方。
+        let mut best: Vec<Option<Choice>> = vec![None; (count + 1) * kinds];
         let mut allowed: Vec<Option<bool>> = vec![None; count];
-        best[0] = Some((0., 0, 0.));
-        let mut reach = 0;
+        best[0] = Some(Choice::default());
+        let mut reaches = vec![0; kinds];
         for start in 0..count {
-            let Some((before, _, density)) = best[start] else {
-                continue;
-            };
-            // 入らなくなる位置は、行の先頭より前には戻らない。
-            reach = reach.max(start + 1);
-            while reach <= count && spacing.cost(&totals, start, reach).is_some() {
-                reach += 1;
-            }
-            // 行末の約物は空きを除けるので、一つ先が入らなくても、その次なら入ることがある。
-            let far = (reach + 2).min(count);
-            let mut found = false;
-            for end in (start + 1..=far).rev() {
-                let Some(fit) = spacing.cost(&totals, start, end) else {
+            for line in 0..kinds {
+                let Some(before) = best[slot(start, line)] else {
                     continue;
                 };
-                if found && fit.spare > spacing.slack() {
-                    break;
+                // 入らなくなる位置は、行の先頭より前には戻らない。
+                let reach = &mut reaches[line];
+                *reach = (*reach).max(start + 1);
+                while *reach <= count && spacing.cost(&totals, line, start, *reach).is_some() {
+                    *reach += 1;
                 }
-                if end < count && !*allowed[end].get_or_insert_with(|| is_preferred(end)) {
-                    continue;
+                // 行末の約物は空きを除けるので、一つ先が入らなくても、その次なら入ることがある。
+                let far = (*reach + 2).min(count);
+                let mut found = false;
+                for end in (start + 1..=far).rev() {
+                    let Some(fit) = spacing.cost(&totals, line, start, end) else {
+                        continue;
+                    };
+                    if found && fit.spare > spacing.slack() {
+                        break;
+                    }
+                    if end < count && !*allowed[end].get_or_insert_with(|| is_preferred(end)) {
+                        continue;
+                    }
+                    found = true;
+                    // 詰めた行と広げた行が隣り合うと、字間の差が目立つ。
+                    let contrast = if start == 0 || end == count {
+                        0.
+                    } else {
+                        (fit.density - before.density).powi(2) * CONTRAST_COST
+                    };
+                    let cost = before.cost + fit.cost + contrast + LINE_COST;
+                    let next = &mut best[slot(end, line + 1)];
+                    if next.is_none_or(|least| cost < least.cost) {
+                        *next = Some(Choice {
+                            cost,
+                            start,
+                            line,
+                            density: fit.density,
+                        });
+                    }
                 }
-                found = true;
-                // 詰めた行と広げた行が隣り合うと、字間の差が目立つ。
-                let contrast = if start == 0 || end == count {
-                    0.
-                } else {
-                    (fit.density - density).powi(2) * CONTRAST_COST
-                };
-                let cost = before + fit.cost + contrast + LINE_COST;
-                if best[end].is_none_or(|(least, ..)| cost < least) {
-                    best[end] = Some((cost, start, fit.density));
-                }
-            }
-            if !found {
-                // 一行に収まらない語やルビは、行ごとに決めるときと同じ位置で分ける。
-                let mut end = start + 1;
-                while end < count && spacing.cost(&totals, start, end + 1).is_some() {
-                    end += 1;
-                }
-                let end = if end == count {
-                    count
-                } else {
-                    choose(start, end)
-                };
-                let cost = before + OVERFLOW_COST;
-                if best[end].is_none_or(|(least, ..)| cost < least) {
-                    best[end] = Some((cost, start, 0.));
+                if !found {
+                    // 一行に収まらない語やルビは、行ごとに決めるときと同じ位置で分ける。
+                    let mut end = start + 1;
+                    while end < count && spacing.cost(&totals, line, start, end + 1).is_some() {
+                        end += 1;
+                    }
+                    let end = if end == count {
+                        count
+                    } else {
+                        choose(start, end)
+                    };
+                    let cost = before.cost + OVERFLOW_COST;
+                    let next = &mut best[slot(end, line + 1)];
+                    if next.is_none_or(|least| cost < least.cost) {
+                        *next = Some(Choice {
+                            cost,
+                            start,
+                            line,
+                            density: 0.,
+                        });
+                    }
                 }
             }
         }
         let mut lines = Vec::new();
-        let mut end = count;
+        let last = (0..kinds)
+            .filter_map(|line| Some((line, best[slot(count, line)]?.cost)))
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        let (mut end, mut line) = (count, last.map_or(0, |last| last.0));
         while end > 0 {
-            let Some((_, start, _)) = best[end] else {
+            let Some(choice) = best[slot(end, line)] else {
                 break;
             };
+            let start = choice.start;
             lines.push(LineLayout {
                 source: source_for_glyph_range(run, start, end),
                 advance: advance_for_range(run, start, end),
                 glyph_start: start,
                 glyph_end: end,
             });
-            end = start;
+            (end, line) = (start, choice.line);
         }
         lines.reverse();
         lines
@@ -239,7 +273,7 @@ impl LineBreaker {
     fn wrap(
         &self,
         run: &ShapedRun,
-        step: impl Fn(usize, usize) -> (f32, f32),
+        step: impl Fn(usize, usize, usize) -> (f32, f32),
         choose_break: impl Fn(usize, usize) -> usize,
     ) -> Vec<LineLayout> {
         if run.glyphs.is_empty() {
@@ -253,7 +287,7 @@ impl LineBreaker {
 
         while index < run.glyphs.len() {
             let glyph = &run.glyphs[index];
-            let (extra, limit) = step(glyph_start, index);
+            let (extra, limit) = step(lines.len(), glyph_start, index);
             let would_exceed = advance > 0. && advance + glyph.advance + extra > limit;
             if would_exceed {
                 let break_index = choose_break(glyph_start, index);

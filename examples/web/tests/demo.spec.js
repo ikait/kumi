@@ -564,6 +564,238 @@ test('紙面の画像を選び、端を動かして大きさを変える', async
   expect(problems).toEqual([]);
 });
 
+const manuscript = (page) => page.locator('#text').inputValue();
+/** 紙面の座標（pt）を、画面の座標に直す。 */
+const onScreen = (page, index, x, y) => page.evaluate(([index, x, y]) => {
+  const { left, top, width, height } = $('pages').children[index].getBoundingClientRect();
+  return [left + x / sheet.width * width, top + y / sheet.height * height];
+}, [index, x, y]);
+const boxesOf = (page, index = 0) => page.evaluate((index) => sheet.pages[index].boxes.map(([start, end, rect, story, troubles]) => ({ start, end, rect, story, troubles })), index);
+
+/** 紙面の (x, y) を押したまま、画面の上で (dx, dy) だけ動かして離す。 */
+async function drag(page, [x, y], [toX, toY]) {
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move((x + toX) / 2, (y + toY) / 2, { steps: 3 });
+  await page.mouse.move(toX, toY, { steps: 3 });
+  await page.mouse.up();
+  await settled(page);
+}
+
+const STORY = `# 記事\n${'本文は枠をよけて流れます。'.repeat(30)}\n[囲み] 要点{x=右 y=上 width=40%}\n一つ目の段落。\n二つ目の段落。\n[囲み終わり]\n${'続きの本文です。'.repeat(60)}`;
+
+for (const direction of ['horizontal', 'vertical']) {
+  test(`囲み記事を紙面で動かし、大きさを変え、中の文章を直す（${direction}）`, async ({ page }, info) => {
+    const problems = await ready(page);
+    await page.click('[data-preset=report]');
+    await page.check(`[value=${direction}]`, { force: true });
+    await page.fill('#text', STORY);
+    await settled(page);
+    const [first] = await boxesOf(page);
+    expect(first).toMatchObject({ story: true, troubles: [] });
+    // 本文の文字は、囲みの中に入らない。
+    const crossing = () => page.evaluate(() => {
+      const [[start, end, [x, y, width, height]]] = sheet.pages[0].boxes;
+      return spots.filter((spot) => {
+        const [left, top] = sheet.vertical ? [spot.across, spot.along + spot.length / 2] : [spot.along + spot.length / 2, spot.across];
+        const inside = left > x && left < x + width && top > y && top < y + height;
+        return spot.page === 0 && inside !== (spot.start >= start && spot.start < end);
+      }).length;
+    });
+    expect(await crossing()).toBe(0);
+
+    // 中の文字を押すと、その段落を直せる。
+    await page.mouse.click(...await spotOf(page, '一つ目', 0.1));
+    await page.keyboard.type('新しい');
+    await settled(page);
+    expect(await manuscript(page)).toContain('\n新しい一つ目の段落。\n');
+    await expect(page.locator('.story')).toBeVisible();
+    await expect(page.locator('#frame-tools')).toBeHidden();
+
+    // 囲みを選んで道具の段が増えても、紙面は動かない。
+    const top = () => page.locator('.page').first().evaluate((page) => Math.round(page.getBoundingClientRect().top));
+    const shownAt = await top();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#frame-tools')).toBeVisible();
+    expect(Math.abs(await top() - shownAt)).toBeLessThan(5);
+    await page.mouse.click(...await spotOf(page, 'の段落。\n[囲み終わり]', 0.1));
+    await expect(page.locator('#frame-tools')).toBeHidden();
+
+    // 縁をつかんで、左下の角に動かす。
+    const [{ rect }] = await boxesOf(page);
+    const area = await page.evaluate(() => sheet.area[0]);
+    const grab = await onScreen(page, 0, rect[0] + 2, rect[1] + rect[3] / 2);
+    const release = await onScreen(page, 0, area[0] + 4, area[1] + area[3] - rect[3] / 2 - 3);
+    await drag(page, grab, release);
+    expect(await manuscript(page)).toContain('[囲み] 要点{x=左 y=下 width=40%}\n');
+    expect(await crossing()).toBe(0);
+    await expect(page.locator('#frame-x')).toHaveValue('左');
+
+    // 矢印のキーで少し動かす。
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await settled(page);
+    expect(await manuscript(page)).toContain('{x=2% y=下 width=40%}');
+
+    // 右上の角を動かして、大きさを変える。
+    const handle = await page.locator('.picked .ne').boundingBox();
+    const corner = [handle.x + 8, handle.y + 8];
+    await drag(page, corner, [corner[0] + 40, corner[1] - 40]);
+    const [resized] = await boxesOf(page);
+    const side = direction === 'vertical' ? 3 : 2;
+    if (direction === 'horizontal') expect(resized.rect[side]).toBeGreaterThan(rect[side] + 10);
+    else expect(await manuscript(page)).toMatch(/height=[\d.]+%/);
+
+    // 道具で、題名と色を変える。
+    await page.fill('#frame-caption', '大事な点');
+    await page.press('#frame-caption', 'Enter');
+    await page.selectOption('#frame-background', '薄い灰');
+    await settled(page);
+    expect(await manuscript(page)).toMatch(/\[囲み\] 大事な点\{x=2% .*background=#f2f2ee\}/);
+    const { file } = await savePdf(page, info);
+    expect((await inkDifference(page, file, info)).difference).toBeLessThan(0.2);
+
+    // 囲みを外すと、文章は本文に残る。取り消すと戻る。
+    const [{ rect: last }] = await boxesOf(page);
+    await page.mouse.click(...await onScreen(page, 0, last[0] + 2, last[1] + last[3] / 2));
+    const boxed = await manuscript(page);
+    await page.click('#frame-return');
+    await settled(page);
+    expect(await manuscript(page)).toContain('\n### 大事な点\n新しい一つ目の段落。\n二つ目の段落。\n続きの');
+    await page.click('#page-undo');
+    await settled(page);
+    expect(await manuscript(page)).toBe(boxed);
+    expect(problems).toEqual([]);
+  });
+}
+
+test('囲みの始まりと終わりを、紙面での編集で壊さない', async ({ page }) => {
+  const problems = await ready(page);
+  await page.click('[data-preset=report]');
+  const text = '前の段落。\n[囲み] 題名{x=右 y=上}\n中の一。\n中の二。\n[囲み終わり]\n後の段落。';
+  const at = (part, offset = 0) => text.indexOf(part) + offset;
+  const edit = async (from, to, action) => {
+    await page.fill('#text', text);
+    await settled(page);
+    await page.evaluate(([from, to]) => { startEditing(); select(from, to); }, [from, to]);
+    await action();
+    await settled(page);
+    return manuscript(page);
+  };
+  const press = (...keys) => async () => { for (const key of keys) await page.keyboard.press(key); };
+  // 外から中までを消しても、枠は残る。
+  expect(await edit(at('段落'), at('の一'), press('Delete'))).toBe('前の\n[囲み] {x=右 y=上}\nの一。\n中の二。\n[囲み終わり]\n後の段落。');
+  expect(await edit(at('の二'), text.lastIndexOf('段落'), press('Delete'))).toBe('前の段落。\n[囲み] 題名{x=右 y=上}\n中の一。\n中\n[囲み終わり]\n段落。');
+  // 全体を含めて消すと、枠も消える。
+  expect(await edit(at('段落'), text.lastIndexOf('段落'), press('Delete'))).toBe('前の段落。');
+  // 段落の端で消しても、枠の外とはつながらない。
+  expect(await edit(at('中の一'), at('中の一'), press('Backspace'))).toBe(text);
+  expect(await edit(at('\n[囲み終'), at('\n[囲み終'), press('Delete'))).toBe(text);
+  expect(await edit(at('後の'), at('後の'), press('Backspace'))).toBe(text);
+  await expect(page.locator('.picked')).toBeVisible();
+  expect(await edit(at('後の'), at('後の'), press('Backspace', 'Backspace'))).toBe('前の段落。\n後の段落。');
+  // 題名の途中で改行すると、残りは最初の段落になる。
+  expect(await edit(at('名{'), at('名{'), press('Enter'))).toBe('前の段落。\n[囲み] 題{x=右 y=上}\n名\n中の一。\n中の二。\n[囲み終わり]\n後の段落。');
+  expect(await edit(at('\n[囲み終'), at('\n[囲み終'), async () => { await page.keyboard.press('Enter'); await page.keyboard.type('三'); })).toContain('中の二。\n三\n[囲み終わり]');
+  // 太字と段落の種類は、囲みの行を変えない。
+  expect(await edit(0, text.length, () => page.click('#page-bold'))).toContain('\n[囲み] **題名**{x=右 y=上}\n**中の一。**\n**中の二。**\n[囲み終わり]\n');
+  expect(await edit(0, text.length, () => page.selectOption('#page-kind', 'bullet'))).toBe('- 前の段落。\n[囲み] 題名{x=右 y=上}\n- 中の一。\n- 中の二。\n[囲み終わり]\n- 後の段落。');
+  // 閉じていない囲みは、書いた文字のまま出す。
+  await page.fill('#text', '[囲み] 閉じていない\n本文。');
+  await settled(page);
+  expect(await page.evaluate(() => [sheet.pages[0].boxes.length, sheet.pages[0].text])).toEqual([0, expect.stringContaining('[囲み]')]);
+  expect(problems).toEqual([]);
+});
+
+test('写真を本文から離して置き、ほかのページと表紙に移す', async ({ page }, info) => {
+  const problems = await ready(page);
+  await page.click('[data-preset=report]');
+  await page.fill('#text', `# 記事\n${'一ページ目の本文です。\n'.repeat(30)}===\n${'二ページ目の本文です。\n'.repeat(30)}`);
+  await page.evaluate(() => $('text').setSelectionRange(4, 4));
+  await page.setInputFiles('#image-file', { name: '写真.png', mimeType: 'image/png', buffer: await picture(page, 'image/png') });
+  await expect(page.locator('#images li')).toHaveCount(1);
+  await settled(page);
+  const inFlow = await page.evaluate(() => sheet.pages[0].frames[0][2]);
+  await page.mouse.click(...await onScreen(page, 0, inFlow[0] + inFlow[2] / 2, inFlow[1] + inFlow[3] / 2));
+  await page.click('#image-free');
+  await settled(page);
+  expect(await manuscript(page)).toContain('![](写真.png){x=右 y=上}');
+  await page.fill('#frame-width', '30');
+  await page.press('#frame-width', 'Enter');
+  await settled(page);
+  let [{ rect, story }] = await boxesOf(page);
+  expect(story).toBe(false);
+
+  // 次のページの中央に動かす。
+  await page.locator('.page').nth(1).evaluate((next) => { $('pages').scrollTop = next.offsetTop - $('pages').offsetTop - $('pages').clientHeight / 2; });
+  await page.waitForTimeout(100);
+  const area = await page.evaluate(() => sheet.area[1]);
+  const middle = await onScreen(page, 1, area[0] + area[2] / 2 + 2, area[1] + 90);
+  const from = await onScreen(page, 0, rect[0] + rect[2] / 2, rect[1] + rect[3] / 2);
+  if (from[1] < 60) {
+    // つかむところが見えないときは、道具でページを選ぶ。
+    await page.selectOption('#frame-page', '2');
+    await page.selectOption('#frame-x', '中央');
+  } else await drag(page, from, middle);
+  await settled(page);
+  expect(await manuscript(page)).toMatch(/page=2/);
+  expect(await boxesOf(page)).toEqual([]);
+  [{ rect }] = await boxesOf(page, 1);
+
+  // ないページを指定すると、理由を示す。
+  await page.evaluate(() => { $('text').value = $('text').value.replace('page=2', 'page=9'); changed(0); });
+  await settled(page);
+  await expect(page.locator('.notice')).toHaveAttribute('title', /9 ページがない/);
+  await expect(page.locator('#frame-note')).toContainText('9 ページがない');
+
+  // 表紙の全体に敷いても、表紙の文字を選べる。
+  await page.check('[name=cover]');
+  await settled(page);
+  await page.click('.notice');
+  await page.selectOption('#frame-page', '表紙');
+  await page.click('#frame-full');
+  await settled(page);
+  expect(await manuscript(page)).toContain('![](写真.png){page=表紙 全面}');
+  await expect(page.locator('.notice')).toHaveCount(0);
+  const { file } = await savePdf(page, info);
+  expect((await inkDifference(page, file, info)).difference).toBeLessThan(0.2);
+  await page.locator('#pages').evaluate((pages) => { pages.scrollTop = 0; });
+  await page.mouse.click(...await onScreen(page, 0, 30, 30));
+  await expect(page.locator('#frame-tools')).toBeVisible();
+  const title = await page.evaluate(() => sheet.pages[0].glyphs.slice(2, 4));
+  await page.mouse.click(...await onScreen(page, 0, ...title));
+  await expect(page.locator('[name=title]')).toBeFocused();
+
+  // 本文の中に戻す。
+  await page.mouse.click(...await onScreen(page, 0, 30, 30));
+  await page.click('#frame-return');
+  await settled(page);
+  expect(await manuscript(page)).toMatch(/!\[\]\(写真\.png\)\n/);
+  expect(problems).toEqual([]);
+});
+
+test('囲みを入れるボタンと、表紙に写真を敷くボタンを使う', async ({ page }) => {
+  const problems = await ready(page);
+  await page.click('[data-preset=report]');
+  await page.fill('#text', '題名\n一つ目。\n二つ目。\n| 甲 | 乙 |\n| 1 | 2 |\n終わり。');
+  await page.evaluate(() => { const at = $('text').value.indexOf('一つ'); $('text').setSelectionRange(at, at + 7); });
+  await page.click('#add-box');
+  await settled(page);
+  expect(await manuscript(page)).toContain('題名\n[囲み]{x=右 y=上}\n一つ目。\n二つ目。\n[囲み終わり]\n| 甲');
+  await page.evaluate(() => { const at = $('text').value.indexOf('甲'); $('text').setSelectionRange(at, at); });
+  await page.click('#add-box');
+  await settled(page);
+  expect(await manuscript(page)).toContain('| 1 | 2 |\n[囲み] 題名{x=右 y=上}\nここに文章を書きます。\n[囲み終わり]\n終わり。');
+  // 同じところに置いた二つの囲みは、重なりを知らせる。
+  await expect(page.locator('.notice').first()).toHaveAttribute('title', /重なって/);
+  await page.check('[name=cover]');
+  await page.setInputFiles('#cover-file', { name: '表紙.png', mimeType: 'image/png', buffer: await picture(page, 'image/png') });
+  await expect.poll(() => manuscript(page)).toMatch(/終わり。\n!\[\]\(表紙\.png\)\{page=表紙 全面\}$/);
+  await settled(page);
+  expect((await boxesOf(page))[0].rect[0]).toBe(0);
+  expect(problems).toEqual([]);
+});
+
 test('グラフを加えて数値を直し、紙面の上でも選んで変える', async ({ page }, info) => {
   const problems = await ready(page);
   const text = page.locator('#text');

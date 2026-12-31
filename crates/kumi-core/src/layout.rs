@@ -3,6 +3,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::action::{ActionId, ActionTableBuilder};
+use crate::area::{Area, Line};
 use crate::chunk::{ChunkBuilder, ChunkDependencies};
 use crate::composition::{tighten, LineEdges, Spacing};
 use crate::display_list::{
@@ -23,6 +24,8 @@ use unicode_segmentation::UnicodeSegmentation;
 const BLOCKQUOTE_INDENT: f32 = 16.0;
 const LIST_MARKER_WIDTH: f32 = 16.0;
 const LIST_CONTENT_INDENT: f32 = 24.0;
+/// よける場所の横に置く行の、最小の長さ。文字の大きさに対する倍率。
+const SHORTEST_LINE: f32 = 6.;
 const UNORDERED_LIST_MARKER: &str = "-";
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -122,7 +125,7 @@ impl<S: Shaper> LayoutEngine<S> {
             }
         }
         self.or_stack_tables(publication, |publication| {
-            self.layout_with_lines(publication, viewport, None)
+            self.layout_with_lines(publication, viewport, None, Area::default())
         })
     }
 
@@ -154,6 +157,7 @@ impl<S: Shaper> LayoutEngine<S> {
         publication: &Publication,
         viewport: ViewportSpec,
         mut page_lines: Option<&mut Vec<PageLine>>,
+        area: Area,
     ) -> Result<LayoutResult> {
         let mut actions = ActionTableBuilder::new();
         let mut layouts = Vec::new();
@@ -177,6 +181,12 @@ impl<S: Shaper> LayoutEngine<S> {
             let body = body.scaled();
             let section_has_ruby = blocks_have_ruby(&section.blocks, 0);
             let metrics = LineMetrics::new(&body, section_has_ruby);
+            let area = if area.is_open() {
+                Area::open(inline_constraint(body.writing_mode, viewport, 0.))
+            } else {
+                area.clone()
+                    .fitted(body.font_size * SHORTEST_LINE, metrics.pitch)
+            };
             let mut previous_margin: f32 = 0.;
             let dependencies = ChunkDependencies {
                 style_version: StyleVersion(1),
@@ -233,6 +243,13 @@ impl<S: Shaper> LayoutEngine<S> {
                         }
                     }
                     previous_margin = heading.map_or(0., |h| h.after);
+                    let position = match section.style.writing_mode {
+                        WritingMode::HorizontalTb => &mut y,
+                        WritingMode::VerticalRl => &mut column_offset,
+                    };
+                    if heading.is_some_and(|h| h.new_page) {
+                        *position = area.next_page(*position);
+                    }
                     match block {
                         Block::Paragraph { inlines, .. } | Block::Heading { inlines, .. } => {
                             let start = page_lines.as_ref().map_or(0, |lines| lines.len());
@@ -251,6 +268,7 @@ impl<S: Shaper> LayoutEngine<S> {
                                 text,
                                 line_metrics,
                                 viewport,
+                                &area,
                                 inlines,
                                 heading.map_or(0., |h| h.indent),
                                 &mut y,
@@ -296,10 +314,18 @@ impl<S: Shaper> LayoutEngine<S> {
                             } else {
                                 (viewport.width, viewport.width / ratio)
                             };
-                            let rect = if vertical {
-                                Rect::new(viewport.width - column_offset - width, 0., width, height)
+                            let slot = if vertical {
+                                area.block(column_offset, height, width)
                             } else {
-                                Rect::new(0., y, width, height)
+                                area.block(y, width, height)
+                            };
+                            let rect = if vertical {
+                                column_offset = slot.at;
+                                let x = viewport.width - column_offset - width;
+                                Rect::new(x, slot.from, width, height)
+                            } else {
+                                y = slot.at;
+                                Rect::new(slot.from, y, width, height)
                             };
                             if let Some(lines) = page_lines.as_deref_mut() {
                                 lines.push(PageLine::atomic(
@@ -366,6 +392,8 @@ impl<S: Shaper> LayoutEngine<S> {
                             *position += advance;
                         }
                         Block::Separator { source } => {
+                            let slot = area.block(*position, area.length(), metrics.pitch);
+                            *position = slot.at;
                             let rect = rule_rect(
                                 section.style.writing_mode,
                                 viewport,
@@ -404,6 +432,7 @@ impl<S: Shaper> LayoutEngine<S> {
                                         &body,
                                         metrics,
                                         viewport,
+                                        &area,
                                         inlines,
                                         BLOCKQUOTE_INDENT * scale,
                                         &mut y,
@@ -427,7 +456,22 @@ impl<S: Shaper> LayoutEngine<S> {
                                 if limited && remaining == 0 {
                                     break;
                                 }
-                                let marker_rect = list_marker_rect(
+                                let vertical =
+                                    section.style.writing_mode == WritingMode::VerticalRl;
+                                let line = Line {
+                                    pitch: metrics.pitch,
+                                    inset: metrics.inset,
+                                    thick: metrics.body,
+                                    indent: LIST_CONTENT_INDENT * scale,
+                                };
+                                let slot =
+                                    area.slot(if vertical { column_offset } else { y }, line);
+                                if vertical {
+                                    column_offset = slot.at;
+                                } else {
+                                    y = slot.at;
+                                }
+                                let mut marker_rect = list_marker_rect(
                                     section.style.writing_mode,
                                     viewport,
                                     column_offset + metrics.inset,
@@ -435,6 +479,11 @@ impl<S: Shaper> LayoutEngine<S> {
                                     metrics.body,
                                     LIST_MARKER_WIDTH * scale,
                                 );
+                                if vertical {
+                                    marker_rect.origin.y += slot.from;
+                                } else {
+                                    marker_rect.origin.x += slot.from;
+                                }
                                 items.push(DisplayItem::ListMarker {
                                     source: list_item.source,
                                     marker: UNORDERED_LIST_MARKER.to_string(),
@@ -458,6 +507,7 @@ impl<S: Shaper> LayoutEngine<S> {
                                             &body,
                                             metrics,
                                             viewport,
+                                            &area,
                                             inlines,
                                             LIST_CONTENT_INDENT * scale,
                                             &mut y,
@@ -493,6 +543,7 @@ impl<S: Shaper> LayoutEngine<S> {
                                 &body,
                                 metrics,
                                 viewport,
+                                &area,
                                 inlines,
                                 0.0,
                                 &mut y,
@@ -627,6 +678,7 @@ impl<S: Shaper> LayoutEngine<S> {
                             style,
                             metrics,
                             area,
+                            &Area::open(inline_constraint(style.writing_mode, area, 0.)),
                             inlines,
                             indent,
                             &mut cell_y,
@@ -735,6 +787,7 @@ impl<S: Shaper> LayoutEngine<S> {
         style: &ResolvedStyle,
         metrics: LineMetrics,
         viewport: ViewportSpec,
+        area: &Area,
         inlines: &[Inline],
         horizontal_indent: f32,
         y: &mut f32,
@@ -768,6 +821,7 @@ impl<S: Shaper> LayoutEngine<S> {
                     viewport,
                     horizontal_indent,
                 ));
+                glyph.advance = glyph.advance.min(area.least());
             }
         }
         let notes = paragraph.notes.iter().map(|n| n.offset..n.offset + 1);
@@ -779,10 +833,41 @@ impl<S: Shaper> LayoutEngine<S> {
                 .chain(paragraph.images())
                 .chain(notes),
         );
+        // よける場所があるときは、圏点の分だけ広げる行の送りを、段落の中でそろえる。
+        // 行の位置が先に決まり、行ごとの長さを改行の前に求められる。
+        let around = !area.is_open();
+        let whole = paragraph.emphasis_space(0..shaped.text.chars().count(), style.writing_mode);
+        let raised = (whole - metrics.inset).max(0.);
+        let extra_of = |emphasis: f32| {
+            if around {
+                raised
+            } else {
+                (emphasis - metrics.inset).max(0.)
+            }
+        };
+        let line_box = Line {
+            pitch: metrics.pitch + raised,
+            inset: raised + metrics.inset + (metrics.body - style.font_size) * 0.5,
+            thick: style.font_size,
+            indent: horizontal_indent,
+        };
+        let widths = if around {
+            let position = match style.writing_mode {
+                WritingMode::HorizontalTb => *y,
+                WritingMode::VerticalRl => *column_offset,
+            };
+            area.lengths(position, line_box, shaped.total_advance(), style.font_size)
+        } else {
+            vec![inline_constraint(
+                style.writing_mode,
+                viewport,
+                horizontal_indent,
+            )]
+        };
         let spacing = Spacing::new(
             &shaped,
             style,
-            inline_constraint(style.writing_mode, viewport, horizontal_indent),
+            widths,
             paragraph.squares(style.writing_mode),
             |offset| paragraph.can_break_at(offset, false),
         );
@@ -809,7 +894,7 @@ impl<S: Shaper> LayoutEngine<S> {
         for (index, mut line) in lines.into_iter().take(count).enumerate() {
             let mut reserved = 0.;
             if truncate && index + 1 == count {
-                let available = inline_constraint(style.writing_mode, viewport, horizontal_indent);
+                let available = spacing.width(index);
                 reserved = self
                     .shaper
                     .shape("…", SourceRange::new(0, 1), style)?
@@ -826,7 +911,7 @@ impl<S: Shaper> LayoutEngine<S> {
                     .collect();
                 let mut end = line.glyph_start;
                 for i in line.glyph_start..line.glyph_end {
-                    used += shaped.glyphs[i].advance + spacing.step(line.glyph_start, i).0;
+                    used += shaped.glyphs[i].advance + spacing.step(index, line.glyph_start, i).0;
                     if used > available {
                         break;
                     }
@@ -851,7 +936,7 @@ impl<S: Shaper> LayoutEngine<S> {
                 head,
                 tail,
                 adjusted,
-            } = spacing.fit_reserved(&mut shaped, &mut line, reserved);
+            } = spacing.fit_reserved(&mut shaped, index, &mut line, reserved);
             let (line_text_start, line_text_end) =
                 char_range_for_glyph_range(&shaped, char_count, line.glyph_start, line.glyph_end);
             // 改行はクラスタ境界なので、順序が保たれていれば他の行の字形は送りに影響しない。
@@ -872,7 +957,14 @@ impl<S: Shaper> LayoutEngine<S> {
             };
             let emphasis =
                 paragraph.emphasis_space(line_text_start..line_text_end, style.writing_mode);
-            let extra = (emphasis - metrics.inset).max(0.0);
+            let extra = extra_of(emphasis);
+            let position = match style.writing_mode {
+                WritingMode::HorizontalTb => &mut *y,
+                WritingMode::VerticalRl => &mut *column_offset,
+            };
+            let slot = area.slot(*position, line_box);
+            *position = slot.at;
+            let start = slot.from + horizontal_indent;
             // 文字の描画枠を小さくしてもリンクの操作範囲や行内画像には行全体を使う。
             let mut cell = line_rect(
                 style.writing_mode,
@@ -881,7 +973,7 @@ impl<S: Shaper> LayoutEngine<S> {
                 *y + extra,
                 line.advance,
                 metrics.pitch,
-                horizontal_indent,
+                start,
             );
             let mut rect = line_rect(
                 style.writing_mode,
@@ -890,7 +982,7 @@ impl<S: Shaper> LayoutEngine<S> {
                 *y + extra + metrics.inset,
                 line.advance,
                 metrics.body,
-                horizontal_indent,
+                start,
             );
             for r in [&mut cell, &mut rect] {
                 match style.writing_mode {

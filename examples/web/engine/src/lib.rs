@@ -6,6 +6,7 @@ mod block;
 pub mod chart;
 pub mod compose;
 pub mod font;
+pub mod frame;
 mod front;
 pub mod markup;
 pub mod pdf;
@@ -113,7 +114,14 @@ impl Engine {
                 let images: Vec<_> = page
                     .images
                     .iter()
-                    .filter_map(|image| Some(json!([image.key.as_ref()?, image.rect])))
+                    .filter_map(|image| {
+                        let key = image.key.as_ref()?;
+                        let picture = self.pictures.get(key)?;
+                        let drawn = image.drawn(picture.width, picture.height);
+                        // 切り取る枠と、線より後に描くかを添える。
+                        let crop = image.cropped.then_some(image.rect);
+                        Some(json!([key, drawn, crop, image.raised]))
+                    })
                     .collect();
                 let text: String = page
                     .glyphs
@@ -161,6 +169,7 @@ impl Engine {
                     })
                     .collect();
                 let mut result = json!({
+                    "number": page.number,
                     "glyphs": glyphs, "colors": colors, "rules": rules, "shapes": shapes, "links": links,
                     "images": images, "text": text,
                 });
@@ -200,6 +209,16 @@ impl Engine {
                         .collect();
                     result["spots"] = json!(spots);
                     result["frames"] = json!(frames);
+                    let boxes = page.boxes.iter().map(|frame| {
+                        let own = page.troubles.iter();
+                        let troubles: Vec<_> = own
+                            .filter(|trouble| trouble.place == frame.place)
+                            .map(|trouble| trouble.message.as_str())
+                            .collect();
+                        let (start, end) = (unit(frame.place.0), unit(frame.place.1));
+                        json!([start, end, frame.rect, frame.story, troubles])
+                    });
+                    result["boxes"] = boxes.collect();
                 }
                 result
             })
@@ -208,6 +227,10 @@ impl Engine {
             "width": composed.width,
             "height": composed.height,
             "title": composed.title,
+            // 文字を置く範囲の、ページごとの左端と、上、幅、高さ。
+            "area": composed.area,
+            // 枠を置ける、本文の最初のページ。
+            "first": composed.first,
             "missing": composed.missing,
             "missingImages": composed.missing_images(),
             "pages": pages,

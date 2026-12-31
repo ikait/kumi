@@ -26,14 +26,14 @@ const PAD_ACROSS: f32 = 0.35;
 /// 表の前後の空き。本文の文字の大きさに対する倍率。
 const SPACE: f32 = 0.7;
 /// 画像の説明の文字の、本文に対する大きさ。
-const CAPTION_SCALE: f32 = 0.85;
+pub(crate) const CAPTION_SCALE: f32 = 0.85;
 /// 画像と説明の間と、並べた画像の間。本文の文字の大きさに対する倍率。
-const CAPTION_GAP: f32 = 0.4;
+pub(crate) const CAPTION_GAP: f32 = 0.4;
 const PICTURE_GAP: f32 = 1.;
 /// 大きさの指定がない画像が、ページの中で占める割合の上限。
 const PICTURE_LIMIT: f32 = 0.45;
 /// 見つからない画像の代わりに置く枠の、幅と高さ（画素）。
-const UNKNOWN: (f32, f32) = (640., 400.);
+pub(crate) const UNKNOWN: (f32, f32) = (640., 400.);
 /// 表の端、見出しの下、行の間の罫線の太さ（pt）。
 const EDGE: f32 = 0.8;
 const HEADER: f32 = 0.5;
@@ -50,9 +50,9 @@ struct Row {
 }
 
 /// 短い文章を組んだものと、その文字の原稿の中の位置。
-struct Small {
-    chapter: PaginatedChapter,
-    origins: Rc<Origins>,
+pub(crate) struct Small {
+    pub chapter: PaginatedChapter,
+    pub origins: Rc<Origins>,
 }
 
 struct Grid {
@@ -224,7 +224,7 @@ pub(crate) fn on(color: [u8; 3]) -> [u8; 3] {
 }
 
 /// 表のセルや画像の説明のような、短い文章を組む。
-fn small(
+pub(crate) fn small(
     fonts: &Fonts,
     options: &Options,
     text: &Text,
@@ -701,6 +701,8 @@ impl<'a> Blocks<'a> {
             place: graph.place,
             full: graph.full * scale,
             chart: true,
+            cropped: false,
+            raised: false,
         });
         // 文字を置くと座標の原点が変わるので、最後に戻す。
         let kept = (sheet.origin, sheet.scale);
@@ -732,6 +734,8 @@ impl<'a> Blocks<'a> {
                 place: picture.place,
                 full: picture.full * scale,
                 chart: false,
+                cropped: false,
+                raised: false,
             });
             let Some(caption) = &picture.caption else {
                 continue;

@@ -252,7 +252,7 @@ function listColors() {
 
 /** 登録した色を、文字の色の選択肢と、色を選ぶ画面の候補に加える。 */
 function offerColors() {
-  for (const select of [$('color'), $('page-color')]) {
+  for (const select of [$('color'), $('page-color'), $('frame-background'), $('frame-border')]) {
     for (const option of [...select.options]) if (option.dataset.own) option.remove();
     const first = select.options[select === $('color') ? 1 : 2];
     for (const { name } of swatches) {
@@ -398,7 +398,8 @@ async function keepImage(name, blob) {
   images.set(name, { key: `${nextImage++}`, ...(await readImage(blob)) });
 }
 
-async function addImages(files) {
+/** 画像を加え、原稿に書く。`place` は、画像ごとの置き方の記述。 */
+async function addImages(files, place = '', insert = insertLines) {
   const lines = [];
   for (const file of files) {
     // 記法の区切りに使う文字は、名前から除く。同じ名前の画像は、番号を付けて分ける。
@@ -412,10 +413,10 @@ async function addImages(files) {
       showWarning(`「${file.name}」を読み込めませんでした。30 MB までの JPEG、PNG などの画像を選んでください。`);
       continue;
     }
-    lines.push(`![](${name})`);
+    lines.push(`![](${name})${place}`);
     await browserStore('images', 'readwrite', (store) => store.put(images.get(name).bytes, name)).catch(() => {});
   }
-  if (lines.length) insertLines(lines.join('\n'));
+  if (lines.length) insert(lines.join('\n'));
   listImages();
 }
 
@@ -673,14 +674,27 @@ function draw(canvas, page, cssWidth) {
   context.fillRect(0, 0, canvas.width, canvas.height);
   context.fillStyle = '#000';
   context.setTransform(scale, 0, 0, scale, 0, 0);
-  for (const [key, [x, y, width, height]] of page.images) {
-    const image = [...images.values()].find((image) => image.key === key);
-    if (image) context.drawImage(image.bitmap, x, y, width, height);
-  }
+  const pictures = (above) => {
+    for (const [key, rect, crop, raised] of page.images) {
+      const image = raised === above && [...images.values()].find((image) => image.key === key);
+      if (!image) continue;
+      context.save();
+      if (crop) {
+        context.beginPath();
+        context.rect(...crop);
+        context.clip();
+      }
+      context.drawImage(image.bitmap, ...rect);
+      context.restore();
+    }
+  };
+  pictures(false);
   for (const [x, y, width, height, color] of page.rules) {
     context.fillStyle = color;
     context.fillRect(x, y, width, height);
   }
+  // 囲みの地の色より上に置く画像。
+  pictures(true);
   context.lineCap = context.lineJoin = 'round';
   for (const [outline, color, stroke] of page.shapes) {
     context.fillStyle = context.strokeStyle = color;
@@ -725,6 +739,23 @@ function pageWidth() {
   return Math.min(width, height * sheet.width / sheet.height);
 }
 
+/** 枠の置き方に直したほうがよい点があるとき、その枠の角に印を出す。 */
+function frameNotice([start, , [x, y], , troubles]) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'notice';
+  button.textContent = '!';
+  button.title = troubles.join('\n');
+  button.setAttribute('aria-label', `枠を直す: ${troubles.join(' ')}`);
+  const percent = (value, whole) => `${Math.min(Math.max(value / whole, 0), 0.95) * 100}%`;
+  Object.assign(button.style, { left: percent(x, sheet.width), top: percent(y, sheet.height) });
+  button.addEventListener('click', () => {
+    startEditing();
+    pick(start);
+  });
+  return button;
+}
+
 /** 目次の行を押すと、そのページを見せる。 */
 function contentsLink([[x, y, width, height], target]) {
   const button = document.createElement('button');
@@ -755,7 +786,8 @@ function showPages() {
   [...view.children].forEach((page, index) => {
     page.dataset.index = index;
     page.firstChild.setAttribute('aria-label', `${index + 1} ページ目`);
-    page.replaceChildren(page.firstChild, ...sheet.pages[index].links.map((link) => contentsLink(link)));
+    const notices = sheet.pages[index].boxes.filter(([, , , , troubles]) => troubles.length);
+    page.replaceChildren(page.firstChild, ...sheet.pages[index].links.map((link) => contentsLink(link)), ...notices.map(frameNotice));
     page.style.width = `${width}px`;
     page.style.height = `${width * sheet.height / sheet.width}px`;
     watcher.observe(page);
