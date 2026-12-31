@@ -859,12 +859,18 @@ impl<S: Shaper> LayoutEngine<S> {
         } else {
             body + side
         };
-        let line_box = Line {
+        let mut line_box = Line {
             pitch: metrics.pitch + raised,
             inset,
             thick: body + side + style.font_size - inset,
             indent: horizontal_indent,
         };
+        if paragraph.images().next().is_some() {
+            // 行内の画像は、行の送りと同じ高さで描く。
+            line_box.inset = line_box.inset.min(raised);
+            line_box.thick = line_box.pitch - line_box.inset;
+        }
+        let line_box = line_box;
         let mut total = shaped.total_advance();
         let (spacing, lines) = loop {
             let (widths, known) = if around {

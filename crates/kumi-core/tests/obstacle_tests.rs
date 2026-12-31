@@ -306,6 +306,38 @@ fn lines_with_wide_gaps_stay_beside_the_frame() {
     }
 }
 
+/// 行内の画像は、行の送りと同じ高さで描く。
+#[test]
+fn inline_images_do_not_touch_the_frame() {
+    let body = "<p>前の段落。</p><p><img src=\"a.png\" alt=\"\" width=\"28\" height=\"28\"/>の印は、夜間も開いている館を表します。</p>"
+        .to_owned()
+        + &"<p>後の段落。</p>".repeat(6);
+    for vertical in [false, true] {
+        for step in 0..40 {
+            let edge = step as f32 * 3.;
+            let frame = frame(vertical, (0., PAGE.0 / 2.), (edge, edge + 5.));
+            let pages = compose(&body, vertical, &[vec![frame]]);
+            let clip = pages.pages[0].clip;
+            let items = pages.layout.chunks.iter().flat_map(|c| &c.items);
+            let mut found = 0;
+            for item in items {
+                let DisplayItem::Image { rect, .. } = item else {
+                    continue;
+                };
+                found += 1;
+                let mut rect = *rect;
+                if vertical {
+                    rect.origin.x += PAGE.1 - clip.right();
+                } else {
+                    rect.origin.y -= clip.origin.y;
+                }
+                assert!(!overlaps(&rect, &frame), "{vertical} {edge} {rect:?}");
+            }
+            assert_eq!(found, 1);
+        }
+    }
+}
+
 /// ルビと傍点は、親文字の前の行側に出る。
 #[test]
 fn readings_and_dots_do_not_touch_the_frame() {

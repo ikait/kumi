@@ -318,6 +318,9 @@ pub enum Position {
     EndEdge,
 }
 
+/// 指定できる最後のページ番号。ページの数だけ場所を取るので、上限を設ける。
+const LAST_PAGE: usize = 9999;
+
 /// 枠を置くページ。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Sheet {
@@ -422,7 +425,12 @@ impl Placement {
             "page" => {
                 self.sheet = Some(match value {
                     "表紙" | "cover" => Sheet::Cover,
-                    _ => Sheet::Number(value.parse().ok().filter(|page| *page > 0)?),
+                    _ => Sheet::Number(
+                        value
+                            .parse()
+                            .ok()
+                            .filter(|page| (1..=LAST_PAGE).contains(page))?,
+                    ),
                 });
             }
             "background" => self.background = Some(value.into()),

@@ -1081,6 +1081,7 @@ fn frames_follow_their_text_and_explain_problems() {
     };
     assert_eq!(one("x=右 y=上"), [""; 0]);
     assert_eq!(one("x=右 y=うえ"), ["broken_frame"]);
+    assert_eq!(one("x=右 page=1000000000000"), ["broken_frame"]);
     assert_eq!(one("x=右 background=虹"), ["broken_frame"]);
     assert_eq!(one("x=-90mm y=上"), ["frame_outside"]);
     assert_eq!(one("page=9"), ["frame_page"]);
