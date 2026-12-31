@@ -1,10 +1,10 @@
 # 開発の手引き
 
-Pine の開発は、手元の Linux と GitHub Actions を組み合わせて進める。エンジンと Android の開発は Linux で行う。iOS のビルドと検査には macOS と Xcode が必要なため、GitHub が用意する macOS ランナーで実行する。
+Kumi の開発は、手元の Linux と GitHub Actions を組み合わせて進める。エンジンと Android の開発は Linux で行う。iOS のビルドと検査には macOS と Xcode が必要なため、GitHub が用意する macOS ランナーで実行する。
 
 ## 変更の流れ
 
-1. [Issue](https://github.com/ikait/pine/issues) を探し、同じ目的のものがなければ作る。目的、再現する条件、完了の条件を書く。
+1. [Issue](https://github.com/ikait/kumi/issues) を探し、同じ目的のものがなければ作る。目的、再現する条件、完了の条件を書く。
 2. ブランチを作り、実装、テスト、文書を変更する。
 3. [手元の検査](#検査)を通し、PR を作る。
 4. CI の結果とレビューの指摘を確認し、必要な修正をする。修正を push したら、新しいコミットでも CI とレビューを確認する。
@@ -61,7 +61,7 @@ rustup target list --installed
 
 ### ブラウザーのデモ
 
-[Pine 組版デモ](../examples/web/README.md)のビルドには、WebAssembly 向けの Rust を使う。検査には Node.js 22 以降と Poppler（`pdftoppm`、`pdfinfo`）も必要になる。
+[Kumi 組版デモ](../examples/web/README.md)のビルドには、WebAssembly 向けの Rust を使う。検査には Node.js 22 以降と Poppler（`pdftoppm`、`pdfinfo`）も必要になる。
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -83,7 +83,7 @@ git diff --check
 cargo fmt --check
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo run --release --locked -p pine-core --example cache_soak
+cargo run --release --locked -p kumi-core --example cache_soak
 scripts/check-ffi-header.sh
 scripts/check-native-samples.sh
 ```
@@ -94,11 +94,11 @@ scripts/check-native-samples.sh
 |---|---|---|
 | 組版と描画記録の性能 | `scripts/check-visibility-budget.sh`、`scripts/check-native-aggregate-budget.sh`、`scripts/check-native-action-budget.sh` | Rust |
 | Android の文字コード変換 | `scripts/check-native-utf8.sh` | C++ のコンパイラ |
-| Pine文庫の目録 | `python3 -m unittest discover -s examples/aozora/tests` | Python 3 |
+| Kumi文庫の目録 | `python3 -m unittest discover -s examples/aozora/tests` | Python 3 |
 | Android の SDK | `ANDROID_SERIAL=emulator-5554 scripts/check-sdk-android.sh` | Android の開発環境とエミュレーター |
 | Android のデモの描画 | `scripts/check-android-native-goldens.sh` | API 36 のエミュレーター |
 | 組版見本 | `ANDROID_SERIAL=emulator-5554 scripts/check-android-gallery.sh` | エミュレーター |
-| Pine文庫の Android アプリ | `"$GRADLE_BIN" -p examples/aozora/android connectedDebugAndroidTest` | エミュレーター |
+| Kumi文庫の Android アプリ | `"$GRADLE_BIN" -p examples/aozora/android connectedDebugAndroidTest` | エミュレーター |
 | ブラウザーのデモ | [ビルドと検査の手順](../examples/web/README.md#検査) | Rust、Node.js、Poppler |
 | 組版の MCP サーバー | [ビルドと検査の手順](../examples/web/mcp/README.md#ビルドと検査) | Rust、Node.js、Poppler |
 
@@ -106,7 +106,7 @@ scripts/check-native-samples.sh
 
 ### CI が行う検査
 
-PR の作成と更新、`master` への push で [Pine ワークフロー](../.github/workflows/reader.yml)が動く。
+PR の作成と更新、`master` への push で [Kumi ワークフロー](../.github/workflows/reader.yml)が動く。
 
 | ジョブ | 環境 | 内容 |
 |---|---|---|
@@ -125,8 +125,8 @@ SDK の検査では、縦書きと横書きの本文、ラベルの採寸、選�
 
 次の確認は CI に含まれていない。
 
-- Android のデモの描画と組版見本、Pine文庫の Android アプリ。上の表のスクリプトを、エミュレーターで実行する。
-- Pine文庫の iOS アプリのビルドと操作
+- Android のデモの描画と組版見本、Kumi文庫の Android アプリ。上の表のスクリプトを、エミュレーターで実行する。
+- Kumi文庫の iOS アプリのビルドと操作
 - ブラウザーのデモの、実際の印刷と macOS・iOS の Safari での操作
 - 組版の MCP サーバーの、Claude Desktop への導入と AI による操作
 - 両 OS の実機での操作、読み上げ、120 Hz での表示

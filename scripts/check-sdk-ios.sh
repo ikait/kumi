@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-device="${PINE_IOS_SIMULATOR_UDID:?set PINE_IOS_SIMULATOR_UDID}"
+device="${KUMI_IOS_SIMULATOR_UDID:?set KUMI_IOS_SIMULATOR_UDID}"
 root="$PWD"
 build="$root/.tmp/sdk-consumer/ios"
 app="$build/Consumer.app"
-id="dev.pine.sdk.consumer"
+id="dev.kumi.sdk.consumer"
 mkdir -p "$app"
-if [[ -z "${PINE_SDK_DIR:-}" ]]; then scripts/build-sdk.sh ios; fi
-(cd "${PINE_SDK_DIR:-dist/sdk}/Pine" && xcodebuild -scheme Pine -destination "platform=iOS Simulator,id=$device" \
+if [[ -z "${KUMI_SDK_DIR:-}" ]]; then scripts/build-sdk.sh ios; fi
+(cd "${KUMI_SDK_DIR:-dist/sdk}/Kumi" && xcodebuild -scheme Kumi -destination "platform=iOS Simulator,id=$device" \
     -derivedDataPath "$build/Swift" -configuration Debug build)
 products="$build/Swift/Build/Products/Debug-iphonesimulator"
 xcrun --sdk iphonesimulator swiftc -parse-as-library -target "$(uname -m)-apple-ios15.0-simulator" \
-  -I "$products" -I "$products/include" "$products/Pine.o" "$products/libpine_ffi.a" \
+  -I "$products" -I "$products/include" "$products/Kumi.o" "$products/libkumi_ffi.a" \
   sdk/tests/ios/{Consumer,Notes}.swift -o "$app/Consumer"
 # 文書から参照している表の実装例が、今の API でコンパイルできることを確かめる。
 xcrun --sdk iphonesimulator swiftc -typecheck -parse-as-library -target "$(uname -m)-apple-ios15.0-simulator" \
@@ -28,8 +28,8 @@ codesign --force --sign - "$app"
 xcrun simctl install "$device" "$app"
 data="$(xcrun simctl get_app_container "$device" "$id" data)"
 flag="--fixture"
-if [[ -n "${PINE_CHAPTER_DIR:-}" ]]; then
-    cp "$PINE_CHAPTER_DIR"/{001,055,110}.xhtml "$data/Documents/"
+if [[ -n "${KUMI_CHAPTER_DIR:-}" ]]; then
+    cp "$KUMI_CHAPTER_DIR"/{001,055,110}.xhtml "$data/Documents/"
     flag="--chapters"
 fi
 for mode in horizontal vertical columns-horizontal columns-vertical {note,moved,returned}-{horizontal,vertical}; do

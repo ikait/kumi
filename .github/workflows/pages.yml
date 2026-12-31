@@ -14,7 +14,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: pine-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || 'site' }}
+  group: kumi-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || 'site' }}
   # 公開の途中で止めない。
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
