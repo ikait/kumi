@@ -1,5 +1,9 @@
 //! 入力欄の文章を、pine-core が読む XHTML に変換する。
 
+use serde::Deserialize;
+
+use crate::text::latin;
+
 /// 縦書きで横に並べる、短い数字と記号。
 fn upright_together(run: &str) -> bool {
     let digits = run.bytes().all(|b| b.is_ascii_digit());
@@ -104,12 +108,14 @@ fn offset(base: &str, part: &str) -> usize {
 fn plain(out: &mut Out, text: &str, vertical: bool) {
     let mut rest = text;
     while let Some(first) = rest.chars().next() {
-        let ascii = first.is_ascii_graphic();
+        // 「É」のような文字も、欧文の語の一部とする。
+        let western = |c: char| c.is_ascii_graphic() || (!c.is_ascii() && latin(c));
+        let word = western(first);
         let end = rest
-            .find(|c: char| c.is_ascii_graphic() != ascii)
+            .find(|c: char| western(c) != word)
             .unwrap_or(rest.len());
         let (run, next) = rest.split_at(end);
-        let together = vertical && ascii && upright_together(run);
+        let together = vertical && word && upright_together(run);
         if together {
             out.push_str("<span data-pine-tcy=\"true\">");
         }
@@ -131,6 +137,30 @@ fn ruby(out: &mut Out, base: &str, reading: &str) {
     out.push_str("<rt>");
     out.escape(reading);
     out.push_str("</rt></ruby>");
+}
+
+/// 名前を付けた色。
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct Swatch {
+    pub name: String,
+    pub value: String,
+}
+
+/// 文字の並びを読むための条件。
+#[derive(Clone, Copy, Default)]
+pub struct Notation<'a> {
+    pub vertical: bool,
+    /// 利用者が登録した色。
+    pub colors: &'a [Swatch],
+}
+
+impl Notation<'_> {
+    /// 登録した色の名前を先に探す。
+    pub fn color(&self, name: &str) -> Option<String> {
+        let name = name.trim();
+        let own = self.colors.iter().find(|swatch| swatch.name.trim() == name);
+        own.map_or_else(|| color(name), |swatch| color(&swatch.value))
+    }
 }
 
 /// 色の名前か `#rrggbb` を、CSS の色にする。
@@ -159,7 +189,7 @@ struct Wrapped<'a> {
     rest: &'a str,
 }
 
-fn wrapped(text: &str) -> Option<Wrapped<'_>> {
+fn wrapped<'a>(text: &'a str, notation: Notation) -> Option<Wrapped<'a>> {
     let enclosed = |open: &str, close: &str| {
         let inner = text.strip_prefix(open)?;
         let end = inner.find(close).filter(|&end| end > 0)?;
@@ -184,7 +214,7 @@ fn wrapped(text: &str) -> Option<Wrapped<'_>> {
     let (inner, rest) = enclosed("[", "]{")?;
     let (name, rest) = rest.split_once('}')?;
     Some(Wrapped {
-        open: format!("<span data-pine-style=\"color:{}\">", color(name)?),
+        open: format!("<span data-pine-style=\"color:{}\">", notation.color(name)?),
         close: "</span>",
         inner,
         rest,
@@ -192,15 +222,15 @@ fn wrapped(text: &str) -> Option<Wrapped<'_>> {
 }
 
 /// `｜親文字《よみ》` と `漢字《かんじ》` のルビ、太字、色、傍点を読む。閉じていない記号はそのまま残す。
-fn inlines(out: &mut Out, text: &str, vertical: bool) {
+fn inlines(out: &mut Out, text: &str, notation: Notation) {
     // まだ書き出していない部分の始まりと、記号を探す位置。
     let (mut from, mut at) = (0, 0);
     while let Some(next) = text[at..].find(['《', '*', '[']) {
         at += next;
-        if let Some(part) = wrapped(&text[at..]) {
-            plain(out, &text[from..at], vertical);
+        if let Some(part) = wrapped(&text[at..], notation) {
+            plain(out, &text[from..at], notation.vertical);
             out.push_str(&part.open);
-            inlines(out, part.inner, vertical);
+            inlines(out, part.inner, notation);
             out.push_str(part.close);
             at = text.len() - part.rest.len();
             from = at;
@@ -225,13 +255,13 @@ fn inlines(out: &mut Out, text: &str, vertical: bool) {
         let base = marked.or(auto).filter(|(_, base)| !base.is_empty());
         at += mark;
         if let (Some(reading), Some((start, base))) = (reading, base) {
-            plain(out, &before[..start], vertical);
+            plain(out, &before[..start], notation.vertical);
             ruby(out, base, reading);
             at += reading.len() + '》'.len_utf8();
             from = at;
         }
     }
-    plain(out, &text[from..], vertical);
+    plain(out, &text[from..], notation.vertical);
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -285,13 +315,13 @@ struct Cell {
 }
 
 impl Cell {
-    fn xhtml(&self, vertical: bool) -> Text {
+    fn xhtml(&self, notation: Notation) -> Text {
         if self.text.is_empty() {
             return Text::blank(self.at);
         }
         let mut out = Out::new(&self.text);
         out.origin = Some(&self.origin);
-        inlines(&mut out, &self.text, vertical);
+        inlines(&mut out, &self.text, notation);
         out.text
     }
 }
@@ -357,7 +387,7 @@ fn alignment(cells: &[Cell]) -> Option<Vec<Align>> {
 }
 
 /// `![説明](画像の名前){width=60%}` だけでできた行を読む。並べて書くと、横に並べる。
-fn images(source: &str, line: &str, vertical: bool) -> Option<Vec<Shown>> {
+fn images(source: &str, line: &str, notation: Notation) -> Option<Vec<Shown>> {
     let mut rest = line.trim();
     let mut images = vec![];
     while !rest.is_empty() {
@@ -373,7 +403,7 @@ fn images(source: &str, line: &str, vertical: bool) -> Option<Vec<Shown>> {
             tail = next;
         }
         let mut out = Out::new(source);
-        inlines(&mut out, caption.trim(), vertical);
+        inlines(&mut out, caption.trim(), notation);
         images.push(Shown {
             name: name.trim().into(),
             caption: out.text,
@@ -385,11 +415,11 @@ fn images(source: &str, line: &str, vertical: bool) -> Option<Vec<Shown>> {
     Some(images).filter(|images| !images.is_empty())
 }
 
-fn table(mut lines: Vec<Vec<Cell>>, vertical: bool) -> Table {
+fn table(mut lines: Vec<Vec<Cell>>, notation: Notation) -> Table {
     let mut table = Table::default();
     let columns = lines.iter().map(Vec::len).max().unwrap_or(0);
     let row = |cells: &[Cell]| {
-        let mut row: Vec<_> = cells.iter().map(|cell| cell.xhtml(vertical)).collect();
+        let mut row: Vec<_> = cells.iter().map(|cell| cell.xhtml(notation)).collect();
         row.resize(columns, Text::from("　"));
         row
     };
@@ -546,6 +576,7 @@ pub struct Document {
 #[derive(Default)]
 pub struct Reading<'a> {
     pub vertical: bool,
+    pub colors: &'a [Swatch],
     /// 書式で段落の先頭を字下げする。
     pub indented: bool,
     /// 一行に入る文字の数。
@@ -575,13 +606,13 @@ fn page_break(line: &str) -> bool {
 }
 
 /// `<p>` と `</p>` の間に置く XHTML にする。改行した後は次の段落にする。
-pub fn inline(text: &str, vertical: bool) -> String {
+pub fn inline(text: &str, notation: Notation) -> String {
     let mut out = Out::new(text);
     for (index, line) in text.trim().lines().enumerate() {
         if index > 0 {
             out.push_str("</p><p>");
         }
-        inlines(&mut out, line.trim(), vertical);
+        inlines(&mut out, line.trim(), notation);
     }
     out.text.html
 }
@@ -594,10 +625,14 @@ pub fn literal(text: &str, vertical: bool) -> String {
 }
 
 /// 書式、読み、改行を除いた文字にする。
-pub fn bare(text: &str) -> String {
+pub fn bare(text: &str, colors: &[Swatch]) -> String {
+    let notation = Notation {
+        vertical: false,
+        colors,
+    };
     let mut out = String::new();
     for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
-        let line = plain_text(&inline(line, false));
+        let line = plain_text(&inline(line, notation));
         // 欧文の語がつながらないよう、英数字どうしの間だけに空白を入れる。
         let word = |c: Option<char>| c.is_some_and(|c| c.is_ascii_graphic());
         if word(out.chars().last()) && word(line.chars().next()) {
@@ -612,6 +647,10 @@ pub fn bare(text: &str) -> String {
 /// `---` だけの行は区切りの線、`===` だけの行は改ページにする。両端が `|` の行が続くところは表にする。
 pub fn parse(text: &str, reading: &Reading) -> Document {
     let (vertical, indented) = (reading.vertical, reading.indented);
+    let notation = Notation {
+        vertical,
+        colors: reading.colors,
+    };
     // カーソルのある行では、書きかけの空白も残す。
     let here = |line: &str| {
         let start = offset(text, line);
@@ -629,18 +668,18 @@ pub fn parse(text: &str, reading: &Reading) -> Document {
     });
     let mut lines = lines.peekable();
 
-    let mut title = Some(bare(reading.title)).filter(|title| !title.is_empty());
+    let mut title = Some(bare(reading.title, reading.colors)).filter(|title| !title.is_empty());
     let named = title.is_some();
-    let mut cover = inline(reading.title, vertical);
+    let mut cover = inline(reading.title, notation);
     if reading.cover {
         let mut ahead = lines.clone();
         let first = ahead.find(|line| !line.trim().is_empty());
         let first = first.and_then(heading_line);
         if let Some((1, content)) = first {
-            let text = bare(content);
+            let text = bare(content, reading.colors);
             if title.as_ref().is_none_or(|title| *title == text) {
                 if !named {
-                    cover = inline(content, vertical);
+                    cover = inline(content, notation);
                     title = Some(text);
                 }
                 lines = ahead;
@@ -650,10 +689,10 @@ pub fn parse(text: &str, reading: &Reading) -> Document {
     let headings: Vec<_> = lines.clone().filter_map(heading_line).collect();
     let mut title_at = None;
     if let Some(&(level, content)) = headings.first() {
-        let text = bare(content);
+        let text = bare(content, reading.colors);
         let only = headings.iter().filter(|heading| heading.0 == 1).count() == 1;
         if title.is_none() {
-            cover = inline(content, vertical);
+            cover = inline(content, notation);
         }
         let title = title.get_or_insert_with(|| text.clone());
         // 題名の見出しは、章として数えない。
@@ -678,7 +717,7 @@ pub fn parse(text: &str, reading: &Reading) -> Document {
                 return Text::blank(offset(text, content) as u32);
             }
             let mut out = Out::new(text);
-            inlines(&mut out, content, vertical);
+            inlines(&mut out, content, notation);
             out.text
         };
         let heading = heading_line(line).map(|(level, content)| {
@@ -714,7 +753,7 @@ pub fn parse(text: &str, reading: &Reading) -> Document {
             body.append(xhtml(content));
             body.push_str(&format!("</h{level}>"));
             headings.push(Heading {
-                text: bare(content),
+                text: bare(content, reading.colors),
                 depth,
             });
             continue;
@@ -772,10 +811,10 @@ pub fn parse(text: &str, reading: &Reading) -> Document {
                 lines.next();
             }
             body.push_str(&inset_mark(insets.len()));
-            insets.push(Inset::Table(table(rows, vertical)));
+            insets.push(Inset::Table(table(rows, notation)));
             continue;
         }
-        if let Some(images) = images(text, line, vertical) {
+        if let Some(images) = images(text, line, notation) {
             body.push_str(&inset_mark(insets.len()));
             insets.push(Inset::Figure(images));
             continue;
@@ -891,7 +930,10 @@ mod tests {
                 vec![head("二", Some(0)), head("三", Some(1))]
             ]
         );
-        assert_eq!(bare("Annual\nReport 2026\n年版"), "Annual Report 2026年版");
+        assert_eq!(
+            bare("Annual\nReport 2026\n年版", &[]),
+            "Annual Report 2026年版"
+        );
     }
 
     fn body(text: &str) -> String {
@@ -1086,6 +1128,8 @@ mod tests {
 
     #[test]
     fn short_numbers_stand_upright_only_in_vertical() {
+        // 読み取りの途中で語を分けない。
+        assert_eq!(super::literal("Résumé", true), "Résumé");
         assert_eq!(
             body("12月3.5度2026年"),
             "<p><span data-pine-tcy=\"true\">12</span>月3.5度2026年</p>"

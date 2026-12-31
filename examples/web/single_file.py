@@ -27,7 +27,7 @@ def main(folder, output):
         (r'(<script type="application/json" id="assets">)(.*?)(</script>)', embed),
         (r'<link rel="stylesheet" href="style.css">',
          lambda _: "<style>" + (folder / "style.css").read_text() + "</style>"),
-        (r'<script src="(app|edit)\.js"></script>',
+        (r'<script src="(look|app|edit)\.js"></script>',
          lambda m: "<script>" + (folder / f"{m[1]}.js").read_text() + "</script>"),
         (r'href="(OFL|NOTICE)\.txt"',
          lambda m: f'download="{m[1]}.txt" href="{data(m[1] + ".txt", "text/plain;charset=utf-8")}"'),

@@ -13,10 +13,10 @@ use serde::Deserialize;
 
 use crate::block::Blocks;
 use crate::front::{self, Contents};
-use crate::markup::{self, Align, Place, Reading, Section};
+use crate::markup::{self, Align, Notation, Place, Reading, Section, Swatch};
 use crate::picture::Pictures;
 use crate::place::{self, Origins, Spot};
-use crate::text::{Faces, Shaped};
+use crate::text::{Faces, Fonts, Role, Shaped};
 
 pub(crate) const POINTS_PER_MM: f32 = 72. / 25.4;
 /// pine-core の CSS は文字の大きさを 12〜32 に限る。印刷では小さい文字も使うので、
@@ -55,7 +55,11 @@ pub struct Options {
     pub line_height: f32,
     pub columns: usize,
     pub sans: bool,
-    pub sans_headings: bool,
+    /// 見出しをゴシックにする。指定しなければ、本文と同じ書体にする。
+    pub sans_headings: Option<bool>,
+    /// 利用者の書体のうち、使うものの番号。4 と 5 は本文の標準と太字、6 は見出し、
+    /// 7 と 8 は欧文の標準と太字。字形がない文字は、同梱する書体で組む。
+    pub own_fonts: Vec<usize>,
     pub justify: bool,
     pub indent: bool,
     pub proportional: bool,
@@ -79,6 +83,13 @@ pub struct Options {
     pub gutter: f32,
     /// 見出しの色。色の名前か `#rrggbb` で指定する。
     pub heading_color: Option<String>,
+    pub text_color: Option<String>,
+    /// 表の罫線、箇条書きの記号、区切りの線の色。
+    pub accent_color: Option<String>,
+    /// 表の見出しの行を `accent_color` で塗る。
+    pub filled_header: bool,
+    /// 原稿と設定の中で、名前で使える色。
+    pub colors: Vec<Swatch>,
     /// 原稿と紙面の文字の対応を返す。画面で直接編集するときに使う。
     pub spots: bool,
     /// 編集しているカーソルの位置。原稿の先頭からの長さを UTF-16 で数える。
@@ -101,7 +112,8 @@ impl Default for Options {
             line_height: 1.75,
             columns: 1,
             sans: false,
-            sans_headings: false,
+            sans_headings: None,
+            own_fonts: vec![],
             justify: true,
             indent: true,
             proportional: false,
@@ -119,11 +131,49 @@ impl Default for Options {
             facing: false,
             gutter: 0.,
             heading_color: None,
+            text_color: None,
+            accent_color: None,
+            filled_header: false,
+            colors: vec![],
             spots: false,
             caret: None,
             images: HashMap::new(),
         }
     }
+}
+
+impl Options {
+    pub(crate) fn notation(&self) -> Notation<'_> {
+        Notation {
+            vertical: self.vertical,
+            colors: &self.colors,
+        }
+    }
+
+    fn color(&self, value: &Option<String>) -> [u8; 3] {
+        let hex = value
+            .as_deref()
+            .and_then(|name| self.notation().color(name));
+        let number = hex.and_then(|hex| u32::from_str_radix(&hex[1..], 16).ok());
+        let [_, red, green, blue] = number.unwrap_or(0).to_be_bytes();
+        [red, green, blue]
+    }
+
+    pub(crate) fn heading_ink(&self) -> [u8; 3] {
+        self.color(&self.heading_color)
+    }
+
+    pub(crate) fn text_ink(&self) -> [u8; 3] {
+        self.color(&self.text_color)
+    }
+
+    pub(crate) fn accent_ink(&self) -> [u8; 3] {
+        self.color(&self.accent_color)
+    }
+}
+
+pub(crate) fn hex([red, green, blue]: [u8; 3]) -> String {
+    format!("#{red:02x}{green:02x}{blue:02x}")
 }
 
 /// 紙面に置いた一つの字形。位置は紙面の左上から測った pt。
@@ -228,7 +278,7 @@ struct Cell {
 }
 
 pub(crate) struct Sheet<'a> {
-    pub faces: &'a Faces,
+    pub fonts: &'a Fonts<'a>,
     pub page: Page,
     cells: Vec<Cell>,
     missing: &'a mut std::collections::BTreeSet<char>,
@@ -242,9 +292,9 @@ pub(crate) struct Sheet<'a> {
 }
 
 impl<'a> Sheet<'a> {
-    pub fn new(faces: &'a Faces, missing: &'a mut std::collections::BTreeSet<char>) -> Self {
+    pub fn new(fonts: &'a Fonts<'a>, missing: &'a mut std::collections::BTreeSet<char>) -> Self {
         Self {
-            faces,
+            fonts,
             page: Page::default(),
             cells: vec![],
             missing,
@@ -255,23 +305,32 @@ impl<'a> Sheet<'a> {
         }
     }
 
-    /// 横書きの短い文字を、紙面の座標で置く。
-    pub fn label(&mut self, face: usize, text: &str, x: f32, y: f32, size: f32, color: [u8; 3]) {
-        let faces = self.faces;
-        let Some(font) = faces.get(face) else { return };
+    /// 横書きの短い文字を、本文の書体と紙面の座標で置く。
+    pub fn label(&mut self, text: &str, x: f32, y: f32, size: f32, color: [u8; 3]) {
         (self.origin, self.scale, self.color) = ((0., 0.), 1., color);
         let mut x = x;
-        for glyph in &font.shape(text, false, None) {
-            self.put(face, text, glyph, x, y, size, false);
-            x += glyph.advance * size;
+        for run in self.fonts.runs(Role::default(), text, false) {
+            let Some(face) = self.fonts.get(run.face) else {
+                continue;
+            };
+            for glyph in &face.shape(run.text, false, None) {
+                self.put(run.face, run.text, glyph, x, y, size, false);
+                x += glyph.advance * size;
+            }
         }
     }
 }
 
-pub(crate) fn label_length(faces: &Faces, face: usize, text: &str, size: f32) -> f32 {
-    let glyphs = faces.get(face).map(|face| face.shape(text, false, None));
-    let glyphs = glyphs.unwrap_or_default();
-    glyphs.iter().map(|glyph| glyph.advance).sum::<f32>() * size
+pub(crate) fn label_length(fonts: &Fonts, text: &str, size: f32) -> f32 {
+    length(fonts, Role::default(), text, false) * size
+}
+
+/// 文字の大きさに対する、文章の長さ。
+fn length(fonts: &Fonts, role: Role, text: &str, vertical: bool) -> f32 {
+    let runs = fonts.runs(role, text, vertical).into_iter();
+    let glyphs =
+        runs.filter_map(|run| Some(fonts.get(run.face)?.shape(run.text, run.upright, None)));
+    glyphs.flatten().map(|glyph| glyph.advance).sum()
 }
 
 fn ink(style: &ResolvedStyle) -> [u8; 3] {
@@ -353,16 +412,16 @@ impl Sheet<'_> {
     }
 
     fn run(&mut self, source: u32, text: &str, rect: &Rect, style: &ResolvedStyle) {
-        let index = Faces::index(style);
-        let Some(face) = self.faces.get(index) else {
-            return;
-        };
         let vertical = style.writing_mode == WritingMode::VerticalRl;
         let size = style.font_size;
         let (center_x, center_y) = center(rect);
         let first = self.begin(source, text);
         let mut pen = 0.;
-        for (start, part, upright) in face.runs(text, vertical) {
+        for run in self.fonts.runs(Role::of(style), text, vertical) {
+            let (index, start, part, upright) = (run.face, run.start, run.text, run.upright);
+            let Some(face) = self.fonts.get(index) else {
+                continue;
+            };
             for glyph in face.shape(part, upright, None) {
                 let advance = glyph.advance * size;
                 let (x, y) = match (vertical, upright) {
@@ -400,10 +459,6 @@ impl Sheet<'_> {
 
     /// 読みの各文字は、等分した枠の中央に置く。
     fn ruby(&mut self, text: &str, rect: &Rect, style: &ResolvedStyle) {
-        let index = Faces::index(style);
-        let Some(face) = self.faces.get(index) else {
-            return;
-        };
         let vertical = style.writing_mode == WritingMode::VerticalRl;
         let (long, thick) = if vertical {
             (rect.size.height, rect.size.width)
@@ -413,7 +468,11 @@ impl Sheet<'_> {
         let count = text.chars().count().max(1) as f32;
         let size = thick.min(long / count);
         let (center_x, center_y) = center(rect);
-        for (start, part, upright) in face.runs(text, vertical) {
+        for run in self.fonts.runs(Role::of(style), text, vertical) {
+            let (index, start, part, upright) = (run.face, run.start, run.text, run.upright);
+            let Some(face) = self.fonts.get(index) else {
+                continue;
+            };
             for glyph in face.shape(part, upright, None) {
                 let order = text[..start + glyph.at].chars().count() as f32;
                 let at = long * (order + 0.5) / count - glyph.advance * size / 2.;
@@ -440,18 +499,23 @@ impl Sheet<'_> {
             let start = each * index as f32;
             self.spot(first + index..first + index + 1, rect, (start, each), style);
         }
-        let index = Faces::index(style);
-        let Some(face) = self.faces.get(index) else {
-            return;
-        };
-        let size = style.font_size;
-        let glyphs = face.shape(text, false, (text.len() > 1).then_some(b"hwid"));
-        let width: f32 = glyphs.iter().map(|glyph| glyph.advance).sum::<f32>() * size;
+        let half = (text.len() > 1).then_some(b"hwid");
+        let mut glyphs = vec![];
+        for run in self.fonts.runs(Role::of(style), text, false) {
+            let Some(face) = self.fonts.get(run.face) else {
+                continue;
+            };
+            let shaped = face.shape(run.text, false, half);
+            glyphs.extend(shaped.into_iter().map(|glyph| (run.face, run.text, glyph)));
+        }
+        let width: f32 = glyphs.iter().map(|(.., glyph)| glyph.advance).sum();
+        // 半角の字形がない書体では、行の幅からはみ出さない大きさに縮める。
+        let size = style.font_size * (1.1 / width).min(1.);
         let (center_x, center_y) = center(rect);
-        let mut x = center_x - width / 2.;
-        for glyph in &glyphs {
+        let mut x = center_x - width * size / 2.;
+        for (face, text, glyph) in &glyphs {
             self.put(
-                index,
+                *face,
                 text,
                 glyph,
                 x,
@@ -464,15 +528,15 @@ impl Sheet<'_> {
     }
 
     /// 傍点は、縦書きではゴマ点を右に、横書きでは黒丸を上に、一文字ずつ付ける。
-    fn emphasis(&mut self, rect: &Rect, face: usize, vertical: bool) {
+    fn emphasis(&mut self, rect: &Rect, vertical: bool) {
         let mark = if vertical { "﹅" } else { "•" };
-        let Some(shape) = self
-            .faces
-            .get(face)
-            .map(|face| face.shape(mark, false, None))
-        else {
+        let fonts = self.fonts;
+        let Some(run) = fonts.runs(Role::default(), mark, false).pop() else {
             return;
         };
+        let face = run.face;
+        let shape = fonts.get(face).map(|font| font.shape(mark, false, None));
+        let shape = shape.unwrap_or_default();
         let Some(glyph) = shape.first().filter(|glyph| glyph.id != 0) else {
             return;
         };
@@ -558,9 +622,7 @@ impl Sheet<'_> {
                 style,
                 ..
             } => self.ruby(ruby_text, ruby_rect, style),
-            DisplayItem::Decoration { .. } => {
-                self.emphasis(rect, 2 * usize::from(options.sans), options.vertical)
-            }
+            DisplayItem::Decoration { .. } => self.emphasis(rect, options.vertical),
             DisplayItem::Rule { .. } => {
                 // 枠の中央に細い線を引く。
                 let (x, y) = (self.origin.0 + x * scale, self.origin.1 + y * scale);
@@ -571,23 +633,23 @@ impl Sheet<'_> {
                     let length = rect.size.width * scale;
                     [x - length / 2., y - RULE / 2., length, RULE]
                 };
-                self.page.rules.push((rect, [0; 3]));
+                self.page.rules.push((rect, options.accent_ink()));
             }
             _ => {}
         }
     }
 
     /// 箇条書きの記号を、項目の一行目の文章の前に置く。`line` は一行目にある文字の枠。
-    fn marker(&mut self, item: &markup::Item, line: &Rect, style: &ResolvedStyle) {
+    fn marker(&mut self, item: &markup::Item, line: &Rect, style: &ResolvedStyle, color: [u8; 3]) {
         let origins = self.origins.take();
+        self.color = color;
         self.marker_glyphs(item, line, style);
         self.origins = origins;
     }
 
     fn marker_glyphs(&mut self, item: &markup::Item, line: &Rect, style: &ResolvedStyle) {
         let mut style = style.clone();
-        (style.font_weight, style.color_rgba) = (400, 0x0000_00ff);
-        self.color = ink(&style);
+        style.font_weight = 400;
         let vertical = style.writing_mode == WritingMode::VerticalRl;
         let size = style.font_size;
         let end = item.indent * size;
@@ -618,12 +680,7 @@ impl Sheet<'_> {
 
     fn length(&self, text: &str, style: &ResolvedStyle) -> f32 {
         let vertical = style.writing_mode == WritingMode::VerticalRl;
-        let face = self.faces.get(Faces::index(style));
-        face.map_or(0., |face| {
-            let runs = face.runs(text, vertical).into_iter();
-            let glyphs = runs.flat_map(|(_, part, upright)| face.shape(part, upright, None));
-            glyphs.map(|glyph| glyph.advance).sum::<f32>() * style.font_size
-        })
+        length(self.fonts, Role::of(style), text, vertical) * style.font_size
     }
 
     /// 画像を置く。見つからない画像の場所は、枠の線で示す。
@@ -675,31 +732,24 @@ fn center(rect: &Rect) -> (f32, f32) {
     )
 }
 
-fn family(sans: bool) -> &'static str {
-    if sans {
-        "sans"
-    } else {
-        "serif"
-    }
-}
-
 /// 表のセルを組む書式。
 pub(crate) fn cell_stylesheet(
     options: &Options,
-    sans: bool,
-    bold: bool,
+    role: Role,
+    color: [u8; 3],
     align: Align,
     body: &str,
 ) -> String {
     format!(
         "<html><head><style>\
-         body{{writing-mode:{mode};font-family:{family};font-size:{BODY}px;line-height:1.5;\
+         body{{writing-mode:{mode};font-family:{family};font-size:{BODY}px;line-height:1.5;color:{color};\
          font-weight:{weight};text-align:{align};text-autospace:normal;word-break:keep-all;\
          --pine-first-bracket:flush;--pine-wrap-bracket:flush}}\
          </style></head><body><p>{body}</p></body></html>",
         mode = writing_mode(options),
-        family = family(sans),
-        weight = if bold { "bold" } else { "normal" },
+        family = if role.heading { "heading" } else { "body" },
+        color = hex(color),
+        weight = if role.bold { "bold" } else { "normal" },
         align = match align {
             Align::Start => "start",
             Align::Center => "center",
@@ -719,21 +769,20 @@ fn writing_mode(options: &Options) -> &'static str {
 fn stylesheet(options: &Options, body: &str) -> String {
     format!(
         "<html><head><style>\
-         body{{writing-mode:{mode};font-family:{family};font-size:{BODY}px;line-height:{line};\
+         body{{writing-mode:{mode};font-family:body;font-size:{BODY}px;line-height:{line};color:{text};\
          text-align:{align};text-indent:{indent}em;hanging-punctuation:{hanging};\
          text-autospace:normal;word-break:keep-all;\
          --pine-first-bracket:{bracket};--pine-wrap-bracket:flush;\
          font-feature-settings:{features}}}\
-         h1,h2,h3{{font-family:{heading};font-weight:bold;color:{color};text-indent:0;text-align:start}}\
+         h1,h2,h3{{font-family:heading;font-weight:bold;color:{color};text-indent:0;text-align:start}}\
          h1{{font-size:1.7em;line-height:1.5;margin-block-start:1em;margin-block-end:1em}}\
          h2{{font-size:1.25em;margin-block-start:1.2em;margin-block-end:.4em}}\
          h3{{font-size:1em;margin-block-start:.8em}}\
          </style></head><body>{body}</body></html>",
         mode = writing_mode(options),
-        family = family(options.sans),
-        heading = family(options.sans || options.sans_headings),
+        text = hex(options.text_ink()),
         line = options.line_height,
-        color = heading_color(options).unwrap_or_else(|| "#000000".into()),
+        color = hex(options.heading_ink()),
         align = if options.justify { "justify" } else { "start" },
         indent = u8::from(options.indent),
         bracket = if options.indent {
@@ -748,10 +797,6 @@ fn stylesheet(options: &Options, body: &str) -> String {
             "normal"
         },
     )
-}
-
-pub(crate) fn heading_color(options: &Options) -> Option<String> {
-    options.heading_color.as_deref().and_then(markup::color)
 }
 
 /// `open` で始まり `close` で終わる要素の、文字数で数えた範囲。
@@ -858,7 +903,7 @@ impl Paper {
 /// 本文を組むための、変わらない条件。
 struct Flow<'a> {
     options: &'a Options,
-    faces: &'a Faces,
+    fonts: &'a Fonts<'a>,
     pictures: &'a Pictures,
     paper: &'a Paper,
     viewport: ViewportSpec,
@@ -884,11 +929,22 @@ pub fn compose(options: &Options, faces: &Faces, pictures: &Pictures) -> Result<
             "文字を置く場所が足りません。余白、文字の大きさ、段数を小さくしてください。".into(),
         );
     }
-    if options.heading_color.is_some() && heading_color(options).is_none() {
-        return Err(
-            "見出しの色は、赤、青などの名前か #0b5d4e のような形で指定してください。".into(),
-        );
+    let notation = options.notation();
+    for (name, value) in [
+        ("見出し", &options.heading_color),
+        ("本文", &options.text_color),
+        ("表と箇条書き", &options.accent_color),
+    ] {
+        if value
+            .as_deref()
+            .is_some_and(|value| notation.color(value).is_none())
+        {
+            return Err(format!(
+                "{name}の色は、赤、青などの名前か #0b5d4e のような形で指定してください。"
+            ));
+        }
     }
+    let fonts = &Fonts::new(faces, options);
     let scale = options.font_size / BODY;
     // 段の一つずつを、pine-core には一ページとして組ませる。
     let gap = COLUMN_GAP * BODY;
@@ -897,6 +953,7 @@ pub fn compose(options: &Options, faces: &Faces, pictures: &Pictures) -> Result<
         &options.text,
         &Reading {
             vertical: options.vertical,
+            colors: &options.colors,
             indented: options.indent,
             room: column / BODY,
             title: &options.title,
@@ -914,7 +971,7 @@ pub fn compose(options: &Options, faces: &Faces, pictures: &Pictures) -> Result<
     };
     let flow = Flow {
         options,
-        faces,
+        fonts,
         pictures,
         paper: &paper,
         viewport: ViewportSpec { width, height },
@@ -928,7 +985,7 @@ pub fn compose(options: &Options, faces: &Faces, pictures: &Pictures) -> Result<
         pages.push(front::cover(
             &document.cover,
             options,
-            faces,
+            fonts,
             &paper,
             &mut missing,
         )?);
@@ -946,7 +1003,7 @@ pub fn compose(options: &Options, faces: &Faces, pictures: &Pictures) -> Result<
         .collect();
     let contents = options
         .contents
-        .then(|| Contents::new(&headings, options, faces, &paper))
+        .then(|| Contents::new(&headings, options, fonts, &paper))
         .transpose()?;
     let before = contents.as_ref().map_or(0, Contents::pages);
     let mut body = vec![];
@@ -972,7 +1029,7 @@ pub fn compose(options: &Options, faces: &Faces, pictures: &Pictures) -> Result<
             let heading = found.get(index);
             heading.map_or(0, |heading| heading.page + 1 - unnumbered)
         };
-        pages.extend(contents.draw(&number, options, faces, &paper, &mut missing));
+        pages.extend(contents.draw(&number, options, fonts, &paper, &mut missing));
     }
     pages.extend(body);
     if pages.is_empty() {
@@ -981,7 +1038,7 @@ pub fn compose(options: &Options, faces: &Faces, pictures: &Pictures) -> Result<
     for (index, page) in pages.iter_mut().enumerate().skip(unnumbered) {
         let number = index + 1 - unnumbered;
         page.number = Some(number);
-        let mut sheet = Sheet::new(faces, &mut missing);
+        let mut sheet = Sheet::new(fonts, &mut missing);
         std::mem::swap(&mut sheet.page, page);
         let chapter = front::chapter(&found, index);
         let title = document.title.as_deref();
@@ -1015,7 +1072,7 @@ impl Flow<'_> {
     ) -> Result<(Vec<Page>, Vec<(usize, f32, bool)>), String> {
         let &Self {
             options,
-            faces,
+            fonts,
             pictures,
             paper,
             viewport,
@@ -1025,12 +1082,12 @@ impl Flow<'_> {
         } = self;
         let failed =
             |error: pine_core::error::PineCoreError| format!("組版できませんでした（{error}）。");
-        let mut blocks = Blocks::new(&section.insets, faces, options, pictures, viewport)?;
+        let mut blocks = Blocks::new(&section.insets, fonts, options, pictures, viewport)?;
         let (chapter, html) = loop {
             let body = blocks.fill(&section.body.html);
             let html = stylesheet(options, &body);
             let publication = XhtmlAdapter.import(&html).map_err(failed)?;
-            let chapter = LayoutEngine::new(faces)
+            let chapter = LayoutEngine::new(fonts)
                 .layout_chapter(&publication, viewport)
                 .map_err(failed)?;
             // 見出しを繰り返すと後ろのページだけが変わるので、前から一か所ずつ決めれば必ず終わる。
@@ -1081,7 +1138,7 @@ impl Flow<'_> {
         let mut pages = vec![];
         for (number, columns_of_page) in chapter.pages.chunks(options.columns).enumerate() {
             let left = paper.left(first + number);
-            let mut sheet = Sheet::new(faces, missing);
+            let mut sheet = Sheet::new(fonts, missing);
             sheet.scale = scale;
             sheet.origins = origins.clone();
             for (position, page) in columns_of_page.iter().enumerate() {
@@ -1129,7 +1186,7 @@ impl Flow<'_> {
                     | DisplayItem::TateChuYoko { text, style, .. } = item
                     {
                         if let Some(marker) = markers.get(&order) {
-                            sheet.marker(marker, rect, style);
+                            sheet.marker(marker, rect, style, options.accent_ink());
                         }
                         let (end, limit) = if options.vertical {
                             (rect.bottom(), viewport.height)

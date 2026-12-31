@@ -11,7 +11,7 @@ use krilla::outline::{Outline, OutlineNode};
 use krilla::page::{NumberingStyle, PageLabel, PageSettings};
 use krilla::paint::Fill;
 use krilla::surface::Surface;
-use krilla::text::{Font, GlyphId, KrillaGlyph};
+use krilla::text::{Font, GlyphId, KrillaGlyph, Tag};
 use krilla::{Data, Document};
 
 use crate::compose::{Composed, Landmark, Placed};
@@ -168,8 +168,11 @@ pub fn write(
                 .get_mut(first.face)
                 .ok_or("書体の番号が正しくありません。")?;
             if slot.is_none() {
-                let bytes = faces.get(first.face).map(|face| face.bytes.clone());
-                *slot = bytes.and_then(|bytes| Font::new(Data::from(bytes), 0));
+                *slot = faces.get(first.face).and_then(|face| {
+                    let weight = face.weight.map(|weight| (Tag::new(b"wght"), weight));
+                    let data = Data::from(face.bytes.clone());
+                    Font::new_variable(data, face.index, weight.as_slice())
+                });
             }
             let font = slot.as_ref().ok_or("書体を読み込めませんでした。")?;
             draw(&mut surface, run, font, down);

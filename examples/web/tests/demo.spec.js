@@ -442,7 +442,7 @@ test('紙面の上で、段落の種類、太字、色、表を変える', async
   await settled(page);
   await page.waitForTimeout(600);
   await page.mouse.click(...await spotOf(page, '終わ'), { clickCount: 3 });
-  await page.selectOption('#page-color', '黒');
+  await page.selectOption('#page-color', { label: '本文の色' });
   await page.click('#page-bold');
   await expect(page.locator('#text')).toHaveValue(/\n## 終わり。$/);
 
@@ -564,6 +564,131 @@ test('紙面の画像を選び、端を動かして大きさを変える', async
   expect(problems).toEqual([]);
 });
 
+const LATIN_FONT = path.join(root, 'examples/web/engine/tests/fonts/PineTest.ttf');
+const SERIF_FONT = path.join(root, 'dist/web/fonts/NotoSerifJP-Regular.otf');
+
+/** 紙面の文字ごとの、書体の番号と色。 */
+const looks = (page) => page.evaluate(() => {
+  const { glyphs, colors, text } = sheet.pages[0];
+  let color = '#000000';
+  return Object.fromEntries([...text].map((c, index) => {
+    color = colors.find(([at]) => at === index)?.[1] ?? color;
+    return [c, `${glyphs[index * 6]} ${color}`];
+  }));
+});
+
+test('書体と色を加え、ひな形として保存し、ほかの文章に使う', async ({ page }, info) => {
+  const problems = await ready(page);
+  await page.click('[data-preset=report]');
+  await page.fill('#text', '# 見A\n本B文\n| 表 | C |\n|---|---|\n| 値 | 1 |');
+  await page.setInputFiles('#font-file', [LATIN_FONT, SERIF_FONT]);
+  await expect(page.locator('#fonts li')).toHaveCount(2);
+  await page.setInputFiles('#font-file', { name: '違う.ttf', mimeType: 'font/ttf', buffer: Buffer.from('text') });
+  await expect(page.locator('#warning')).toContainText('「違う.ttf」を追加できませんでした');
+  await expect(page.locator('#fonts li')).toHaveText([/Noto Serif JP/, /松の検査/]);
+  await page.selectOption('[name=family]', 'Noto Serif JP');
+  await expect(page.locator('#font-note')).toContainText('「Noto Serif JP」の太字は、初めからある書体で組みます');
+  await page.selectOption('[name=headings]', 'gothic');
+  await page.selectOption('[name=latin]', '松の検査');
+  await page.fill('[name=headingColor]', '#003a70');
+  await page.fill('[name=textColor]', '#222222');
+  await page.fill('[name=accentColor]', '#003a70');
+  await page.check('[name=filledHeader]');
+  await page.click('#add-color');
+  await page.fill('#colors [type=text]', '社の赤');
+  await page.keyboard.press('Tab');
+  await page.fill('#colors [type=color]', '#c8102e');
+  await page.selectOption('[name=paper]', 'custom');
+  await page.fill('[name=width]', '200');
+  await page.fill('[name=height]', '250');
+  await page.evaluate(() => {
+    const at = $('text').value.indexOf('文');
+    $('text').setSelectionRange(at, at + 1);
+  });
+  await page.selectOption('#color', '社の赤');
+  await expect(page.locator('#text')).toHaveValue(/本B\[文\]\{社の赤\}/);
+  await settled(page);
+  expect(await looks(page)).toMatchObject({
+    見: '3 #003a70', A: '8 #003a70', 本: '4 #222222', B: '7 #222222', 文: '4 #c8102e', 表: '1 #ffffff', C: '8 #ffffff', 値: '4 #222222',
+  });
+  await expect(page.locator('#warning')).toBeHidden();
+  const { file } = await savePdf(page, info);
+  expect((await inkDifference(page, file, info)).difference).toBeLessThan(0.2);
+
+  // 書き出した内容は、MCP サーバーの検査でも同じファイルを読んで確かめる。
+  await page.click('#template-tools summary');
+  await page.fill('#template-name', '会社の報告書');
+  await page.click('#template-save');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '会社の報告書 を書き出す' }).click()]);
+  expect(download.suggestedFilename()).toBe('会社の報告書.json');
+  const template = path.join(__dirname, 'template.json');
+  expect(JSON.parse(fs.readFileSync(await download.path()))).toEqual(JSON.parse(fs.readFileSync(template)));
+
+  // 色の名前を変えると原稿も変わり、消すと同じ見た目のまま値になる。
+  await page.fill('#colors [type=text]', '朱');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#text')).toHaveValue(/\[文\]\{朱\}/);
+  await page.locator('#colors').getByRole('button').click();
+  await expect(page.locator('#text')).toHaveValue(/\[文\]\{#c8102e\}/);
+
+  // 次に開いたときも残り、別の書式から戻せる。
+  await page.click('[data-preset=booklet]');
+  await settled(page);
+  await page.reload();
+  await expect(page.locator('#save')).toBeEnabled({ timeout: 30_000 });
+  await page.fill('#text', '本B[文]{社の赤}');
+  await page.getByRole('button', { name: '会社の報告書 を使う' }).click();
+  await settled(page);
+  await expect(page.locator('#text')).toHaveValue('本B[文]{社の赤}');
+  expect(await looks(page)).toMatchObject({ 本: '4 #222222', B: '7 #222222', 文: '4 #c8102e' });
+  expect(await page.evaluate(() => [sheet.vertical, Math.round(sheet.width)])).toEqual([false, 567]);
+
+  // 書体を消しても、選んだ名前は残し、代わりの書体で組む。
+  await page.locator('#fonts li', { hasText: 'Noto Serif JP' }).getByRole('button').click();
+  await expect(page.locator('#warning')).toContainText('書体のファイルがないので、初めからある書体で組んでいます: Noto Serif JP');
+  await expect(page.locator('[name=family]')).toHaveValue('Noto Serif JP');
+  expect((await looks(page)).本).toBe('2 #222222');
+
+  // ほかの人から受け取ったファイルも使える。同じ名前のひな形は残す。
+  await page.setInputFiles('#template-file', template);
+  await expect(page.locator('#templates li span')).toHaveText(['会社の報告書', '会社の報告書-2']);
+  await page.setInputFiles('#template-file', { name: '違う.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
+  await expect(page.locator('#warning')).toContainText('ひな形のファイルではありません');
+  expect(problems).toEqual([]);
+});
+
+test('ひな形を使うと、定型の用紙も、保存したときの設定に戻る', async ({ page }) => {
+  const problems = await ready(page);
+  await page.click('#template-tools summary');
+  for (const preset of ['booklet', 'report']) {
+    await page.click(`[data-preset=${preset}]`);
+    await page.selectOption('[name=columns]', '4');
+    await page.selectOption('[name=runningHead]', 'both');
+    await page.fill('[name=gutter]', '3');
+    await page.check('[name=facing]');
+    await settled(page);
+    const values = await page.evaluate(() => readForm());
+    await page.fill('#template-name', preset);
+    await page.click('#template-save');
+    await page.click(`[data-preset=${preset === 'booklet' ? 'report' : 'booklet'}]`);
+    await page.selectOption('[name=runningHead]', 'none');
+    await page.getByRole('button', { name: `${preset} を使う` }).click();
+    await settled(page);
+    // 文章は、ひな形に含めない。
+    expect(await page.evaluate(() => readForm())).toEqual({ ...values, text: expect.any(String) });
+    await expect(page.locator('#save')).toBeEnabled();
+  }
+  // 選択肢にない値は使わず、今の設定を残す。
+  const broken = { format: 'pine-template', version: 1, name: 5, settings: { paper: 'A0', direction: '斜め', columns: 9, fontSize: '大', runningHead: 1, colors: [null, 1, { name: 2, value: '#000000' }, { name: '[', value: '#000000' }, { name: '色', value: 3 }] } };
+  const before = await page.evaluate(() => readForm());
+  await page.setInputFiles('#template-file', { name: '壊れた.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(broken)) });
+  await settled(page);
+  await page.getByRole('button', { name: 'ひな形 を使う' }).click();
+  await settled(page);
+  expect(await page.evaluate(() => readForm())).toEqual(before);
+  expect(problems).toEqual([]);
+});
+
 test('使えない設定は理由を示し、直すと元に戻る', async ({ page }) => {
   await ready(page);
   await page.fill('[name=marginSide]', '100');
@@ -599,6 +724,9 @@ test('スマートフォンの幅で横にはみ出さない', async ({ page }) 
   await page.setViewportSize({ width: 375, height: 700 });
   await ready(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+  // 欄の右端が、隠れた部分に出ていない。
+  await page.click('#add-color');
+  expect(await page.evaluate(() => Math.max(...[...form.querySelectorAll('input, select, button, textarea')].map((field) => field.getBoundingClientRect().right)))).toBeLessThanOrEqual(375);
   await expect(page.locator('.page').first()).toBeAttached();
 });
 

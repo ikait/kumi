@@ -4,6 +4,7 @@
 pub mod agent;
 mod block;
 pub mod compose;
+pub mod font;
 mod front;
 pub mod markup;
 pub mod pdf;
@@ -16,10 +17,10 @@ use std::collections::HashSet;
 use compose::{Composed, Options};
 use picture::{Picture, Pictures};
 use serde_json::json;
-use skrifa::instance::{LocationRef, Size};
+use skrifa::instance::Size;
 use skrifa::outline::{pen::SvgPen, DrawSettings};
 use skrifa::MetadataProvider;
-use text::{Face, Faces, FACES};
+use text::{Face, Faces};
 
 /// 組版の結果と、渡し済みの字形を覚えておく。
 #[derive(Default)]
@@ -31,11 +32,16 @@ pub struct Engine {
 }
 
 impl Engine {
-    pub fn add_font(&mut self, slot: usize, bytes: Vec<u8>) -> Result<(), String> {
-        let faces = self
-            .faces
-            .get_or_insert_with(|| Faces([const { None }; FACES]));
-        let face = Face::new(bytes).ok_or("書体を読み込めませんでした。")?;
+    /// `slot` は `text::Faces` の番号、`index` はファイルの中の書体の番号。`weight` は、太さを変えられる書体だけに効く。
+    pub fn add_font(
+        &mut self,
+        slot: usize,
+        bytes: Vec<u8>,
+        index: u32,
+        weight: Option<f32>,
+    ) -> Result<(), String> {
+        let faces = self.faces.get_or_insert_with(Faces::default);
+        let face = Face::new(bytes, index, weight).ok_or("書体を読み込めませんでした。")?;
         *faces
             .0
             .get_mut(slot)
@@ -67,10 +73,7 @@ impl Engine {
         let units = options.spots.then(|| place::units(&options.text));
         let mut outlines = vec![];
         for (index, face) in faces.0.iter().enumerate() {
-            let Some(font) = face
-                .as_ref()
-                .and_then(|face| skrifa::FontRef::new(&face.bytes).ok())
-            else {
+            let Some((font, location)) = face.as_ref().and_then(Face::outlines) else {
                 continue;
             };
             let glyphs = font.outline_glyphs();
@@ -81,7 +84,7 @@ impl Engine {
                 }
                 let mut pen = SvgPen::new();
                 if let Some(outline) = glyphs.get(skrifa::GlyphId::new(glyph.glyph)) {
-                    let settings = DrawSettings::unhinted(Size::new(1000.), LocationRef::default());
+                    let settings = DrawSettings::unhinted(Size::new(1000.), &location);
                     let _ = outline.draw(settings, &mut pen);
                 }
                 outlines.push(json!([index, glyph.glyph, pen.to_string()]));
@@ -249,9 +252,26 @@ mod wasm {
     /// # Safety
     /// `take` と同じ。
     #[no_mangle]
-    pub unsafe extern "C" fn pine_add_font(slot: usize, pointer: *mut u8, length: usize) -> u32 {
+    pub unsafe extern "C" fn pine_add_font(
+        slot: usize,
+        index: u32,
+        weight: f32,
+        pointer: *mut u8,
+        length: usize,
+    ) -> u32 {
         let bytes = take(pointer, length);
-        ENGINE.with(|engine| finish(engine.borrow_mut().add_font(slot, bytes).map(|()| vec![])))
+        let weight = (weight > 0.).then_some(weight);
+        let add = |engine: &mut Engine| engine.add_font(slot, bytes, index, weight);
+        ENGINE.with(|engine| finish(add(&mut engine.borrow_mut()).map(|()| vec![])))
+    }
+
+    /// ファイルに入っている書体の名前や太さを JSON で返す。
+    ///
+    /// # Safety
+    /// `take` と同じ。
+    #[no_mangle]
+    pub unsafe extern "C" fn pine_read_font(pointer: *mut u8, length: usize) -> u32 {
+        finish(crate::font::read(&take(pointer, length)).map(String::into_bytes))
     }
 
     /// # Safety

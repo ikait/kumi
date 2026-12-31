@@ -6,10 +6,10 @@ const assets = JSON.parse($('assets').textContent);
 const STORE = 'pine-web-demo';
 const CSS_PIXELS_PER_POINT = 96 / 72;
 
-const COMMON = { headingColor: '#000000', columns: '1', headings: 'same', lineHeight: '1.75', justify: true, indent: true, proportional: false, hanging: false, pageNumbers: true, width: '148', height: '210' };
+const COMMON = { headingColor: '#000000', textColor: '#000000', accentColor: '#000000', filledHeader: false, latin: 'same', columns: '1', headings: 'same', lineHeight: '1.75', justify: true, indent: true, proportional: false, hanging: false, pageNumbers: true, width: '148', height: '210' };
 const PRESETS = {
-  booklet: { ...COMMON, direction: 'vertical', paper: '148x210', family: 'serif', fontSize: '10', marginTop: '20', marginBottom: '20', marginSide: '18' },
-  report: { ...COMMON, direction: 'horizontal', paper: '210x297', family: 'sans', fontSize: '10.5', marginTop: '25', marginBottom: '25', marginSide: '25' },
+  booklet: { ...COMMON, direction: 'vertical', paper: '148x210', family: 'mincho', fontSize: '10', marginTop: '20', marginBottom: '20', marginSide: '18' },
+  report: { ...COMMON, direction: 'horizontal', paper: '210x297', family: 'gothic', fontSize: '10.5', marginTop: '25', marginBottom: '25', marginSide: '25' },
 };
 
 // ---- エンジン
@@ -20,7 +20,7 @@ let calls = new Map();
 let nextCall = 0;
 let engineBytes;
 const fontBytes = [];
-let loadedFonts = new Set();
+let loadedFonts = new Map();
 const outlines = new Map();
 let loadedImages = new Set();
 
@@ -53,7 +53,7 @@ async function startEngine() {
   worker?.terminate();
   for (const { reject } of calls.values()) reject(new Error('組版エンジンを起動し直しました。'));
   calls = new Map();
-  loadedFonts = new Set();
+  loadedFonts = new Map();
   loadedImages = new Set();
   outlines.clear();
   // 一つの HTML にまとめた版は data: の URL を持つ。別スレッドを data: から起動できないブラウザーがあるので移し替える。
@@ -69,18 +69,288 @@ async function startEngine() {
   await call('start', { bytes: engineBytes });
 }
 
-async function loadFonts(options) {
+async function loadFonts(options, slots) {
   // 書体は一つ 5 MB 前後あるので、紙面に使うものだけを読み込む。
-  const needed = [options.sans ? 2 : 0];
-  if (/^#{1,3}[ 　]/m.test(options.text)) needed.push(options.sans || options.sansHeadings ? 3 : 1);
-  if (options.cover || options.contents) needed.push(options.sans || options.sansHeadings ? 3 : 1);
-  if (/^\s*\||\*\*/m.test(`${options.text}\n${options.title}${options.subtitle}${options.author}${options.date}`)) needed.push(options.sans ? 3 : 1);
-  for (const slot of new Set(needed)) {
+  for (const slot of bundledFonts(options)) {
     if (loadedFonts.has(slot)) continue;
     fontBytes[slot] ??= await download(assets.fonts[slot], '書体');
     await call('font', { slot, bytes: fontBytes[slot] });
-    loadedFonts.add(slot);
+    loadedFonts.set(slot, slot);
   }
+  for (const [slot, { font, weight }] of Object.entries(slots)) {
+    const key = `${font.file}/${font.index}/${weight}`;
+    if (loadedFonts.get(slot) === key) continue;
+    await call('font', { slot: Number(slot), bytes: await fontFile(font.file), index: font.index, weight });
+    loadedFonts.set(slot, key);
+  }
+}
+
+// ---- 追加した書体
+
+/** 書体ごとの名前や太さと、ファイルの識別子。 */
+let fonts = [];
+const fontFiles = new Map();
+const FONT_LIMIT = 100e6;
+
+/** 大きいので、使うときに初めて読む。 */
+async function fontFile(id) {
+  if (!fontFiles.has(id)) {
+    const bytes = await browserStore('font-files', 'readonly', (store) => store.get(id));
+    if (!bytes) throw new Error('追加した書体を読み込めませんでした。書体を消してから、もう一度追加してください。');
+    fontFiles.set(id, bytes);
+  }
+  return fontFiles.get(id);
+}
+
+function keepFont(id, faces) {
+  fonts.push(...faces.map((face) => ({ ...face, file: id })));
+  fonts.sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+}
+
+async function dropFont(id) {
+  fonts = fonts.filter((font) => font.file !== id);
+  fontFiles.delete(id);
+  await browserStore('fonts', 'readwrite', (store) => store.delete(id)).catch(() => {});
+  await browserStore('font-files', 'readwrite', (store) => store.delete(id)).catch(() => {});
+}
+
+async function addFonts(files) {
+  const errors = [];
+  if (!worker) await refresh();
+  for (const file of files) {
+    try {
+      if (file.size > FONT_LIMIT) throw new Error('100 MB までのファイルを選んでください。');
+      const bytes = await file.arrayBuffer();
+      const faces = await call('readFont', { bytes });
+      // 同じ書体を追加し直したときは、新しいファイルに替える。
+      const names = new Set(faces.map(({ name }) => name));
+      for (const id of new Set(fonts.filter(({ name }) => names.has(name)).map(({ file }) => file))) await dropFont(id);
+      const id = `${Date.now()}-${nextImage++}`;
+      fontFiles.set(id, bytes);
+      keepFont(id, faces);
+      try {
+        await browserStore('font-files', 'readwrite', (store) => store.put(bytes, id));
+        await browserStore('fonts', 'readwrite', (store) => store.put(faces, id));
+      } catch {
+        errors.push(`「${file.name}」をブラウザーに保存できませんでした。この画面を閉じるまで使えます。`);
+      }
+    } catch (error) {
+      errors.push(`「${file.name}」を追加できませんでした。${error.message}`);
+    }
+  }
+  listFonts();
+  notice = errors.join('　');
+  changed(0);
+}
+
+/** 名前と、消すボタンのある行を作る。 */
+function listItem(name, ...buttons) {
+  const item = document.createElement('li');
+  const label = document.createElement('span');
+  label.textContent = label.title = name;
+  item.append(label, ...buttons.map(([text, action]) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = text;
+    button.setAttribute('aria-label', `${name} を${text}`);
+    button.addEventListener('click', action);
+    return button;
+  }));
+  return item;
+}
+
+function listFonts() {
+  const files = new Map();
+  for (const { file, name } of fonts) files.set(file, [...(files.get(file) ?? []), name]);
+  $('fonts').replaceChildren(...[...files].map(([id, names]) => listItem(names.join('、'), ['消す', async () => {
+    await dropFont(id);
+    listFonts();
+    changed(0);
+  }])));
+  for (const name of ['family', 'headings', 'latin']) offerFonts(form.elements[name], form.elements[name].value);
+}
+
+/** 書体の選択肢を作り直す。ファイルがない書体を選んでいるときも、選んだ名前を失わない。 */
+function offerFonts(select, value) {
+  for (const option of [...select.options]) if (option.dataset.own) option.remove();
+  const names = fonts.map(({ name }) => name);
+  const known = [...select.options].some((option) => option.value === value);
+  for (const name of known || names.includes(value) || !value ? names : [...names, value]) {
+    const option = new Option(names.includes(name) ? name : `${name}（ファイルがありません）`, name);
+    option.dataset.own = 'true';
+    select.add(option);
+  }
+  select.value = value;
+}
+
+function showFontNote(slots) {
+  const notes = [];
+  const list = (names) => [...new Set(names)].map((name) => `「${name}」`).join('と');
+  const chosen = [4, 6, 7].flatMap((slot) => slots[slot]?.font ?? []);
+  const latin = [4, 6].flatMap((slot) => slots[slot]?.font ?? []).filter((font) => !font.japanese);
+  if (latin.length) notes.push(`${list(latin.map(({ name }) => name))}には仮名がないので、英数字だけに使います。`);
+  const thin = chosen.filter((font) => [[4, 5], [7, 8]].some(([slot, bold]) => slots[slot]?.font === font && !slots[bold]));
+  if (thin.length) notes.push(`${list(thin.map(({ name }) => name))}の太字は、初めからある書体で組みます。同じ書体の太字のファイルを追加すると、それを使います。`);
+  $('font-note').hidden = !notes.length;
+  $('font-note').textContent = notes.join('');
+}
+
+// ---- 名前を付けた色
+
+let swatches = [];
+const COLOR_LIMIT = 20;
+const COLOR_NAME = /^[^[\]{}\n]{1,20}$/;
+const HEX = /^#[0-9a-f]{6}$/i;
+
+/** 原稿と表紙の文字の中の、色の名前を替える。 */
+function replaceColorName(before, after) {
+  for (const name of ['text', ...CONTENT_SETTINGS]) {
+    const field = form.elements[name];
+    const value = field.value.replace(/\]\{([^}\n]*)\}/g, (whole, found) => (found.trim() === before ? `]{${after}}` : whole));
+    if (value !== field.value) field.value = value;
+  }
+}
+
+function listColors() {
+  $('colors').replaceChildren(...swatches.map((swatch) => {
+    const item = listItem(swatch.name, ['消す', () => {
+      // 使っているところの見た目が変わらないよう、名前を色の値に替える。
+      replaceColorName(swatch.name, swatch.value);
+      swatches = swatches.filter((other) => other !== swatch);
+      listColors();
+      changed(0);
+    }]);
+    const value = document.createElement('input');
+    value.type = 'color';
+    value.value = swatch.value;
+    value.setAttribute('aria-label', `${swatch.name} の色`);
+    value.addEventListener('input', () => { swatch.value = value.value; });
+    value.addEventListener('change', offerColors);
+    const name = document.createElement('input');
+    name.type = 'text';
+    name.maxLength = 20;
+    name.value = swatch.name;
+    name.setAttribute('aria-label', '色の名前');
+    name.addEventListener('change', () => {
+      const wanted = name.value.trim();
+      if (wanted === swatch.name) return;
+      if (!COLOR_NAME.test(wanted) || swatches.some((other) => other.name === wanted)) {
+        name.value = swatch.name;
+        notice = wanted ? `「${wanted}」は、色の名前に使えません。ほかの色と違う名前にし、括弧は使わないでください。` : '色の名前を入れてください。';
+      } else {
+        replaceColorName(swatch.name, wanted);
+        swatch.name = wanted;
+        listColors();
+      }
+      changed(0);
+    });
+    item.firstChild.replaceWith(value, name);
+    return item;
+  }));
+  offerColors();
+}
+
+/** 登録した色を、文字の色の選択肢と、色を選ぶ画面の候補に加える。 */
+function offerColors() {
+  for (const select of [$('color'), $('page-color')]) {
+    for (const option of [...select.options]) if (option.dataset.own) option.remove();
+    const first = select.options[select === $('color') ? 1 : 2];
+    for (const { name } of swatches) {
+      const option = new Option(name, name);
+      option.dataset.own = 'true';
+      select.add(option, first);
+    }
+  }
+  $('swatches').replaceChildren(...swatches.map(({ name, value }) => new Option(name, value)));
+}
+
+// ---- ひな形
+
+const TEMPLATES = `${STORE}-templates`;
+const TEMPLATE_NAME = /^(?!\.)[^\\/:*?"<>|\p{C}]{1,60}(?<!\.)$/u;
+/** 数で保存する設定。 */
+const NUMBERS = ['marginTop', 'marginBottom', 'marginSide', 'fontSize', 'lineHeight', 'columns', 'contentsDepth', 'gutter'];
+/** 画面の欄と、ひな形とで名前が違う設定。 */
+const RENAMED = { family: 'bodyFont', headings: 'headingFont', latin: 'latinFont' };
+let templates = [];
+
+/** 画面の値を、ひな形に保存する形に直す。 */
+function settingsOf({ text, width, height, paper, colors, ...values }) {
+  const settings = { colors: colors.map(({ name, value }) => ({ name, value })) };
+  const size = Object.keys(PAPER_SIZES).find((name) => PAPER_SIZES[name].join('x') === paper);
+  settings.paper = size ?? { width: Number(width), height: Number(height) };
+  for (const [name, value] of Object.entries(values)) {
+    if (!NUMBERS.includes(name)) settings[RENAMED[name] ?? name] = value;
+    else if (value !== '') settings[name] = Number(value);
+  }
+  return settings;
+}
+
+/** ひな形の設定を画面の値に直す。形の正しくない値は使わない。 */
+function valuesOf(settings) {
+  const values = {};
+  const { paper } = settings;
+  if (typeof paper === 'string' && Object.hasOwn(PAPER_SIZES, paper)) values.paper = PAPER_SIZES[paper].join('x');
+  else if (paper && [paper.width, paper.height].every(Number.isFinite)) Object.assign(values, { paper: 'custom', width: `${paper.width}`, height: `${paper.height}` });
+  for (const [name, current] of Object.entries(readForm())) {
+    // 用紙と色は、別の形で保存しているので、ここでは扱わない。
+    if (['text', 'paper', 'width', 'height', 'colors', ...CONTENT_SETTINGS].includes(name)) continue;
+    const value = settings[RENAMED[name] ?? name];
+    if (NUMBERS.includes(name) ? !Number.isFinite(value) : typeof value !== typeof current) continue;
+    const field = form.elements[name];
+    const choices = field instanceof RadioNodeList ? [...field].map((radio) => radio.value) : [...(field.options ?? [])].map((option) => option.value);
+    if (choices.length && !RENAMED[name] && !choices.includes(`${value}`)) continue;
+    values[name] = NUMBERS.includes(name) ? `${value}` : value;
+  }
+  if (Array.isArray(settings.colors)) {
+    values.colors = settings.colors.filter((color, index, all) => typeof color?.name === 'string' && COLOR_NAME.test(color.name) && typeof color.value === 'string' && HEX.test(color.value) && all.findIndex((other) => other?.name === color.name) === index).slice(0, COLOR_LIMIT);
+  }
+  return values;
+}
+
+function keepTemplates() {
+  try {
+    localStorage.setItem(TEMPLATES, JSON.stringify(templates));
+  } catch {
+    notice = 'ひな形をブラウザーに保存できませんでした。必要なひな形は「書き出す」でファイルに残してください。';
+  }
+  listTemplates();
+}
+
+function listTemplates() {
+  $('templates').replaceChildren(...templates.map((template) => listItem(
+    template.name,
+    ['使う', () => { writeForm(valuesOf(template.settings)); changed(0); }],
+    ['書き出す', () => save({ url: URL.createObjectURL(new Blob([JSON.stringify(template, null, 2)], { type: 'application/json' })), name: `${template.name}.json` })],
+    ['消す', () => { templates = templates.filter((other) => other !== template); keepTemplates(); }],
+  )));
+}
+
+function saveTemplate() {
+  const name = $('template-name').value.trim();
+  if (!TEMPLATE_NAME.test(name)) return showWarning(name ? 'ひな形の名前に使えない記号があります。' : 'ひな形の名前を入れてください。');
+  // 同じ名前のひな形は、今の書式に置き換える。
+  templates = [...templates.filter((template) => template.name !== name), makeTemplate(name, settingsOf(readForm()))];
+  $('template-name').value = '';
+  keepTemplates();
+  $('status').textContent = `ひな形「${name}」を保存しました。`;
+}
+
+async function openTemplate(file) {
+  let template;
+  try {
+    template = JSON.parse(await file.text());
+  } catch {}
+  if (template?.format !== 'pine-template' || template.version !== 1 || typeof template.settings !== 'object' || !template.settings) {
+    return showWarning(`「${file.name}」は、ひな形のファイルではありません。`);
+  }
+  const base = typeof template.name === 'string' && TEMPLATE_NAME.test(template.name) ? template.name : 'ひな形';
+  let name = base;
+  for (let i = 2; templates.some((other) => other.name === name); i++) name = `${base.slice(0, 55)}-${i}`;
+  templates.push(makeTemplate(name, template.settings));
+  keepTemplates();
+  writeForm(valuesOf(template.settings));
+  changed(0);
 }
 
 // ---- 画像
@@ -89,17 +359,23 @@ async function loadFonts(options) {
 const images = new Map();
 const IMAGE_LIMIT = 30e6;
 
-/** 画像を次に開いたときも使えるよう、IndexedDB に置く。使えない設定のブラウザーでは、開いている間だけ使う。 */
-function imageStore(mode, use) {
+const STORES = ['images', 'fonts', 'font-files'];
+
+/** 画像と書体を次に開いたときも使えるよう、IndexedDB に置く。使えない設定のブラウザーでは、開いている間だけ使う。 */
+function browserStore(name, mode, use) {
   return new Promise((resolve, reject) => {
-    const opening = indexedDB.open(STORE, 1);
-    opening.onupgradeneeded = () => opening.result.createObjectStore('images');
+    const opening = indexedDB.open(STORE, 2);
+    opening.onupgradeneeded = () => {
+      const known = opening.result.objectStoreNames;
+      for (const store of STORES) if (!known.contains(store)) opening.result.createObjectStore(store);
+    };
     opening.onerror = () => reject(opening.error);
     opening.onsuccess = () => {
-      const transaction = opening.result.transaction('images', mode);
-      const request = use(transaction.objectStore('images'));
+      const transaction = opening.result.transaction(name, mode);
+      const request = use(transaction.objectStore(name));
       transaction.oncomplete = () => { opening.result.close(); resolve(request.result); };
-      transaction.onerror = () => { opening.result.close(); reject(transaction.error); };
+      const fail = () => { opening.result.close(); reject(transaction.error); };
+      transaction.onerror = transaction.onabort = fail;
     };
   });
 }
@@ -137,37 +413,26 @@ async function addImages(files) {
       continue;
     }
     lines.push(`![](${name})`);
-    await imageStore('readwrite', (store) => store.put(images.get(name).bytes, name)).catch(() => {});
+    await browserStore('images', 'readwrite', (store) => store.put(images.get(name).bytes, name)).catch(() => {});
   }
   if (lines.length) insertLines(lines.join('\n'));
   listImages();
 }
 
 function listImages() {
-  $('images').replaceChildren(...[...images.keys()].map((name) => {
-    const item = document.createElement('li');
-    const label = document.createElement('span');
-    label.textContent = label.title = name;
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = '消す';
-    button.setAttribute('aria-label', `${name} を消す`);
-    button.addEventListener('click', () => {
-      images.delete(name);
-      imageStore('readwrite', (store) => store.delete(name)).catch(() => {});
-      // 原稿の中の、この画像だけの記述も消す。
-      const { text } = form.elements;
-      const mark = (line) => line.replace(/!\[[^\]]*\]\(([^)]*)\)(\{[^}]*\})?/g, (whole, found) => (found.trim() === name ? '' : whole));
-      text.value = text.value.split('\n').flatMap((line) => {
-        const rest = mark(line);
-        return rest !== line && !rest.trim() ? [] : [rest];
-      }).join('\n');
-      listImages();
-      changed(0);
-    });
-    item.append(label, button);
-    return item;
-  }));
+  $('images').replaceChildren(...[...images.keys()].map((name) => listItem(name, ['消す', () => {
+    images.delete(name);
+    browserStore('images', 'readwrite', (store) => store.delete(name)).catch(() => {});
+    // 原稿の中の、この画像だけの記述も消す。
+    const { text } = form.elements;
+    const mark = (line) => line.replace(/!\[[^\]]*\]\(([^)]*)\)(\{[^}]*\})?/g, (whole, found) => (found.trim() === name ? '' : whole));
+    text.value = text.value.split('\n').flatMap((line) => {
+      const rest = mark(line);
+      return rest !== line && !rest.trim() ? [] : [rest];
+    }).join('\n');
+    listImages();
+    changed(0);
+  }])));
 }
 
 /** カーソルのある行の次に入れる。取り消しの操作で戻せるよう、入力と同じ方法を使う。 */
@@ -251,7 +516,7 @@ async function loadImages(options) {
 // ---- 設定
 
 function readForm() {
-  const values = {};
+  const values = { colors: swatches };
   for (const field of form.elements) {
     if (!field.name) continue;
     if (field.type === 'checkbox') values[field.name] = field.checked;
@@ -261,10 +526,15 @@ function readForm() {
 }
 
 function writeForm(values) {
+  if (values.colors) {
+    swatches = values.colors.map((color) => ({ ...color }));
+    listColors();
+  }
   for (const [name, value] of Object.entries(values)) {
     const field = form.elements.namedItem(name);
     if (!field) continue;
     if (field.type === 'checkbox') field.checked = value;
+    else if (['family', 'headings', 'latin'].includes(name)) offerFonts(field, value);
     else field.value = value;
   }
 }
@@ -283,14 +553,16 @@ function engineOptions(values) {
     fontSize: number(values.fontSize),
     lineHeight: number(values.lineHeight),
     columns: Number(values.columns),
-    sans: values.family === 'sans',
-    sansHeadings: values.headings === 'sans',
     justify: values.justify,
     indent: values.indent,
     proportional: values.proportional,
     hanging: values.hanging,
     pageNumbers: values.pageNumbers,
     headingColor: values.headingColor,
+    textColor: values.textColor,
+    accentColor: values.accentColor,
+    filledHeader: values.filledHeader,
+    colors: values.colors,
     title: values.title,
     cover: values.cover,
     subtitle: values.subtitle,
@@ -311,7 +583,13 @@ function remember() {
 }
 
 function recall() {
-  try { return JSON.parse(localStorage.getItem(STORE)); } catch { return null; }
+  try {
+    const values = JSON.parse(localStorage.getItem(STORE));
+    // 前の版で保存した書体の名前を直す。
+    const names = { serif: 'mincho', sans: 'gothic' };
+    for (const key of ['family', 'headings']) if (values?.[key]) values[key] = names[values[key]] ?? values[key];
+    return values;
+  } catch { return null; }
 }
 
 // ---- 組版と表示
@@ -319,6 +597,8 @@ function recall() {
 let sheet = null;
 let wanted = 0;
 let running = null;
+/** 次に組んだ後に、一度だけ見せる知らせ。 */
+let notice = '';
 
 /** 最新の設定で組む。組んでいる間に設定が変わったら、終わった後にもう一度だけ組む。 */
 function refresh() {
@@ -338,18 +618,24 @@ function refresh() {
 }
 
 async function compose() {
-  const options = { ...engineOptions(readForm()), spots: true, caret: unfinishedAt() };
+  const values = readForm();
+  const chosen = chooseFonts(fonts, { body: values.family, heading: values.headings, latin: values.latin });
+  const options = { ...engineOptions(values), ...chosen.options, spots: true, caret: unfinishedAt() };
   try {
     if (!worker) await startEngine();
-    await loadFonts(options);
+    showFontNote(chosen.slots);
+    await loadFonts(options, chosen.slots);
     await loadImages(options);
     const result = await call('compose', { options });
     for (const [face, glyph, path] of result.outlines) outlines.set(`${face}/${glyph}`, new Path2D(path));
     sheet = { ...result, vertical: options.vertical, text: options.text, held: options.caret === undefined ? undefined : lineAt(options.text, options.caret).from };
     showWarning([
+      notice,
+      chosen.missing.length && `書体のファイルがないので、初めからある書体で組んでいます: ${chosen.missing.join('、')}`,
       result.missing.length && `書体にない文字があります: ${result.missing.slice(0, 20).join(' ')}`,
       result.missingImages.length && `画像が見つかりません: ${result.missingImages.join('、')}`,
     ].filter(Boolean).join('　'));
+    notice = '';
     $('status').textContent = '';
     $('count').textContent = `${result.pages.length} ページ`;
     showPages();
@@ -549,6 +835,32 @@ $('image-file').addEventListener('change', async ({ target }) => {
   await addImages([...target.files]);
   target.value = '';
 });
+$('add-font').addEventListener('click', () => $('font-file').click());
+$('font-file').addEventListener('change', async ({ target }) => {
+  const files = [...target.files];
+  target.value = '';
+  $('add-font').disabled = true;
+  await addFonts(files);
+  $('add-font').disabled = false;
+});
+$('add-color').addEventListener('click', () => {
+  if (swatches.length >= COLOR_LIMIT) return showWarning(`登録できる色は ${COLOR_LIMIT} 色までです。`);
+  let name = '会社の色';
+  for (let i = 2; swatches.some((swatch) => swatch.name === name); i++) name = `会社の色${i}`;
+  swatches.push({ name, value: '#0b5d4e' });
+  listColors();
+  changed(0);
+  $('colors').lastChild.querySelector('[type=text]').select();
+});
+$('template-save').addEventListener('click', saveTemplate);
+$('template-name').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !event.isComposing) saveTemplate();
+});
+$('template-open').addEventListener('click', () => $('template-file').click());
+$('template-file').addEventListener('change', async ({ target }) => {
+  if (target.files[0]) await openTemplate(target.files[0]);
+  target.value = '';
+});
 $('bold').addEventListener('click', () => wrapSelection('**', '**'));
 $('text').addEventListener('keydown', (event) => {
   if (event.key.toLowerCase() !== 'b' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
@@ -631,8 +943,18 @@ addEventListener('DOMContentLoaded', () => start().catch((error) => {
 async function start() {
   const saved = recall();
   try {
-    const names = await imageStore('readonly', (store) => store.getAllKeys());
-    const contents = await imageStore('readonly', (store) => store.getAll());
+    templates = JSON.parse(localStorage.getItem(TEMPLATES)) ?? [];
+    listTemplates();
+  } catch {}
+  try {
+    const ids = await browserStore('fonts', 'readonly', (store) => store.getAllKeys());
+    const faces = await browserStore('fonts', 'readonly', (store) => store.getAll());
+    for (const [index, id] of ids.entries()) keepFont(id, faces[index]);
+    listFonts();
+  } catch {}
+  try {
+    const names = await browserStore('images', 'readonly', (store) => store.getAllKeys());
+    const contents = await browserStore('images', 'readonly', (store) => store.getAll());
     for (const [index, name] of names.entries()) await keepImage(name, new Blob([contents[index]])).catch(() => {});
     listImages();
   } catch {}

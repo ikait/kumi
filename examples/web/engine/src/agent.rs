@@ -1,7 +1,7 @@
 //! AI エージェントが紙面を確かめるための、検査と PNG の書き出し。
 
 use serde_json::{json, Value};
-use skrifa::instance::{LocationRef, Size};
+use skrifa::instance::Size;
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::MetadataProvider;
 use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Rect, Transform};
@@ -32,12 +32,12 @@ impl OutlinePen for Pen {
 }
 
 fn outline(faces: &Faces, glyph: &Placed) -> Option<tiny_skia::Path> {
-    let font = skrifa::FontRef::new(&faces.get(glyph.face)?.bytes).ok()?;
+    let (font, location) = faces.get(glyph.face)?.outlines()?;
     let shape = font
         .outline_glyphs()
         .get(skrifa::GlyphId::new(glyph.glyph))?;
     let mut pen = Pen(PathBuilder::new());
-    let settings = DrawSettings::unhinted(Size::new(1.), LocationRef::default());
+    let settings = DrawSettings::unhinted(Size::new(1.), &location);
     shape.draw(settings, &mut pen).ok()?;
     pen.0.finish()
 }

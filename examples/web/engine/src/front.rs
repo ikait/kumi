@@ -9,11 +9,11 @@ use pine_core::pagination::PaginatedChapter;
 
 use crate::block::{across, viewport, WIDE};
 use crate::compose::{
-    cell_stylesheet, heading_color, label_length, page_number_size, Landmark, Options, Page, Paper,
+    cell_stylesheet, hex, label_length, page_number_size, Landmark, Options, Page, Paper,
     RunningHead, Sheet, BASELINE, BODY, POINTS_PER_MM,
 };
 use crate::markup::{self, Align};
-use crate::text::Faces;
+use crate::text::{Fonts, Role};
 
 /// 柱、副題、目次の点線の色。
 const QUIET: [u8; 3] = [0x55; 3];
@@ -46,14 +46,17 @@ fn piece(
     look: Look,
     along: f32,
     options: &Options,
-    faces: &Faces,
+    fonts: &Fonts,
 ) -> Result<Piece, String> {
-    let sans = options.sans || (look.heading && options.sans_headings);
-    let html = cell_stylesheet(options, sans, look.heading, look.align, html);
+    let role = Role {
+        heading: look.heading,
+        bold: look.heading,
+    };
+    let html = cell_stylesheet(options, role, options.text_ink(), look.align, html);
     let chapter = XhtmlAdapter
         .import(&html)
         .and_then(|publication| {
-            LayoutEngine::new(faces)
+            LayoutEngine::new(fonts)
                 .layout_chapter(&publication, viewport(options.vertical, along, WIDE))
         })
         .map_err(|error| format!("表紙か目次を組めませんでした（{error}）。"))?;
@@ -61,14 +64,8 @@ fn piece(
     Ok(Piece { chapter, across })
 }
 
-fn accent(options: &Options) -> [u8; 3] {
-    let color = heading_color(options).and_then(|hex| u32::from_str_radix(&hex[1..], 16).ok());
-    let [_, red, green, blue] = color.unwrap_or(0).to_be_bytes();
-    [red, green, blue]
-}
-
-fn colored(html: &str, [red, green, blue]: [u8; 3]) -> String {
-    let open = format!("<span data-pine-style=\"color:#{red:02x}{green:02x}{blue:02x}\">");
+fn colored(html: &str, color: [u8; 3]) -> String {
+    let open = format!("<span data-pine-style=\"color:{}\">", hex(color));
     // 段落をまたぐ書式はないので、段落ごとに付ける。
     let html = html.replace("</p><p>", &format!("</span></p><p>{open}"));
     format!("{open}{html}</span>")
@@ -139,17 +136,17 @@ fn cover_title(
     length: f32,
     room: f32,
     options: &Options,
-    faces: &Faces,
+    fonts: &Fonts,
 ) -> Result<(Piece, f32), String> {
     let look = Look {
         heading: true,
         align: Align::Start,
     };
     let mut size = (length / 15.).clamp(16., 48.);
-    let color = accent(options);
+    let color = options.heading_ink();
     let set = |along: f32| {
         let html = colored(html, color);
-        piece(&html, look, along, options, faces)
+        piece(&html, look, along, options, fonts)
     };
     let mut title = set(length * BODY / size)?;
     while title.across * size / BODY > room && size > 8. {
@@ -162,7 +159,7 @@ fn cover_title(
         if let Some(html) = phrases(html, lines.round() as usize, length / size) {
             let html = colored(&html, color);
             let along = length * BODY / size;
-            return Ok((piece(&html, look, along, options, faces)?, size / BODY));
+            return Ok((piece(&html, look, along, options, fonts)?, size / BODY));
         }
         let (mut low, mut high) = (0., length * BODY / size);
         for _ in 0..8 {
@@ -181,13 +178,13 @@ fn cover_title(
 pub(crate) fn cover(
     title: &str,
     options: &Options,
-    faces: &Faces,
+    fonts: &Fonts,
     paper: &Paper,
     missing: &mut BTreeSet<char>,
 ) -> Result<Page, String> {
     let vertical = options.vertical;
-    let mut sheet = Sheet::new(faces, missing);
-    let color = accent(options);
+    let mut sheet = Sheet::new(fonts, missing);
+    let color = options.heading_ink();
     let left = paper.left(1);
     let (length, room) = if vertical {
         (paper.inner_height * 0.8, paper.inner_width * 0.45)
@@ -201,7 +198,7 @@ pub(crate) fn cover(
         paper.top + paper.inner_height * 0.24
     };
     if !title.is_empty() {
-        let (piece, scale) = cover_title(title, length, room, options, faces)?;
+        let (piece, scale) = cover_title(title, length, room, options, fonts)?;
         let em = BODY * scale;
         let bar = if vertical {
             [at + em * 0.7, paper.top, 3., em * 2.]
@@ -224,8 +221,11 @@ pub(crate) fn cover(
     };
     if !options.subtitle.trim().is_empty() {
         let scale = (length / 28.).clamp(11., 22.) / BODY;
-        let html = colored(&markup::inline(&options.subtitle, vertical), QUIET);
-        let piece = piece(&html, plain, length / scale, options, faces)?;
+        let html = colored(
+            &markup::inline(&options.subtitle, options.notation()),
+            QUIET,
+        );
+        let piece = piece(&html, plain, length / scale, options, fonts)?;
         let corner = if vertical {
             (at, paper.top)
         } else {
@@ -256,8 +256,8 @@ pub(crate) fn cover(
         if text.trim().is_empty() {
             continue;
         }
-        let html = markup::inline(text, vertical);
-        let piece = piece(&html, look, room / scale, options, faces)?;
+        let html = markup::inline(text, options.notation());
+        let piece = piece(&html, look, room / scale, options, fonts)?;
         let used = piece.across * scale;
         let corner = if vertical {
             end += used;
@@ -337,7 +337,7 @@ impl Contents {
     pub fn new(
         headings: &[(&str, usize)],
         options: &Options,
-        faces: &Faces,
+        fonts: &Fonts,
         paper: &Paper,
     ) -> Result<Self, String> {
         let vertical = options.vertical;
@@ -351,8 +351,8 @@ impl Contents {
             heading,
             align: Align::Start,
         };
-        let title = colored("目次", accent(options));
-        let title = piece(&title, look(true), along, options, faces)?;
+        let title = colored("目次", options.heading_ink());
+        let title = piece(&title, look(true), along, options, fonts)?;
         let mut entries = vec![];
         for (heading, &(text, depth)) in headings.iter().enumerate() {
             if depth >= options.contents_depth {
@@ -363,7 +363,7 @@ impl Contents {
             let strong = depth == 0 && options.contents_depth > 1;
             let html = markup::literal(text, vertical);
             let length = (along - start - NUMBER_ROOM * BODY).max(BODY * 2.);
-            let piece = piece(&html, look(strong), length, options, faces)?;
+            let piece = piece(&html, look(strong), length, options, fonts)?;
             entries.push(Entry {
                 end: start + last_end(&piece.chapter, vertical),
                 piece,
@@ -416,7 +416,7 @@ impl Contents {
         &self,
         number: &dyn Fn(usize) -> usize,
         options: &Options,
-        faces: &Faces,
+        fonts: &Fonts,
         paper: &Paper,
         missing: &mut BTreeSet<char>,
     ) -> Vec<Page> {
@@ -429,7 +429,7 @@ impl Contents {
         } / scale;
         let mut pages = vec![];
         for (index, entries) in self.pages.iter().enumerate() {
-            let mut sheet = Sheet::new(faces, missing);
+            let mut sheet = Sheet::new(fonts, missing);
             let left = paper.left(index + 1);
             // 行の向きと行の進む向きの位置を、紙面の位置に直す。
             let point = |along: f32, across: f32| {
@@ -486,26 +486,30 @@ impl Sheet<'_> {
         point: &dyn Fn(f32, f32) -> (f32, f32),
         options: &Options,
     ) -> f32 {
-        let face = 2 * usize::from(options.sans);
         let size = BODY * scale;
-        let length = label_length(self.faces, face, digits, size);
+        let length = label_length(self.fonts, digits, size);
         if options.vertical {
             // 縦書きでも横に並べる。三桁以上は、行からはみ出さない幅に縮める。
             let shrink = (size * 1.2 / length).min(1.);
             let (x, y) = point(along - BODY / 2., line);
             let y = y + BASELINE * size * shrink;
             self.label(
-                face,
                 digits,
                 x - length * shrink / 2.,
                 y,
                 size * shrink,
-                [0; 3],
+                options.text_ink(),
             );
             along - BODY
         } else {
             let (x, y) = point(along, line);
-            self.label(face, digits, x - length, y + BASELINE * size, size, [0; 3]);
+            self.label(
+                digits,
+                x - length,
+                y + BASELINE * size,
+                size,
+                options.text_ink(),
+            );
             along - length / scale
         }
     }
@@ -579,7 +583,6 @@ pub(crate) fn running_head(
             }
         }
     };
-    let face = 2 * usize::from(options.sans);
     let size = page_number_size(options);
     let y = paper.top / 2. + BASELINE * size;
     let both = at_left.is_some() && at_right.is_some();
@@ -587,7 +590,7 @@ pub(crate) fn running_head(
     for (text, right) in [(at_left, false), (at_right, true)] {
         let Some(text) = text else { continue };
         let mut text = text.to_owned();
-        while label_length(sheet.faces, face, &text, size) > room {
+        while label_length(sheet.fonts, &text, size) > room {
             let kept = text.trim_end_matches('…').chars().count().saturating_sub(1);
             if kept == 0 {
                 break;
@@ -596,19 +599,18 @@ pub(crate) fn running_head(
         }
         let left = paper.left(number);
         let x = if right {
-            left + paper.inner_width - label_length(sheet.faces, face, &text, size)
+            left + paper.inner_width - label_length(sheet.fonts, &text, size)
         } else {
             left
         };
-        sheet.label(face, &text, x, y, size, QUIET);
+        sheet.label(&text, x, y, size, QUIET);
     }
 }
 
 pub(crate) fn page_number(sheet: &mut Sheet, number: usize, options: &Options, paper: &Paper) {
-    let face = 2 * usize::from(options.sans);
     let size = page_number_size(options);
     let text = number.to_string();
-    let length = label_length(sheet.faces, face, &text, size);
+    let length = label_length(sheet.fonts, &text, size);
     let left = paper.left(number);
     let x = match (options.facing, paper.bound_left(number)) {
         (false, _) => left + (paper.inner_width - length) / 2.,
@@ -616,7 +618,7 @@ pub(crate) fn page_number(sheet: &mut Sheet, number: usize, options: &Options, p
         (true, false) => left,
     };
     let y = paper.height - options.margin_bottom * POINTS_PER_MM / 2. + BASELINE * size;
-    sheet.label(face, &text, x, y, size, [0; 3]);
+    sheet.label(&text, x, y, size, options.text_ink());
 }
 
 #[cfg(test)]

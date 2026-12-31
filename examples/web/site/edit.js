@@ -20,7 +20,7 @@ function wrappedPart(text) {
   const end = color ? text.indexOf('}', color.length) : -1;
   if (end < 0) return null;
   const name = text.slice(color.length, end);
-  return COLOR.test(name) ? { ...color, length: end + 1, style: { color: name.trim() } } : null;
+  return COLOR.test(name) || swatches.some((swatch) => swatch.name === name.trim()) ? { ...color, length: end + 1, style: { color: name.trim() } } : null;
 }
 
 /** 段落の中の文章を、書式の付いた文字の並びにする。`base` は原稿の中の始まり。 */
@@ -1158,7 +1158,7 @@ tool('page-bold', 'click', () => toggleBold());
 tool('page-color', 'change', (target) => {
   const { value } = target;
   target.value = '';
-  if (value) setStyle({ color: value === '黒' ? undefined : value });
+  if (value) setStyle({ color: value === '[]' ? undefined : value });
 });
 tool('page-undo', 'click', () => travel(-1));
 tool('page-redo', 'click', () => travel(1));

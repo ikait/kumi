@@ -1,0 +1,37 @@
+{
+  "format": "pine-template",
+  "version": 1,
+  "name": "会社の報告書",
+  "settings": {
+    "colors": [
+      { "name": "社の赤", "value": "#c8102e" }
+    ],
+    "paper": { "width": 200, "height": 250 },
+    "direction": "horizontal",
+    "columns": 1,
+    "marginTop": 25,
+    "marginBottom": 25,
+    "marginSide": 25,
+    "cover": false,
+    "contents": false,
+    "contentsDepth": 2,
+    "chapterBreaks": false,
+    "runningHead": "none",
+    "gutter": 0,
+    "pageNumbers": true,
+    "facing": false,
+    "bodyFont": "Noto Serif JP",
+    "headingFont": "gothic",
+    "latinFont": "松の検査",
+    "fontSize": 10.5,
+    "lineHeight": 1.75,
+    "justify": true,
+    "indent": true,
+    "proportional": false,
+    "hanging": false,
+    "headingColor": "#003a70",
+    "textColor": "#222222",
+    "accentColor": "#003a70",
+    "filledHeader": true
+  }
+}

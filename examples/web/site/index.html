@@ -23,6 +23,17 @@
       <button type="button" data-preset="booklet">縦書きの冊子（A5）</button>
       <button type="button" data-preset="report">横書きの報告書（A4）</button>
     </div>
+    <ul id="templates" aria-label="自分のひな形"></ul>
+    <details id="template-tools">
+      <summary>今の書式をひな形として保存</summary>
+      <div class="row">
+        <input id="template-name" type="text" maxlength="60" placeholder="ひな形の名前" aria-label="ひな形の名前">
+        <button id="template-save" type="button">保存</button>
+        <button id="template-open" type="button">ファイルから読み込む</button>
+        <input id="template-file" type="file" accept=".json,application/json" hidden>
+      </div>
+      <p class="note">用紙、書体、色などの設定を保存します。文章、題名、副題、作成者、日付は含めません。</p>
+    </details>
 
     <div class="field">
       <label for="text">文章</label>
@@ -80,7 +91,7 @@
           </select>
         </label>
         <label>段数
-          <select name="columns"><option>1</option><option>2</option><option>3</option></select>
+          <select name="columns"><option>1</option><option>2</option><option>3</option><option>4</option></select>
         </label>
         <label data-custom hidden>幅（mm）<input type="number" name="width" min="50" max="600" step="1"></label>
         <label data-custom hidden>高さ（mm）<input type="number" name="height" min="50" max="600" step="1"></label>
@@ -125,12 +136,20 @@
       <legend>文字</legend>
       <div class="grid">
         <label>本文の書体
-          <select name="family"><option value="serif">明朝</option><option value="sans">ゴシック</option></select>
+          <select name="family"><option value="mincho">明朝</option><option value="gothic">ゴシック</option></select>
         </label>
         <label>見出しの書体
-          <select name="headings"><option value="same">本文と同じ</option><option value="sans">ゴシック</option></select>
+          <select name="headings"><option value="same">本文と同じ</option><option value="mincho">明朝</option><option value="gothic">ゴシック</option></select>
         </label>
-        <label>見出しの色<input type="color" name="headingColor"></label>
+        <label>英数字の書体
+          <select name="latin"><option value="same">本文や見出しと同じ</option></select>
+        </label>
+        <div class="side"><button id="add-font" type="button">書体のファイルを追加</button></div>
+        <input id="font-file" type="file" accept=".otf,.ttf,.ttc,.otc" multiple hidden>
+      </div>
+      <ul id="fonts" aria-label="追加した書体"></ul>
+      <p class="note" id="font-note" hidden></p>
+      <div class="grid">
         <label>大きさ（pt）<input type="number" name="fontSize" min="5" max="40" step="0.5"></label>
         <label>行送り（倍）<input type="number" name="lineHeight" min="1.5" max="2.5" step="0.05"></label>
       </div>
@@ -140,7 +159,21 @@
       <label class="check"><input type="checkbox" name="hanging"> 句読点を行末にぶら下げる</label>
     </fieldset>
 
-    <p class="note">文章と画像はこのブラウザーの中だけで処理し、外部に送りません。書体には Noto Serif JP と Noto Sans JP（<a href="OFL.txt">SIL Open Font License</a>）を使っています。<a href="NOTICE.txt">ライブラリの著作権表示</a></p>
+    <fieldset>
+      <legend>色</legend>
+      <div class="grid three">
+        <label>見出し<input type="color" name="headingColor" list="swatches"></label>
+        <label>本文<input type="color" name="textColor" list="swatches"></label>
+        <label>表と箇条書き<input type="color" name="accentColor" list="swatches"></label>
+      </div>
+      <datalist id="swatches"></datalist>
+      <label class="check"><input type="checkbox" name="filledHeader"> 表の見出しの行を塗る</label>
+      <ul id="colors" aria-label="名前を付けた色"></ul>
+      <button id="add-color" type="button">会社の色などを登録</button>
+      <p class="note">登録した色は、「文字の色」から選ぶか、<code>[文字]{色の名前}</code> と書いて使います。</p>
+    </fieldset>
+
+    <p class="note">文章、画像、追加した書体はこのブラウザーの中だけで処理し、外部に送りません。初めからある書体は Noto Serif JP と Noto Sans JP（<a href="OFL.txt">SIL Open Font License</a>）です。<a href="NOTICE.txt">ライブラリの著作権表示</a></p>
   </form>
 
   <section class="preview" aria-label="紙面">
@@ -167,7 +200,7 @@
         <button id="page-bold" type="button" aria-pressed="false" disabled>太字</button>
         <select id="page-color" aria-label="文字の色" disabled>
           <option value="">文字の色</option>
-          <option>黒</option><option>赤</option><option>青</option><option>緑</option><option>橙</option><option>紫</option><option>茶</option><option>灰</option>
+          <option value="[]">本文の色</option><option>赤</option><option>青</option><option>緑</option><option>橙</option><option>紫</option><option>茶</option><option>灰</option>
         </select>
       </span>
       <span id="table-tools" hidden>
@@ -193,6 +226,7 @@
 {"worker": "worker.js", "engine": "engine.wasm", "booklet": "samples/booklet.txt", "report": "samples/report.txt",
  "fonts": ["fonts/NotoSerifJP-Regular.otf", "fonts/NotoSerifJP-Bold.otf", "fonts/NotoSansJP-Regular.otf", "fonts/NotoSansJP-Bold.otf"]}
 </script>
+<script src="look.js"></script>
 <script src="app.js"></script>
 <script src="edit.js"></script>
 </body>
