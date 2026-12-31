@@ -657,6 +657,35 @@ test('書体と色を加え、ひな形として保存し、ほかの文章に�
   expect(problems).toEqual([]);
 });
 
+test('ひな形を使うと、定型の用紙も、保存したときの設定に戻る', async ({ page }) => {
+  await ready(page);
+  await page.click('#template-tools summary');
+  for (const preset of ['booklet', 'report']) {
+    await page.click(`[data-preset=${preset}]`);
+    await page.selectOption('[name=columns]', '4');
+    await page.selectOption('[name=runningHead]', 'both');
+    await page.fill('[name=gutter]', '3');
+    await page.check('[name=facing]');
+    await settled(page);
+    const values = await page.evaluate(() => readForm());
+    await page.fill('#template-name', preset);
+    await page.click('#template-save');
+    await page.click(`[data-preset=${preset === 'booklet' ? 'report' : 'booklet'}]`);
+    await page.selectOption('[name=runningHead]', 'none');
+    await page.getByRole('button', { name: `${preset} を使う` }).click();
+    await settled(page);
+    // 文章は、ひな形に含めない。
+    expect(await page.evaluate(() => readForm())).toEqual({ ...values, text: expect.any(String) });
+    await expect(page.locator('#save')).toBeEnabled();
+  }
+  // 選択肢にない値は使わず、今の設定を残す。
+  const broken = { format: 'pine-template', version: 1, name: '壊れた', settings: { paper: 'A0', direction: '斜め', columns: 9, fontSize: '大', runningHead: 1, colors: [null, { name: '[', value: '#000000' }] } };
+  const before = await page.evaluate(() => readForm());
+  await page.setInputFiles('#template-file', { name: '壊れた.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(broken)) });
+  await settled(page);
+  expect(await page.evaluate(() => readForm())).toEqual(before);
+});
+
 test('使えない設定は理由を示し、直すと元に戻る', async ({ page }) => {
   await ready(page);
   await page.fill('[name=marginSide]', '100');

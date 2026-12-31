@@ -198,6 +198,7 @@ function showFontNote(slots) {
 // ---- 名前を付けた色
 
 let swatches = [];
+const COLOR_LIMIT = 20;
 const COLOR_NAME = /^[^[\]{}\n]{1,20}$/;
 const HEX = /^#[0-9a-f]{6}$/i;
 
@@ -292,12 +293,17 @@ function valuesOf(settings) {
   if (typeof paper === 'string' && Object.hasOwn(PAPER_SIZES, paper)) values.paper = PAPER_SIZES[paper].join('x');
   else if (paper && [paper.width, paper.height].every(Number.isFinite)) Object.assign(values, { paper: 'custom', width: `${paper.width}`, height: `${paper.height}` });
   for (const [name, current] of Object.entries(readForm())) {
+    // 用紙と色は、別の形で保存しているので、ここでは扱わない。
+    if (['text', 'paper', 'width', 'height', 'colors', ...CONTENT_SETTINGS].includes(name)) continue;
     const value = settings[RENAMED[name] ?? name];
-    if (NUMBERS.includes(name) ? Number.isFinite(value) : typeof value === typeof current && typeof value !== 'object') values[name] = NUMBERS.includes(name) ? `${value}` : value;
+    if (NUMBERS.includes(name) ? !Number.isFinite(value) : typeof value !== typeof current) continue;
+    const field = form.elements[name];
+    const choices = field instanceof RadioNodeList ? [...field].map((radio) => radio.value) : [...(field.options ?? [])].map((option) => option.value);
+    if (choices.length && !RENAMED[name] && !choices.includes(`${value}`)) continue;
+    values[name] = NUMBERS.includes(name) ? `${value}` : value;
   }
-  for (const name of ['text', ...CONTENT_SETTINGS]) delete values[name];
   if (Array.isArray(settings.colors)) {
-    values.colors = settings.colors.filter((color, index, all) => COLOR_NAME.test(color?.name) && HEX.test(color.value) && all.findIndex((other) => other?.name === color.name) === index);
+    values.colors = settings.colors.filter((color, index, all) => COLOR_NAME.test(color?.name) && HEX.test(color.value) && all.findIndex((other) => other?.name === color.name) === index).slice(0, COLOR_LIMIT);
   }
   return values;
 }
@@ -838,6 +844,7 @@ $('font-file').addEventListener('change', async ({ target }) => {
   $('add-font').disabled = false;
 });
 $('add-color').addEventListener('click', () => {
+  if (swatches.length >= COLOR_LIMIT) return showWarning(`登録できる色は ${COLOR_LIMIT} 色までです。`);
   let name = '会社の色';
   for (let i = 2; swatches.some((swatch) => swatch.name === name); i++) name = `会社の色${i}`;
   swatches.push({ name, value: '#0b5d4e' });
