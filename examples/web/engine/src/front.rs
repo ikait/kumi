@@ -235,6 +235,7 @@ pub(crate) fn cover(
         let used = piece.across * scale;
         at += if vertical { -used } else { used };
     }
+    let heads = sheet.page.glyphs.len();
     // 日付と作成者は、紙面の終わりにそろえる。
     let scale = options.font_size * 1.15 / BODY;
     let look = Look {
@@ -267,10 +268,21 @@ pub(crate) fn cover(
         };
         sheet.place(&piece.chapter, corner, scale, options);
     }
-    // 縦書きの作成者と日付は紙面の下に、横書きでは題名の後に置くので、重なり方が違う。
-    if at < if vertical { left } else { 0. } || (!vertical && at > end) {
+    // 縦書きでは、題名の下の空いたところに作成者と日付が入ることがあるので、文字どうしの重なりを調べる。
+    let (head, foot) = sheet.page.glyphs.split_at(heads);
+    let overlap = head.iter().any(|a| {
+        let near = (a.size + options.font_size) / 2.;
+        foot.iter()
+            .any(|b| (a.x - b.x).abs() < near && (a.y - b.y).abs() < near)
+    });
+    let outside = if vertical {
+        at < left || end > left + paper.inner_width
+    } else {
+        at > end
+    };
+    if outside || overlap {
         return Err(
-            "表紙の文字が紙面に収まりません。題名か副題を短くするか、余白を小さくしてください。"
+            "表紙の文字が紙面に収まりません。題名、副題、作成者、日付のどれかを短くするか、余白を小さくしてください。"
                 .into(),
         );
     }

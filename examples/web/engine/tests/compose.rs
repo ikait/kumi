@@ -528,13 +528,14 @@ fn front_matter_never_leaves_a_small_sheet() {
     for vertical in [true, false] {
         for size in [50, 70, 148] {
             for font in [8, 20, 30] {
-                for heading in ["章", &long] {
+                for (heading, author) in [("章", "作成者"), (&long, "作成者"), ("章", &long)]
+                {
                     let changes = json!({ "vertical": vertical, "contents": true, "cover": true,
                         "width": if vertical { size } else { 148 },
                         "height": if vertical { 148 } else { size },
                         "marginTop": 0, "marginBottom": 0, "marginSide": 0,
                         "fontSize": font, "lineHeight": 1.5, "title": heading,
-                        "subtitle": heading, "author": "作成者", "date": "日付" });
+                        "subtitle": heading, "author": author, "date": "日付" });
                     let options =
                         serde_json::from_value(options(&format!("## {heading}\n本文"), changes))
                             .unwrap();
