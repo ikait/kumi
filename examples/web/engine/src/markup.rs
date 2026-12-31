@@ -2,6 +2,7 @@
 
 use serde::Deserialize;
 
+use crate::chart::{Chart, Kind};
 use crate::text::latin;
 
 /// 縦書きで横に並べる、短い数字と記号。
@@ -299,6 +300,7 @@ pub enum Inset {
     Table(Table),
     /// 横に並べる画像。
     Figure(Vec<Shown>),
+    Chart(Chart),
 }
 
 /// `body` の中で、表と画像の場所を示す要素。原稿の `<` は変換するので、原稿からは書けない。
@@ -413,6 +415,48 @@ fn images(source: &str, line: &str, notation: Notation) -> Option<Vec<Shown>> {
         rest = tail.trim_start();
     }
     Some(images).filter(|images| !images.is_empty())
+}
+
+/// `[棒グラフ] 題名{width=60%}` の行を、種類、題名、幅に分ける。
+fn chart_line(line: &str) -> Option<(Kind, &str, Option<f32>)> {
+    let line = line.trim();
+    let (kind, rest) = line
+        .strip_prefix('[')
+        .and_then(|rest| rest.split_once(']'))
+        .or_else(|| line.strip_prefix('［')?.split_once('］'))?;
+    let kind = Kind::named(kind)?;
+    let sized = rest
+        .strip_suffix("%}")
+        .and_then(|rest| rest.rsplit_once("{width="))
+        .and_then(|(rest, width)| Some((rest, width.trim().parse::<f32>().ok()?)));
+    Some(match sized {
+        Some((title, width)) if width.is_finite() => {
+            (kind, title.trim(), Some(width.clamp(5., 100.) / 100.))
+        }
+        _ => (kind, rest.trim(), None),
+    })
+}
+
+fn chart(
+    (kind, title, width): (Kind, &str, Option<f32>),
+    source: &str,
+    mut rows: Vec<Vec<Cell>>,
+    notation: Notation,
+    place: Place,
+) -> Chart {
+    let ruled = rows.get(1).is_some_and(|cells| alignment(cells).is_some());
+    if ruled {
+        rows.remove(1);
+    }
+    let mut out = Out::new(source);
+    inlines(&mut out, title, notation);
+    let cells = |row: &Vec<Cell>| -> Vec<_> {
+        let bare = |cell: &Cell| bare(&cell.text, notation.colors);
+        row.iter().map(bare).collect()
+    };
+    let rows = rows.iter().map(cells).collect();
+    let name = bare(title, notation.colors);
+    Chart::new(kind, out.text, name, width, rows, ruled, place)
 }
 
 fn table(mut lines: Vec<Vec<Cell>>, notation: Notation) -> Table {
@@ -813,6 +857,34 @@ pub fn parse(text: &str, reading: &Reading) -> Document {
             body.push_str(&inset_mark(insets.len()));
             insets.push(Inset::Table(table(rows, notation)));
             continue;
+        }
+        // 続く行が表でなければ、書いた文字のまま段落にする。
+        if let Some(found) = chart_line(line) {
+            let mut rows = vec![];
+            let mut end = 0;
+            let mut ahead = lines.clone();
+            while ahead.next_if(|line| line.trim().is_empty()).is_some() {}
+            if ahead
+                .peek()
+                .is_some_and(|line| table_cells(line, 0).is_some())
+            {
+                lines = ahead;
+            }
+            while let Some(row) = lines
+                .peek()
+                .and_then(|line| table_cells(line, offset(text, line)))
+            {
+                rows.push(row);
+                end = lines
+                    .next()
+                    .map_or(end, |line| offset(text, line) + line.len());
+            }
+            if !rows.is_empty() {
+                let place = (offset(text, line) as u32, end as u32);
+                body.push_str(&inset_mark(insets.len()));
+                insets.push(Inset::Chart(chart(found, text, rows, notation, place)));
+                continue;
+            }
         }
         if let Some(images) = images(text, line, notation) {
             body.push_str(&inset_mark(insets.len()));

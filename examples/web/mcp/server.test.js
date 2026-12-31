@@ -196,6 +196,21 @@ test('利用者の書体、色、ひな形を使う', async () => {
   await refused('create_document', { name: '別の資料', template: 'ない', text }, /ひな形はありません/);
 });
 
+test('表の数値をグラフにし、読めないグラフを知らせる', async () => {
+  const rows = '| 月 | 本館 | 分館 |\n|---|--:|--:|\n| 4月 | 1,200 | 800 |\n| 5月 | 1,500 | 700 |';
+  const kinds = ['棒グラフ', '横棒グラフ', '積み上げ棒グラフ', '折れ線グラフ'];
+  const text = kinds.map((kind) => `[${kind}]{width=60%}\n\n${rows}`).join('\n');
+  const { issues } = await value('create_document', { name: 'グラフ', template: 'report', text });
+  assert.deepEqual(issues.filter(({ kind }) => kind !== 'short_last_page'), []);
+  const { path } = await value('export_pdf', { name: 'グラフ' });
+  assert.match(execFileSync('pdftotext', [path, '-']).toString(), /1,500/);
+
+  const bad = await value('create_document', { name: '直すグラフ', template: 'report', text: `[円グラフ] 比べる\n${rows}\n| 合計 | 未定 | 10 |\n本文\n[レーダーチャート] 使えない\n${rows}` });
+  assert.deepEqual(bad.issues.map(({ kind }) => kind).filter((kind) => kind !== 'short_last_page').sort(), ['broken_chart', 'extra_columns', 'not_a_number', 'total_slice']);
+  const alone = await value('create_document', { name: '表のないグラフ', template: 'report', text: '[棒グラフ] 題名\n本文' });
+  assert.equal(alone.issues[0].kind, 'broken_chart');
+});
+
 test('使えない指定は理由を示し、ファイルを変えない', async () => {
   const name = '確認';
   await call('create_document', { name, template: 'booklet', text: '春。春。' });

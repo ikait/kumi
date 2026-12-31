@@ -9,12 +9,12 @@ use krilla::geom::{PathBuilder, Point, Rect, Transform};
 use krilla::metadata::Metadata;
 use krilla::outline::{Outline, OutlineNode};
 use krilla::page::{NumberingStyle, PageLabel, PageSettings};
-use krilla::paint::Fill;
+use krilla::paint::{Fill, LineCap, LineJoin, Stroke};
 use krilla::surface::Surface;
 use krilla::text::{Font, GlyphId, KrillaGlyph, Tag};
 use krilla::{Data, Document};
 
-use crate::compose::{Composed, Landmark, Placed};
+use crate::compose::{Composed, Landmark, Placed, Shape, Step};
 use crate::picture::Pictures;
 use crate::text::{Faces, FACES};
 
@@ -39,6 +39,34 @@ fn follows(before: &Placed, after: &Placed, vertical: bool) -> bool {
 }
 
 /// 続く字形を一つの命令にまとめる。位置は送りで表すので、一字ずつ置いた場合と変わらない。
+fn paint(surface: &mut Surface, shape: &Shape) {
+    let [red, green, blue] = shape.color;
+    let color = rgb::Color::new(red, green, blue);
+    surface.set_fill(shape.stroke.is_none().then(|| Fill {
+        paint: color.into(),
+        ..Fill::default()
+    }));
+    surface.set_stroke(shape.stroke.map(|width| Stroke {
+        paint: color.into(),
+        width,
+        line_cap: LineCap::Round,
+        line_join: LineJoin::Round,
+        ..Stroke::default()
+    }));
+    let mut path = PathBuilder::new();
+    for step in &shape.steps {
+        match *step {
+            Step::Move(x, y) => path.move_to(x, y),
+            Step::Line(x, y) => path.line_to(x, y),
+            Step::Curve([a, b, c, d, x, y]) => path.cubic_to(a, b, c, d, x, y),
+            Step::Close => path.close(),
+        }
+    }
+    if let Some(path) = path.finish() {
+        surface.draw_path(&path);
+    }
+}
+
 fn draw(surface: &mut Surface<'_>, glyphs: &[Placed], font: &Font, vertical: bool) {
     let Some(first) = glyphs.first() else { return };
     let mut text = String::new();
@@ -154,6 +182,10 @@ pub fn write(
                 }
             }
         }
+        for shape in &content.shapes {
+            paint(&mut surface, shape);
+        }
+        surface.set_stroke(None);
         // 縦に続く字形と横に続く字形が混ざるので、縦書きでも縦中横とページ番号は横にまとめる。
         let mut rest = content.glyphs.as_slice();
         while let Some(first) = rest.first() {

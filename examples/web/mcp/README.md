@@ -51,6 +51,7 @@ claude mcp add pine -- node "$PWD/dist/mcp/server.js" "$HOME/Documents/Pine"
 - 見つからない画像と、印刷には粗い画像
 - 行に収まらない文字
 - 列が狭く、語の途中で改行した表
+- 数値として読めないセル、多すぎる項目や系列、収まらない名前など、読みにくいグラフ
 - 段の最後に残り、本文と離れた見出し
 - 題名のない表紙と、見出しがなく付けられない目次
 - わずかしか埋まっていない最後のページ
@@ -67,7 +68,7 @@ scripts/build-web-mcp.sh
 npm --prefix examples/web/mcp test
 ```
 
-`dist/mcp` にサーバー、`dist/pine.mcpb` に Claude Desktop 用のファイル（約19 MB）ができる。検査では、ビルドしたサーバーに MCP のクライアントからつなぎ、文書の作成、修正、表と画像の追加、表紙と目次、紙面の画像、PDF、使えない指定への応答を確かめる。
+`dist/mcp` にサーバー、`dist/pine.mcpb` に Claude Desktop 用のファイル（約19 MB）ができる。検査では、ビルドしたサーバーに MCP のクライアントからつなぎ、文書の作成、修正、表、グラフ、画像の追加、表紙と目次、紙面の画像、PDF、使えない指定への応答を確かめる。
 
 ## 制約
 

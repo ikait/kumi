@@ -679,6 +679,12 @@ function draw(canvas, page, cssWidth) {
     context.fillStyle = color;
     context.fillRect(x, y, width, height);
   }
+  context.lineCap = context.lineJoin = 'round';
+  for (const [outline, color, stroke] of page.shapes) {
+    context.fillStyle = context.strokeStyle = color;
+    context.lineWidth = stroke;
+    context[stroke ? 'stroke' : 'fill'](new Path2D(outline));
+  }
   context.fillStyle = '#000';
   const { glyphs, colors } = page;
   let nextColor = 0;

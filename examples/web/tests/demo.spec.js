@@ -564,6 +564,84 @@ test('紙面の画像を選び、端を動かして大きさを変える', async
   expect(problems).toEqual([]);
 });
 
+test('グラフを加えて数値を直し、紙面の上でも選んで変える', async ({ page }, info) => {
+  const problems = await ready(page);
+  const text = page.locator('#text');
+  for (const preset of ['booklet', 'report']) {
+    await page.click(`[data-preset=${preset}]`);
+    await page.fill('#text', '前の文章。');
+    await page.click('#add-chart');
+    await page.fill('#chart-title', '来館者（人）');
+    await page.selectOption('#chart-kind', '折れ線グラフ');
+    await page.locator('#chart-grid input').nth(2).focus();
+    // 表計算ソフトからの貼り付け。
+    await page.evaluate(() => {
+      const data = new DataTransfer();
+      data.setData('text/plain', '4月\t1,200\t80\r\n5月\t1,500\t未定\r\n6月\t900\ta|b\r\n');
+      document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    await expect(page.locator('#chart-note')).toContainText('「未定」「a|b」');
+    await page.getByLabel('2行目の系列2').fill('95');
+    await page.getByLabel('3行目を消す').click();
+    await expect(page.locator('#chart-note')).toBeHidden();
+    const chart = '[折れ線グラフ] 来館者（人）\n| 項目 | 数 |  |\n|---|--:|--:|\n| 4月 | 1,200 | 80 |\n| 5月 | 1,500 | 95 |';
+    await expect(text).toHaveValue(`前の文章。\n${chart}`);
+    await page.click('#chart-close');
+    await settled(page);
+    await expect(page.locator('.picked')).toBeVisible();
+
+    // 開いてから閉じるまでは、一回で取り消す。
+    await page.click('#page-undo');
+    await expect(text).toHaveValue(/^前の文章。\n\[棒グラフ\]\n[^]*三つ目 \| 25 \|$/);
+    await page.click('#page-redo');
+    await expect(text).toHaveValue(`前の文章。\n${chart}`);
+    await settled(page);
+
+    // 題名は紙面の上で直せる。改行すると、グラフの次に段落ができる。
+    await page.evaluate(() => { startEditing(); select($('text').value.indexOf('（人）')); });
+    await page.keyboard.type('の数');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('後の文章。');
+    const renamed = chart.replace('来館者（', '来館者の数（');
+    await expect(text).toHaveValue(`前の文章。\n${renamed}\n後の文章。`);
+
+    // 次の段落の先頭で消すと、グラフを選ぶ。
+    await page.evaluate(() => select($('text').value.indexOf('後の')));
+    await page.keyboard.press('Backspace');
+    await settled(page);
+    await page.keyboard.press('ArrowDown');
+    await expect(text).toHaveValue(/（人）\{width=\d+%\}\n/);
+    await settled(page);
+    const { file } = await savePdf(page, info);
+    expect(execFileSync('pdftotext', [file, '-']).toString()).toContain('1,500');
+    expect((await inkDifference(page, file, info)).difference).toBeLessThan(0.2);
+    await page.evaluate(() => { startEditing(); pick($('text').value.indexOf('[折れ線')); });
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#chart')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await settled(page);
+    await page.click('#chart-remove');
+    await expect(text).toHaveValue('前の文章。\n後の文章。');
+  }
+
+  // 表の中で押すと、表を残して、同じ数値のグラフを加える。
+  const table = '| 品名 | 数 |\n|---|--:|\n| 本 | 3 |';
+  await page.fill('#text', `${table}\n終わり`);
+  await page.evaluate(() => $('text').setSelectionRange(4, 4));
+  await page.click('#add-chart');
+  await page.click('#chart-close');
+  await expect(text).toHaveValue(`${table}\n[棒グラフ]\n${table}\n終わり`);
+  await settled(page);
+
+  // グラフをまたいで選んだ文字を消すと、グラフも消える。
+  await page.fill('#text', `始めの文章\n[円グラフ] 題名\n${table}\n終わりの文章`);
+  await settled(page);
+  await page.evaluate(() => { startEditing(); select(3, $('text').value.length - 2); });
+  await page.keyboard.press('Delete');
+  await expect(text).toHaveValue('始めの文章');
+  expect(problems).toEqual([]);
+});
+
 const LATIN_FONT = path.join(root, 'examples/web/engine/tests/fonts/PineTest.ttf');
 const SERIF_FONT = path.join(root, 'dist/web/fonts/NotoSerifJP-Regular.otf');
 

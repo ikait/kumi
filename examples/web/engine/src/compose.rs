@@ -12,6 +12,7 @@ use pine_core::style::{ResolvedStyle, WritingMode};
 use serde::Deserialize;
 
 use crate::block::Blocks;
+use crate::chart::Trouble;
 use crate::front::{self, Contents};
 use crate::markup::{self, Align, Notation, Place, Reading, Section, Swatch};
 use crate::picture::Pictures;
@@ -150,7 +151,7 @@ impl Options {
         }
     }
 
-    fn color(&self, value: &Option<String>) -> [u8; 3] {
+    pub(crate) fn color(&self, value: &Option<String>) -> [u8; 3] {
         let hex = value
             .as_deref()
             .and_then(|name| self.notation().color(name));
@@ -202,6 +203,42 @@ pub struct PlacedImage {
     /// 原稿の中の記述と、大きさを 100% にしたときの幅。
     pub place: Place,
     pub full: f32,
+    /// 画像ではなく、原稿の数値から描いたグラフ。中身は `Page` の図形と文字にある。
+    pub chart: bool,
+}
+
+/// 図形の輪郭の一区切り。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Step {
+    Move(f32, f32),
+    Line(f32, f32),
+    /// 二つの制御点と終点。
+    Curve([f32; 6]),
+    Close,
+}
+
+/// 塗りつぶすか、線で描く図形。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shape {
+    pub steps: Vec<Step>,
+    pub color: [u8; 3],
+    /// 線の太さ。塗りつぶすときは None とする。
+    pub stroke: Option<f32>,
+}
+
+impl Shape {
+    /// SVG と Canvas が読む形で書いた輪郭。
+    pub fn outline(&self) -> String {
+        let steps = self.steps.iter().map(|step| match step {
+            Step::Move(x, y) => format!("M{x:.2} {y:.2}"),
+            Step::Line(x, y) => format!("L{x:.2} {y:.2}"),
+            Step::Curve([a, b, c, d, x, y]) => {
+                format!("C{a:.2} {b:.2} {c:.2} {d:.2} {x:.2} {y:.2}")
+            }
+            Step::Close => "Z".into(),
+        });
+        steps.collect()
+    }
 }
 
 #[derive(Debug, Default)]
@@ -209,7 +246,11 @@ pub struct Page {
     pub glyphs: Vec<Placed>,
     /// 塗りつぶす線。左、上、幅、高さと、色。
     pub rules: Vec<([f32; 4], [u8; 3])>,
+    /// 線より手前、文字より奥に描く図形。
+    pub shapes: Vec<Shape>,
     pub images: Vec<PlacedImage>,
+    /// グラフの直したほうがよい点。
+    pub troubles: Vec<Trouble>,
     /// 本文が占める割合。0 から 1。
     pub fill: f32,
     /// 行の幅に収まらない文字。
@@ -260,7 +301,7 @@ impl Composed {
     pub fn missing_images(&self) -> Vec<&str> {
         let images = self.pages.iter().flat_map(|page| &page.images);
         let mut names: Vec<_> = images
-            .filter(|image| image.key.is_none())
+            .filter(|image| image.key.is_none() && !image.chart)
             .map(|image| image.name.as_str())
             .collect();
         names.dedup();
@@ -686,7 +727,7 @@ impl Sheet<'_> {
     /// 画像を置く。見つからない画像の場所は、枠の線で示す。
     pub fn picture(&mut self, image: PlacedImage) {
         let [x, y, width, height] = image.rect;
-        if image.key.is_none() {
+        if image.key.is_none() && !image.chart {
             let edges = [
                 [x, y, width, RULE],
                 [x, y + height - RULE, width, RULE],

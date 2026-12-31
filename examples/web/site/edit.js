@@ -112,6 +112,9 @@ const HEADING = /^(#{1,3})[ 　]/;
 const ITEM = /^([ \t　]*)(?:([-*+])|(\d{1,3})([.)])) /;
 const IMAGE = /!\[(.*?)\]\((.*?)\)(?:\{width=\s*([\d.]+)\s*%\})?/g;
 
+const CHART = /^\s*(?:\[\s*(棒グラフ|横棒グラフ|積み上げ棒グラフ|折れ線グラフ|円グラフ)\s*\]|［\s*(棒グラフ|横棒グラフ|積み上げ棒グラフ|折れ線グラフ|円グラフ)\s*］)[ \t　]*/;
+const CHART_WIDTH = /\{width=\s*([\d.]+)\s*%\}\s*$/;
+
 const isTableRow = (raw) => {
   const row = raw.trim();
   return row.length > 2 && row.startsWith('|') && row.endsWith('|') && !row.endsWith('\\|');
@@ -122,6 +125,34 @@ function isSecondRow(text, from) {
   const previous = (end) => (end < 0 ? '' : text.slice(end ? text.lastIndexOf('\n', end - 1) + 1 : 0, end));
   const first = previous(from - 1);
   return isTableRow(first) && !isTableRow(previous(from - 2 - first.length));
+}
+
+const rawAt = (text, at) => {
+  const from = (at ? text.lastIndexOf('\n', at - 1) : -1) + 1;
+  const next = text.indexOf('\n', at);
+  const to = next < 0 ? text.length : next;
+  return { from, to, raw: text.slice(from, to) };
+};
+
+/** `at` のある行が、グラフの指定か、その数値の表に含まれるとき、グラフの範囲を返す。 */
+function chartAt(text, at) {
+  let line = rawAt(text, at);
+  const up = () => { line = line.from ? rawAt(text, line.from - 1) : null; };
+  if (!CHART.test(line.raw)) {
+    if (!isTableRow(line.raw)) return null;
+    while (line && isTableRow(line.raw)) up();
+    while (line && !line.raw.trim()) up();
+    if (!line || !CHART.test(line.raw)) return null;
+  }
+  const head = line;
+  const rows = [];
+  // 指定と表の間の空の行は、ほかの空の行と同じように無視する。
+  while (line.to < text.length) {
+    line = rawAt(text, line.to + 1);
+    if (isTableRow(line.raw)) rows.push(line);
+    else if (rows.length || line.raw.trim()) break;
+  }
+  return rows.length ? { from: head.from, to: rows.at(-1).to, head, rows } : null;
 }
 
 /** `at` を含む行の、種類と、編集できる部分を求める。 */
@@ -143,6 +174,14 @@ function lineAt(text, at) {
   } else if (item) {
     Object.assign(line, { kind: item[2] ? 'bullet' : 'number', prefix: item[0] });
     block(item[0].length, raw.length);
+  } else if (CHART.test(raw) && chartAt(text, from)) {
+    line.kind = 'chart';
+    const start = raw.match(CHART)[0].length;
+    const end = raw.replace(CHART_WIDTH, '').trimEnd().length;
+    block(start, Math.max(start, end));
+  } else if (isTableRow(raw) && chartAt(text, from)) {
+    // グラフの数値は紙面にそのまま出ないので、紙面の上では編集しない。
+    line.kind = 'data';
   } else if (isTableRow(raw)) {
     line.kind = /^\|(\s*:*-+:*\s*\|)+$/.test(trimmed) && isSecondRow(text, from) ? 'rule' : 'table';
     // 列のそろえ方を示す行は、紙面に出ない。
@@ -167,7 +206,7 @@ function lineAt(text, at) {
   return line;
 }
 
-const isPlain = ({ line }) => !['table', 'rule', 'image'].includes(line.kind);
+const isPlain = ({ line }) => !['table', 'rule', 'image', 'chart'].includes(line.kind);
 
 function blockAt(text, at) {
   const { blocks } = lineAt(text, at);
@@ -433,6 +472,7 @@ function erase() {
   // 表や画像にまたがるときは、一部だけを選んだ表の枠を残して、中の文字を消す。
   const covered = ({ blocks }) => blocks.every((block) => block.from >= start && block.to <= end);
   const keeps = (line) => {
+    if (line.kind === 'data') return [first, last].some((block) => block.line.from === chartAt(text, line.from).from);
     if (!['table', 'rule'].includes(line.kind)) return line.from === first.line.from || line.from === last.line.from;
     const table = tableLines(text, line);
     const inside = [first, last].every((block) => table.some(({ from }) => from === block.line.from));
@@ -525,6 +565,10 @@ function breakLine() {
   if (tableAt()) return moveCell(1, 'row');
   const current = lineAt($('text').value, $('text').selectionEnd);
   if (current.kind === 'image') return applyEdit(current.to, current.to, '\n', current.to + 1);
+  if (current.kind === 'chart') {
+    const { to } = chartAt($('text').value, current.from);
+    return applyEdit(to, to, '\n', to + 1);
+  }
   eraseToReplace();
   const text = $('text').value;
   const at = $('text').selectionStart;
@@ -550,7 +594,7 @@ function breakLine() {
 
 /** 前か後ろの一文字を消す。段落の端では、隣の段落とつなげる。 */
 function remove(direction) {
-  if (picked) return removeImage();
+  if (picked) return removePicked();
   const { start, end } = selection();
   if (start !== end) return erase();
   const text = $('text').value;
@@ -587,6 +631,7 @@ function remove(direction) {
     return;
   }
   if (other.kind === 'image') return pick(other.blocks[0].image[0]);
+  if (other.kind === 'chart' || other.kind === 'data') return pick(chartAt(text, other.from).from);
   if (!other.blocks.length || !isPlain(other.blocks[0])) return;
   // 表紙に移した題名のように、本文に出ていない段落とはつなげない。
   const near = spots[spotAfter(other.from)];
@@ -781,7 +826,7 @@ function pick(start) {
 /** 選んだ画像の、紙面での場所と原稿の記述。 */
 function pickedFrame() {
   for (const [page, { frames }] of sheet.pages.entries()) {
-    for (const [start, end, rect, full] of frames) if (start === picked.start) return { page, start, end, rect, full };
+    for (const [start, end, rect, full, troubles] of frames) if (start === picked.start) return { page, start, end, rect, full, troubles, chart: Boolean(troubles) };
   }
   return null;
 }
@@ -813,16 +858,17 @@ function resizeImage(event, handle, element, { page, rect, full }) {
     percent = clampWidth(Math.abs(at - x - width / 2) * 2 / full * 100);
     const scale = percent / 100 * full / width;
     place(element, [x + width / 2 * (1 - scale), sheet.vertical ? y + height / 2 * (1 - scale) : y, width * scale, height * scale]);
-    $('image-width').value = percent;
+    $('image-width').value = $('chart-width').value = percent;
   };
   handle.onpointerup = () => {
     handle.onpointermove = handle.onpointerup = null;
-    if (percent !== null) changeImage({ width: percent });
+    if (percent !== null) resizePicked(percent);
   };
 }
 
 const readImageMark = ({ start, end }) => [...$('text').value.slice(start, end).matchAll(IMAGE)][0] ?? [];
-const imageWidth = (frame) => clampWidth(readImageMark(frame)[3] ?? frame.rect[2] / frame.full * 100);
+const widthMark = (frame) => (frame.chart ? rawAt($('text').value, frame.start).raw.match(CHART_WIDTH)?.[1] : readImageMark(frame)[3]);
+const imageWidth = (frame) => clampWidth(widthMark(frame) ?? frame.rect[2] / frame.full * 100);
 const clampWidth = (percent) => Math.min(100, Math.max(5, Math.round(percent)));
 
 function changeImage({ width, caption }) {
@@ -836,6 +882,25 @@ function changeImage({ width, caption }) {
   pick(frame.start);
 }
 
+function resizePicked(width) {
+  const frame = picked && pickedFrame();
+  if (!frame?.chart) return changeImage({ width });
+  const { from, to, raw } = rawAt($('text').value, frame.start);
+  applyEdit(from, to, `${raw.replace(CHART_WIDTH, '').trimEnd()}{width=${width}%}`, from);
+  pick(from);
+}
+
+function removePicked() {
+  const frame = pickedFrame();
+  if (!frame?.chart) return removeImage();
+  const text = $('text').value;
+  const { from, to } = chartAt(text, frame.start);
+  picked = null;
+  // 前後のどちらかの改行も一緒に消す。
+  if (to < text.length) applyEdit(from, to + 1, '', from);
+  else applyEdit(Math.max(from - 1, 0), to, '', Math.max(from - 1, 0));
+}
+
 function removeImage() {
   const text = $('text').value;
   const frame = pickedFrame();
@@ -846,6 +911,164 @@ function removeImage() {
   const last = line.to === text.length;
   applyEdit(last ? Math.max(line.from - 1, 0) : line.from, last ? line.to : line.to + 1, '', last ? Math.max(line.from - 1, 0) : line.from);
 }
+
+// ---- グラフ
+
+/** 開いているグラフの、原稿の中の範囲。 */
+let charted = null;
+
+const cellText = (text) => text.replace(/\s*\n\s*/g, ' ').trim();
+const chartCells = () => [...$('chart-grid').querySelectorAll('tr[data-row]')].map((row) => [...row.querySelectorAll('input')]);
+
+function openChart(at) {
+  const text = $('text').value;
+  const chart = chartAt(text, at);
+  if (!chart) return;
+  const { head, rows } = chart;
+  const [mark, kind, wide] = head.raw.match(CHART);
+  $('chart-kind').value = kind ?? wide;
+  $('chart-title').value = head.raw.slice(mark.length).replace(CHART_WIDTH, '').trim();
+  const cells = rows.map(({ raw, from }) => cellsOf({ raw, from }).map((cell) => cell.trim().replaceAll('\\|', '|')));
+  const ruled = cells.length > 1 && cells[1].every((cell) => /^:*-+:*$/.test(cell));
+  if (ruled) cells.splice(1, 1);
+  // 見出しのない表には、系列の名前を書く行を加える。
+  else if (cells[0].slice(1).some((cell) => /\d/.test(cell))) cells.unshift(cells[0].map(() => ''));
+  charted = { from: chart.from, to: chart.to };
+  // 開いてから閉じるまでの変更を、一回で取り消せるようにする。
+  past.kind = null;
+  past.converting = {};
+  showCells(cells);
+  showChartNote();
+  $('chart').showModal();
+  $('chart-title').focus();
+}
+
+function showCells(cells, focus) {
+  const columns = Math.max(2, ...cells.map((row) => row.length));
+  while (cells.length < 2) cells.push([]);
+  const count = cells.length;
+  const table = document.createElement('table');
+  const drop = (label, action) => {
+    const button = Object.assign(document.createElement('button'), { type: 'button', textContent: '×' });
+    button.setAttribute('aria-label', label);
+    button.addEventListener('click', action);
+    return button;
+  };
+  cells.forEach((cells, row) => {
+    const line = table.insertRow();
+    line.dataset.row = row;
+    for (let column = 0; column < columns; column++) {
+      const input = Object.assign(document.createElement('input'), { type: 'text', value: cells[column] ?? '' });
+      const name = column ? `系列${column}` : '項目';
+      input.setAttribute('aria-label', row ? `${row}行目の${name}` : `${name}の名前`);
+      if (!row || !column) input.className = 'name';
+      input.placeholder = row ? '' : column ? name : '';
+      line.insertCell().append(input);
+    }
+    if (row && count > 2) line.insertCell().append(drop(`${row}行目を消す`, () => editCells((cells) => cells.splice(row, 1))));
+  });
+  if (columns > 2) {
+    const line = table.insertRow();
+    line.insertCell();
+    for (let column = 1; column < columns; column++) line.insertCell().append(drop(`系列${column}を消す`, () => editCells((cells) => cells.forEach((row) => row.splice(column, 1)))));
+  }
+  $('chart-grid').replaceChildren(table);
+  if (focus) chartCells()[focus[0]]?.[focus[1]]?.focus();
+}
+
+function editCells(change, focus = [0, 0]) {
+  const cells = chartCells().map((row) => row.map(({ value }) => value));
+  change(cells);
+  showCells(cells, focus);
+  writeChart();
+}
+
+/** 入力した内容を原稿に書く。 */
+function writeChart() {
+  const text = $('text').value;
+  const width = rawAt(text, charted.from).raw.match(CHART_WIDTH)?.[0].trim() ?? '';
+  const line = (cells) => `|${cells.map((cell) => ` ${cellText(cell).replaceAll('|', '\\|')} `).join('|')}|`;
+  const [names, ...rows] = chartCells().map((row) => row.map(({ value }) => value));
+  const lines = [`[${$('chart-kind').value}] ${cellText($('chart-title').value)}${width}`.trim(), line(names), `|${names.map((_, column) => (column ? '--:' : '---')).join('|')}|`, ...rows.map(line)];
+  const added = lines.join('\n');
+  $('text').setRangeText(added, charted.from, charted.to);
+  charted.to = charted.from + added.length;
+  $('text').setSelectionRange(charted.from, charted.from);
+  followText();
+  changed(150);
+}
+
+function showChartNote() {
+  if (!sheet || !charted) return;
+  picked = { start: charted.from };
+  const frame = pickedFrame();
+  picked = null;
+  $('chart-note').textContent = frame?.troubles?.join('\n') ?? '';
+  $('chart-note').hidden = !frame?.troubles?.length;
+  if (!frame || charted.shown) return;
+  // 直しながら見えるように、グラフのあるところを一度だけ出す。
+  charted.shown = true;
+  const element = overlay(frame.page, 'picked', frame.rect);
+  element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  element.remove();
+}
+
+$('chart').addEventListener('input', writeChart);
+$('chart').addEventListener('close', () => {
+  const { from } = charted;
+  charted = null;
+  setTimeout(() => {
+    past.converting = past.kind = null;
+    startEditing();
+    pick(from);
+  });
+});
+$('chart-close').addEventListener('click', () => $('chart').close());
+for (const button of $('chart').querySelectorAll('[data-grow]')) {
+  button.addEventListener('click', () => {
+    const cells = chartCells();
+    if (button.dataset.grow === 'row') editCells((cells) => cells.push([]), [cells.length, 0]);
+    else editCells((cells) => cells.forEach((row) => row.push('')), [0, cells[0].length]);
+  });
+}
+$('chart-grid').addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
+  if (event.target.tagName !== 'INPUT') return;
+  event.preventDefault();
+  const cells = chartCells();
+  const row = cells.findIndex((row) => row.includes(event.target));
+  const column = cells[row].indexOf(event.target);
+  if (row + 1 < cells.length) cells[row + 1][column].select();
+  else editCells((cells) => cells.push([]), [row + 1, 0]);
+});
+$('chart-grid').addEventListener('paste', (event) => {
+  const text = event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+  if (!/[\t\n]/.test(text)) return;
+  event.preventDefault();
+  const cells = chartCells();
+  const row = cells.findIndex((row) => row.includes(event.target));
+  const column = cells[row].indexOf(event.target);
+  editCells((cells) => {
+    text.split('\n').forEach((line, i) => line.split('\t').forEach((value, j) => {
+      (cells[row + i] ??= [])[column + j] = value;
+    }));
+    for (const row of cells) for (let i = 0; i < row.length; i++) row[i] ??= '';
+  }, [row, column]);
+});
+
+/** カーソルのあるグラフを開く。表の中では、その表からグラフを作る。どちらでもなければ、見本の数値で始める。 */
+$('add-chart').addEventListener('click', () => {
+  const text = $('text').value;
+  const at = $('text').selectionEnd;
+  if (chartAt(text, at)) return openChart(at);
+  const line = lineAt(text, at);
+  const inside = line.kind === 'table' || line.kind === 'rule';
+  const rows = inside ? tableLines(text, line).map(({ raw }) => raw).join('\n') : '| 項目 | 数 |\n|---|--:|\n| 一つ目 | 30 |\n| 二つ目 | 45 |\n| 三つ目 | 25 |';
+  if (inside) $('text').setSelectionRange(tableLines(text, line).at(-1).to, tableLines(text, line).at(-1).to);
+  const start = rawAt(text, $('text').selectionEnd).to;
+  insertLines(`[棒グラフ]\n${rows}`);
+  openChart(start ? start + 1 : 0);
+});
 
 // ---- 移動
 
@@ -972,6 +1195,8 @@ $('pages').addEventListener('mousedown', (event) => {
   if (!page || !sheet || event.button || event.target.closest('button')) return;
   event.preventDefault();
   if (event.detail > 1) {
+    const frame = editing && picked && pickedFrame();
+    if (frame?.chart) return openChart(frame.start);
     const found = hit(Number(page.dataset.index), ...toPoints(event, page));
     if (found && editing && !picked) selectAround(found.at, event.detail > 2);
     return;
@@ -1093,10 +1318,10 @@ typing.addEventListener('keydown', (event) => {
     const resize = { ArrowUp: 5, ArrowRight: 5, ArrowDown: -5, ArrowLeft: -5 }[key];
     if (resize) {
       const frame = pickedFrame();
-      if (frame) done(() => changeImage({ width: clampWidth(imageWidth(frame) + resize) }));
+      if (frame) done(() => resizePicked(clampWidth(imageWidth(frame) + resize)));
       return;
     }
-    if (key === 'Enter') return done(() => $('image-caption').focus());
+    if (key === 'Enter') return done(() => (pickedFrame()?.chart ? openChart(picked.start) : $('image-caption').focus()));
   }
   const [previous, next, before, after] = sheet?.vertical
     ? ['ArrowUp', 'ArrowDown', 'ArrowRight', 'ArrowLeft']
@@ -1123,7 +1348,8 @@ function showTools() {
   const frame = active && picked ? pickedFrame() : null;
   const table = active && !picked ? tableAt() : null;
   $('text-tools').hidden = Boolean(picked && active);
-  $('image-tools').hidden = !(picked && active);
+  $('image-tools').hidden = !(picked && active) || Boolean(frame?.chart);
+  $('chart-tools').hidden = !frame?.chart;
   $('table-tools').hidden = !table;
   $('page-hint').hidden = active;
   for (const field of $('text-tools').querySelectorAll('select, button')) field.disabled = !active;
@@ -1131,7 +1357,7 @@ function showTools() {
   $('page-redo').disabled = past.now >= past.texts.length - 1;
   if (frame) {
     if (document.activeElement !== $('image-caption')) $('image-caption').value = readImageMark(frame)[1] ?? '';
-    if (document.activeElement !== $('image-width')) $('image-width').value = imageWidth(frame);
+    for (const field of [$('image-width'), $('chart-width')]) if (document.activeElement !== field) field.value = imageWidth(frame);
   }
   if (!active || picked) return;
   const line = lineAt($('text').value, $('text').selectionEnd);
@@ -1163,6 +1389,9 @@ tool('page-color', 'change', (target) => {
 tool('page-undo', 'click', () => travel(-1));
 tool('page-redo', 'click', () => travel(1));
 tool('image-width', 'change', ({ value }) => changeImage({ width: clampWidth(Number(value) || 100) }));
+tool('chart-width', 'change', ({ value }) => resizePicked(clampWidth(Number(value) || 100)));
+tool('chart-remove', 'click', removePicked);
+$('chart-edit').addEventListener('click', () => openChart(picked.start));
 tool('image-caption', 'change', ({ value }) => changeImage({ caption: value.trim() }));
 tool('image-remove', 'click', removeImage);
 $('image-caption').addEventListener('keydown', (event) => {
@@ -1175,6 +1404,7 @@ function sheetChanged() {
   if (sheet) readSpots();
   showSelection(revealing);
   revealing = false;
+  if (charted) showChartNote();
 }
 
 /** 書きかけの空の行にカーソルがあるとき、その行にも場所を取るよう、カーソルの位置を返す。 */

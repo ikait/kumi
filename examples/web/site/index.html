@@ -48,6 +48,7 @@
         <button data-list="number" type="button">番号付き</button>
         <button id="add-image" type="button">画像</button>
         <button id="add-table" type="button">表</button>
+        <button id="add-chart" type="button">グラフ</button>
         <button id="add-break" type="button">改ページ</button>
         <input id="image-file" type="file" accept="image/*" multiple hidden>
       </div>
@@ -64,6 +65,7 @@
           <dt><code>- 項目</code></dt><dd>箇条書き。先頭に半角の空白を2つずつ加えると、入れ子になる</dd>
           <dt><code>1. 項目</code></dt><dd>番号付きの箇条書き</dd>
           <dt><code>| 品名 | 数 |</code></dt><dd>表の行。二行目を <code>|---|--:|</code> にすると、一行目が見出しになる。<code>--:</code> は右ぞろえ、<code>:-:</code> は中央ぞろえ</dd>
+          <dt><code>[棒グラフ] 題名</code></dt><dd>次の行からの表を、グラフにする。<code>横棒グラフ</code>、<code>積み上げ棒グラフ</code>、<code>折れ線グラフ</code>、<code>円グラフ</code> も使える。表の一列目に項目の名前、二列目から後に数値を書く</dd>
           <dt><code>![説明](写真.jpg)</code></dt><dd>画像。<code>{width=60%}</code> を続けると、本文の幅に対する大きさを決める。一行に並べて書くと、横に並ぶ</dd>
           <dt><code>---</code></dt><dd>区切りの線</dd>
           <dt><code>===</code></dt><dd>改ページ</dd>
@@ -164,7 +166,7 @@
       <div class="grid three">
         <label>見出し<input type="color" name="headingColor" list="swatches"></label>
         <label>本文<input type="color" name="textColor" list="swatches"></label>
-        <label>表と箇条書き<input type="color" name="accentColor" list="swatches"></label>
+        <label>表、グラフなど<input type="color" name="accentColor" list="swatches"></label>
       </div>
       <datalist id="swatches"></datalist>
       <label class="check"><input type="checkbox" name="filledHeader"> 表の見出しの行を塗る</label>
@@ -214,6 +216,11 @@
         <label>説明 <input id="image-caption" type="text"></label>
         <button id="image-remove" type="button">画像を消す</button>
       </span>
+      <span id="chart-tools" hidden>
+        <button id="chart-edit" type="button">数値を直す</button>
+        <label>グラフの幅 <input id="chart-width" type="number" min="5" max="100" step="1"> %</label>
+        <button id="chart-remove" type="button">グラフを消す</button>
+      </span>
     </div>
     <p id="warning" role="alert" hidden></p>
     <div id="pages" tabindex="0" role="group" aria-label="ページの一覧"></div>
@@ -221,6 +228,22 @@
     <textarea id="typing" aria-label="紙面の文章" autocomplete="off" autocapitalize="off" spellcheck="false" tabindex="-1"></textarea>
   </section>
 </main>
+<dialog id="chart" aria-label="グラフ">
+  <div class="chart-head">
+    <label>種類
+      <select id="chart-kind"><option>棒グラフ</option><option>横棒グラフ</option><option>積み上げ棒グラフ</option><option>折れ線グラフ</option><option>円グラフ</option></select>
+    </label>
+    <label>題名と単位<input id="chart-title" type="text" placeholder="月ごとの来館者（人）"></label>
+  </div>
+  <div id="chart-grid" role="group" aria-label="グラフの数値"></div>
+  <p class="note">表計算ソフトで選んだ範囲を、そのまま貼り付けられます。</p>
+  <p id="chart-note" role="status" hidden></p>
+  <div class="chart-foot">
+    <button data-grow="row" type="button">項目を足す</button>
+    <button data-grow="column" type="button">系列を足す</button>
+    <button id="chart-close" type="button" class="primary">閉じる</button>
+  </div>
+</dialog>
 <!-- 値を data: の URL に替えると、一つの HTML ファイルとして配れる。 -->
 <script type="application/json" id="assets">
 {"worker": "worker.js", "engine": "engine.wasm", "booklet": "samples/booklet.txt", "report": "samples/report.txt",
