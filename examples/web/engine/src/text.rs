@@ -242,17 +242,45 @@ impl Faces {
     }
 }
 
+/// 文字に使う書体の種類。
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Family {
+    #[default]
+    Body,
+    Heading,
+    /// 設定によらず、同梱する書体を使う。
+    Mincho,
+    Gothic,
+}
+
+impl Family {
+    const ALL: [Self; 4] = [Self::Body, Self::Heading, Self::Mincho, Self::Gothic];
+
+    /// CSS に書く名前。
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Body => "body",
+            Self::Heading => "heading",
+            Self::Mincho => "mincho",
+            Self::Gothic => "gothic",
+        }
+    }
+}
+
 /// 書体を使い分ける役割。
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Role {
-    pub heading: bool,
+    pub family: Family,
     pub bold: bool,
 }
 
 impl Role {
     pub fn of(style: &ResolvedStyle) -> Self {
         Self {
-            heading: style.font_family.contains("heading"),
+            family: Family::ALL
+                .into_iter()
+                .find(|family| family.name() == style.font_family)
+                .unwrap_or_default(),
             bold: style.font_weight >= 600,
         }
     }
@@ -270,7 +298,7 @@ pub struct Run<'a> {
 /// 役割ごとに、先に試す順に並べた書体。
 pub struct Fonts<'a> {
     faces: &'a Faces,
-    chains: [Vec<usize>; 4],
+    chains: [Vec<usize>; 8],
 }
 
 /// 欧文の書体で組む文字。和文と欧文のどちらにもある記号は、和文の書体で組む。
@@ -290,8 +318,14 @@ impl<'a> Fonts<'a> {
             let used = options.own_fonts.contains(&slot);
             faces.get(slot).filter(|_| used).map(|face| (slot, face))
         };
-        let chain = |heading: bool, bold: bool| {
-            let bold = usize::from(bold);
+        let latin = |bold: usize| own(OWN_LATIN + bold).map(|(slot, _)| slot);
+        let chain = |family: Family, bold: usize| -> Vec<usize> {
+            let heading = match family {
+                Family::Body => false,
+                Family::Heading => true,
+                Family::Mincho => return latin(bold).into_iter().chain([bold]).collect(),
+                Family::Gothic => return latin(bold).into_iter().chain([2 + bold]).collect(),
+            };
             // 見出しの書体を決めていなければ、本文と同じにする。
             let same = !heading || options.sans_headings.is_none();
             let sans = options.sans_headings.filter(|_| heading);
@@ -302,19 +336,13 @@ impl<'a> Fonts<'a> {
                 Some((slot, face)) if face.latin => (Some(slot), None),
                 main => (None, main.map(|(slot, _)| slot)),
             };
-            let latin = own(OWN_LATIN + bold).map(|(slot, _)| slot);
             let last = 2 * usize::from(sans.unwrap_or(options.sans)) + bold;
-            let own = [before, latin, after].into_iter().flatten();
+            let own = [before, latin(bold), after].into_iter().flatten();
             own.chain([last]).collect()
         };
         Self {
             faces,
-            chains: [
-                chain(false, false),
-                chain(false, true),
-                chain(true, false),
-                chain(true, true),
-            ],
+            chains: std::array::from_fn(|index| chain(Family::ALL[index / 2], index % 2)),
         }
     }
 
@@ -324,7 +352,7 @@ impl<'a> Fonts<'a> {
 
     /// 同じ書体で、同じ向きに置く部分に分ける。
     pub fn runs<'t>(&self, role: Role, text: &'t str, vertical: bool) -> Vec<Run<'t>> {
-        let chain = &self.chains[2 * usize::from(role.heading) + usize::from(role.bold)];
+        let chain = &self.chains[2 * role.family as usize + usize::from(role.bold)];
         let (&last, own) = chain.split_last().expect("最後に、同梱する書体を必ず置く");
         let choose = |c: char| {
             let fits = |&&slot: &&usize| {

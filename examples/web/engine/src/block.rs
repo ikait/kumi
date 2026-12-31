@@ -16,7 +16,7 @@ use crate::compose::{cell_stylesheet, Options, PlacedImage, Sheet, Tabled, BODY}
 use crate::markup::{inset_mark, Align, Inset, Place, Shown, Spanned, Table, Text};
 use crate::picture::Pictures;
 use crate::place::Origins;
-use crate::text::{Fonts, Role};
+use crate::text::{Family, Fonts, Role};
 
 /// 表の文字の、本文に対する大きさ。
 const TABLE_SCALE: f32 = 0.9;
@@ -378,7 +378,7 @@ impl Graph {
                 .then(|| {
                     let room = (along / TABLE_SCALE).max(BODY * 2.);
                     let role = Role {
-                        heading: false,
+                        family: Family::Body,
                         bold: true,
                     };
                     let ink = options.text_ink();
@@ -490,7 +490,7 @@ impl Grid {
         let columns = table.align.len();
         let compose = |cell: &Text, bold: bool, align: Align, along: f32| {
             let role = Role {
-                heading: false,
+                family: Family::Body,
                 bold,
             };
             let color = match options.filled_header && bold {

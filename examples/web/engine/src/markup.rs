@@ -3,7 +3,7 @@
 use serde::Deserialize;
 
 use crate::chart::{Chart, Kind};
-use crate::text::latin;
+use crate::text::{latin, Family};
 
 /// 縦書きで横に並べる、短い数字と記号。
 fn upright_together(run: &str) -> bool {
@@ -153,6 +153,8 @@ pub struct Notation<'a> {
     pub vertical: bool,
     /// 利用者が登録した色。
     pub colors: &'a [Swatch],
+    /// リンクの文字の色。None なら、前後の文字と同じ色にする。
+    pub link: Option<[u8; 3]>,
 }
 
 impl Notation<'_> {
@@ -182,15 +184,136 @@ pub fn color(name: &str) -> Option<String> {
     })
 }
 
-/// `**太字**`、`[文字]{赤}`、`《《傍点》》` のように、囲んだ部分の書式を変える記法。
+/// `[文字]{赤 size=150% font=ゴシック}` の `{` と `}` の間を読む。
+#[derive(Debug, Default, PartialEq)]
+struct Look {
+    color: Option<String>,
+    /// 前後の文字の大きさに対する割合。
+    size: Option<f32>,
+    family: Option<Family>,
+}
+
+impl Look {
+    /// 読めない記述が一つでもあれば None とし、原稿の文字をそのまま見せる。
+    fn read(inside: &str, notation: Notation) -> Option<Self> {
+        // 登録した色の名前には、空白を含むものがある。
+        if let Some(color) = notation.color(inside) {
+            return Some(Self {
+                color: Some(color),
+                ..Self::default()
+            });
+        }
+        let mut look = Self::default();
+        let mut names = vec![];
+        let inside = joined(inside);
+        for word in inside.split([' ', '　', '\t', ',', '、']) {
+            match word.split_once('=') {
+                _ if word.is_empty() => {}
+                Some(("size", value)) => {
+                    let size = value.strip_suffix('%')?.parse::<f32>().ok()?;
+                    look.size = Some(size).filter(|size| (25. ..=400.).contains(size));
+                    look.size?;
+                }
+                Some(("font", value)) => {
+                    look.family = Some(match value {
+                        "本文" | "body" => Family::Body,
+                        "見出し" | "heading" => Family::Heading,
+                        "明朝" | "mincho" => Family::Mincho,
+                        "ゴシック" | "gothic" => Family::Gothic,
+                        _ => return None,
+                    });
+                }
+                Some(_) => return None,
+                None => names.push(word),
+            }
+        }
+        if !names.is_empty() {
+            look.color = Some(notation.color(&names.join(" "))?);
+        }
+        (look != Self::default()).then_some(look)
+    }
+
+    fn style(&self) -> String {
+        let color = self.color.iter().map(|color| format!("color:{color}"));
+        let size = self.size.iter().map(|size| format!("font-size:{size}%"));
+        let family = self.family.iter();
+        let family = family.map(|family| format!("font-family:{}", family.name()));
+        let all: Vec<_> = color.chain(size).chain(family).collect();
+        all.join(";")
+    }
+}
+
+/// `open` で始まる `text` の、対になる `close` までと、その後に分ける。
+fn matching(text: &str, open: char, close: char) -> Option<(&str, &str)> {
+    let mut depth = 0;
+    for (at, c) in text.char_indices() {
+        if c == open {
+            depth += 1;
+        } else if c == close {
+            depth -= 1;
+            if depth == 0 {
+                return Some((&text[open.len_utf8()..at], &text[at + close.len_utf8()..]));
+            }
+        }
+    }
+    None
+}
+
+/// `[` で始まる `text` の、書式かリンクを付ける文字と、`{` か `(` からの続き。
+fn bracketed(text: &str) -> Option<(&str, &str)> {
+    let first = text.strip_prefix('[')?;
+    let whole = matching(text, '[', ']');
+    let found = whole.filter(|(_, rest)| rest.starts_with(['{', '(']));
+    // 文字の中の括弧の数が合わないときは、最初に `]{` か `](` が続くところまでとする。
+    let nearest = || {
+        let end = [first.find("]{"), first.find("](")];
+        let end = end.into_iter().flatten().min()?;
+        let (inner, rest) = (&first[..end], &first[end + 1..]);
+        (!inner.contains('[')).then_some((inner, rest))
+    };
+    (found.or_else(nearest)).filter(|(inner, _)| !inner.is_empty())
+}
+
+/// リンクに使える URL か。
+fn linkable(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    let schemes = ["https://", "http://", "mailto:"];
+    let rest = schemes.iter().find_map(|scheme| lower.strip_prefix(scheme));
+    rest.is_some_and(|rest| !rest.is_empty())
+        && url.len() <= 2000
+        && !url.contains(|c: char| c.is_whitespace() || c.is_control())
+}
+
+/// PDF にも書けるよう、英数字と記号のほかは `%E3` のような形にして、属性の値にする。
+fn attribute(url: &str) -> String {
+    let mut out = String::new();
+    for c in url.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' | '>' | '"' => out.push_str(&format!("%{:02X}", c as u32)),
+            c if c.is_ascii() => out.push(c),
+            c => {
+                let mut bytes = [0; 4];
+                for byte in c.encode_utf8(&mut bytes).bytes() {
+                    out.push_str(&format!("%{byte:02X}"));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// `**太字**`、`[文字]{赤}`、`[文字](URL)`、`《《傍点》》` のように、囲んだ部分の書式を変える記法。
 struct Wrapped<'a> {
     open: String,
     close: &'static str,
+    /// リンクの中には、リンクを書けない。
+    linked: bool,
     inner: &'a str,
     rest: &'a str,
 }
 
-fn wrapped<'a>(text: &'a str, notation: Notation) -> Option<Wrapped<'a>> {
+fn wrapped<'a>(text: &'a str, notation: Notation, linked: bool) -> Option<Wrapped<'a>> {
     let enclosed = |open: &str, close: &str| {
         let inner = text.strip_prefix(open)?;
         let end = inner.find(close).filter(|&end| end > 0)?;
@@ -200,6 +323,7 @@ fn wrapped<'a>(text: &'a str, notation: Notation) -> Option<Wrapped<'a>> {
         return Some(Wrapped {
             open: "<span data-kumi-style=\"font-weight:bold\">".into(),
             close: "</span>",
+            linked: false,
             inner,
             rest,
         });
@@ -208,30 +332,58 @@ fn wrapped<'a>(text: &'a str, notation: Notation) -> Option<Wrapped<'a>> {
         return Some(Wrapped {
             open: "<em>".into(),
             close: "</em>",
+            linked: false,
             inner,
             rest,
         });
     }
-    let (inner, rest) = enclosed("[", "]{")?;
-    let (name, rest) = rest.split_once('}')?;
+    let (inner, rest) = bracketed(text)?;
+    if rest.starts_with('(') && !linked {
+        let (url, rest) = matching(rest, '(', ')').filter(|(url, _)| linkable(url))?;
+        let url = attribute(url);
+        let (open, close) = match notation.link {
+            Some([red, green, blue]) => (
+                format!("<a href=\"{url}\"><span data-kumi-style=\"color:#{red:02x}{green:02x}{blue:02x}\">"),
+                "</span></a>",
+            ),
+            None => (format!("<a href=\"{url}\">"), "</a>"),
+        };
+        return Some(Wrapped {
+            open,
+            close,
+            linked: true,
+            inner,
+            rest,
+        });
+    }
+    let (inside, rest) = rest.strip_prefix('{')?.split_once('}')?;
+    let style = Look::read(inside, notation)?.style();
     Some(Wrapped {
-        open: format!("<span data-kumi-style=\"color:{}\">", notation.color(name)?),
+        open: format!("<span data-kumi-style=\"{style}\">"),
         close: "</span>",
+        linked: false,
         inner,
         rest,
     })
 }
 
-/// `｜親文字《よみ》` と `漢字《かんじ》` のルビ、太字、色、傍点を読む。閉じていない記号はそのまま残す。
+/// `｜親文字《よみ》` と `漢字《かんじ》` のルビ、太字、色、リンク、傍点を読む。閉じていない記号はそのまま残す。
 fn inlines(out: &mut Out, text: &str, notation: Notation) {
+    within(out, text, notation, false);
+}
+
+/// `linked` は、リンクの中を読んでいることを表す。
+fn within(out: &mut Out, text: &str, notation: Notation, linked: bool) {
     // まだ書き出していない部分の始まりと、記号を探す位置。
     let (mut from, mut at) = (0, 0);
     while let Some(next) = text[at..].find(['《', '*', '[']) {
         at += next;
-        if let Some(part) = wrapped(&text[at..], notation) {
+        // 文の途中に書いた画像は、リンクにしない。
+        let linked = linked || text[..at].ends_with('!');
+        if let Some(part) = wrapped(&text[at..], notation, linked) {
             plain(out, &text[from..at], notation.vertical);
             out.push_str(&part.open);
-            inlines(out, part.inner, notation);
+            within(out, part.inner, notation, linked || part.linked);
             out.push_str(part.close);
             at = text.len() - part.rest.len();
             from = at;
@@ -505,6 +657,12 @@ fn placed(line: &str) -> (&str, Placement) {
         .trim_end()
         .strip_suffix('}')
         .and_then(|rest| rest.rsplit_once('{'))
+        // `[文字]{size=150%}` は、題名の最後の文字の書式。
+        .filter(|(rest, inside)| {
+            let inside = joined(inside);
+            let styled = |key| inside.starts_with(key) || inside.contains(&format!(" {key}"));
+            !(rest.ends_with(']') && (styled("size=") || styled("font=")))
+        })
         .and_then(|(rest, inside)| Some((rest, Placement::read(inside)?)));
     found.unwrap_or((line, Placement::default()))
 }
@@ -793,7 +951,12 @@ fn table(mut lines: Vec<Vec<Cell>>, start: u32, notation: Notation) -> Table {
     rule.resize(columns, Default::default());
     let (align, widths) = rule.into_iter().unzip();
     let body = lines.split_off(count);
-    let (header, broken) = spans(&lines, columns, notation);
+    // 見出しの行は、色で塗ることがある。
+    let plain = Notation {
+        link: None,
+        ..notation
+    };
+    let (header, broken) = spans(&lines, columns, plain);
     let (rows, broken_rows) = spans(&body, columns, notation);
     Table {
         header,
@@ -953,6 +1116,8 @@ pub struct Document {
 pub struct Reading<'a> {
     pub vertical: bool,
     pub colors: &'a [Swatch],
+    /// リンクの文字の色。
+    pub link: Option<[u8; 3]>,
     /// 書式で段落の先頭を字下げする。
     pub indented: bool,
     /// 一行に入る文字の数。
@@ -965,6 +1130,14 @@ pub struct Reading<'a> {
     pub chapter_breaks: bool,
     /// 編集しているカーソルの位置。空の行でも、カーソルのある行には一行分の場所を取る。
     pub caret: Option<usize>,
+}
+
+/// 引用の字下げ。本文の文字の大きさに対する倍率。
+const QUOTE: f32 = 2.;
+
+/// `> 文章` の行の、文章の部分。
+fn quote_line(line: &str) -> Option<&str> {
+    line.strip_prefix('>')?.strip_prefix([' ', '　'])
 }
 
 /// `# 見出し` の行を、段階と文章に分ける。
@@ -1005,6 +1178,7 @@ pub fn bare(text: &str, colors: &[Swatch]) -> String {
     let notation = Notation {
         vertical: false,
         colors,
+        link: None,
     };
     let mut out = String::new();
     for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
@@ -1019,13 +1193,14 @@ pub fn bare(text: &str, colors: &[Swatch]) -> String {
     out
 }
 
-/// 一行を一段落にする。`#` で始まる行は見出し、`- ` や `1. ` で始まる行は箇条書き、
+/// 一行を一段落にする。`#` で始まる行は見出し、`- ` や `1. ` で始まる行は箇条書き、`> ` で始まる行は引用、
 /// `---` だけの行は区切りの線、`===` だけの行は改ページにする。両端が `|` の行が続くところは表にする。
 pub fn parse(text: &str, reading: &Reading) -> Document {
     let vertical = reading.vertical;
     let notation = Notation {
         vertical,
         colors: reading.colors,
+        link: reading.link,
     };
     // カーソルのある行では、書きかけの空白も残す。
     let here = |line: &str| reading.here(text, line);
@@ -1369,6 +1544,18 @@ impl Story<'_> {
                     continue;
                 }
             }
+            // 続く行を一つの引用とする。
+            if let Some(content) = quote_line(line) {
+                let indent = QUOTE.min((reading.room - 4.).max(0.));
+                body.push_str(&format!("<p style=\"margin-inline-start:{indent}em\">"));
+                body.append(xhtml(content));
+                body.push_str("</p>");
+                continue;
+            }
+            // 引用の中の空の行。
+            if line == ">" && !here(line) {
+                continue;
+            }
             // 書式で字下げするときは、原稿の字下げを重ねない。
             let content = match indented {
                 true => line.strip_prefix('　').unwrap_or(line),
@@ -1554,6 +1741,70 @@ mod tests {
             assert_eq!(doc.items.len(), 20);
             assert!(doc.items.iter().all(|item| item.indent <= most));
         }
+    }
+
+    #[test]
+    fn size_and_family_follow_the_text_in_brackets() {
+        let styled = |style: &str, text: &str| {
+            format!("<p><span data-kumi-style=\"{style}\">{text}</span></p>")
+        };
+        assert_eq!(body("[大]{size=150%}"), styled("font-size:150%", "大"));
+        assert_eq!(
+            body("[大]{赤 size = 80 % font=ゴシック}"),
+            styled("color:#c00000;font-size:80%;font-family:gothic", "大")
+        );
+        // 対になる括弧までを、書式を変える範囲とする。
+        assert_eq!(
+            body("[1] [甲[乙]]{font=明朝}"),
+            "<p>[1] <span data-kumi-style=\"font-family:mincho\">甲[乙]</span></p>"
+        );
+        // 括弧の数が合わない文字にも、書式を付けられる。
+        assert_eq!(body("[甲]乙]{size=50%}"), styled("font-size:50%", "甲]乙"));
+        for text in [
+            "[大]{size=900%}",
+            "[大]{size=12pt}",
+            "[大]{font=謎}",
+            "[大]{x=右}",
+            "[大]{}",
+        ] {
+            assert_eq!(body(text), format!("<p>{text}</p>"));
+        }
+        let (title, placement) = placed("[題]{size=150%}");
+        assert_eq!(
+            (title, placement),
+            ("[題]{size=150%}", Placement::default())
+        );
+        assert_eq!(placed("[題]{size=150%}{x=右}").0, "[題]{size=150%}");
+    }
+
+    #[test]
+    fn links_open_only_web_pages_and_mail() {
+        assert_eq!(
+            body("前[次[1]](https://example.com/a_(b)?c=1&d=日)後"),
+            "<p>前<a href=\"https://example.com/a_(b)?c=1&amp;d=%E6%97%A5\">次[1]</a>後</p>"
+        );
+        assert_eq!(
+            body("[[赤]{赤}[内](https://b.example/)](mailto:a@example.com)"),
+            "<p><a href=\"mailto:a@example.com\"><span data-kumi-style=\"color:#c00000\">赤</span>\
+             [内](https://b.example/)</a></p>"
+        );
+        for text in [
+            "[a](javascript:alert)",
+            "[a](https://)",
+            "[a](https://a b)",
+            "文![図](https://a.example/)",
+        ] {
+            assert!(!body(text).contains("<a "), "{text}");
+        }
+    }
+
+    #[test]
+    fn quotes_are_indented() {
+        assert_eq!(
+            body("> 甲\n>\n> 乙\n>丙"),
+            "<p style=\"margin-inline-start:2em\">甲</p>\
+             <p style=\"margin-inline-start:2em\">乙</p><p>&gt;丙</p>"
+        );
     }
 
     #[test]

@@ -116,6 +116,16 @@ pub struct ListItem {
     pub source: SourceRange,
 }
 
+/// 文の一部だけに使う書式。指定のないものは外側から引き継ぐ。
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct InlineStyle {
+    pub font_weight: Option<u16>,
+    pub color_rgba: Option<u32>,
+    /// 外側の文字の大きさに対する倍率。
+    pub font_scale: Option<f32>,
+    pub font_family: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Inline {
     Text {
@@ -157,10 +167,9 @@ pub enum Inline {
         note_id: String,
         source: SourceRange,
     },
-    /// 前後と文字の太さか色が違う部分。指定のない書式は外側から引き継ぐ。
+    /// 前後と文字の書式が違う部分。
     Styled {
-        font_weight: Option<u16>,
-        color_rgba: Option<u32>,
+        style: InlineStyle,
         inlines: Vec<Inline>,
         source: SourceRange,
     },

@@ -15,7 +15,7 @@ use crate::compose::{
 };
 use crate::frame::{overlap, Ready};
 use crate::markup::{self, Align, Framed};
-use crate::text::{Fonts, Role};
+use crate::text::{Family, Fonts, Role};
 
 /// 柱、副題、目次の点線の色。
 const QUIET: [u8; 3] = [0x55; 3];
@@ -51,7 +51,10 @@ fn piece(
     fonts: &Fonts,
 ) -> Result<Piece, String> {
     let role = Role {
-        heading: look.heading,
+        family: match look.heading {
+            true => Family::Heading,
+            false => Family::Body,
+        },
         bold: look.heading,
     };
     let html = cell_stylesheet(options, role, options.text_ink(), look.align, html);

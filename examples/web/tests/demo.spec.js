@@ -492,6 +492,90 @@ test('紙面の上で、段落の種類、太字、色、表を変える', async
   expect(problems).toEqual([]);
 });
 
+test('紙面の上で、一部の文字の大きさと書体を変え、リンクと引用を付ける', async ({ page }, info) => {
+  const problems = await ready(page);
+  await page.click('[data-preset=report]');
+  await page.fill('#text', '前の行。\n\n売上は二倍です。\n\n次の行。');
+  await settled(page);
+  const press = async (field, value) => {
+    await page.fill(field, value);
+    await page.press(field, 'Enter');
+  };
+  const choose = async (text, count) => {
+    await page.mouse.click(...await spotOf(page, text));
+    for (let i = 0; i < count; i++) await page.keyboard.press('Shift+ArrowRight');
+  };
+  await expect(page.locator('#page-size')).toBeDisabled();
+  await choose('二倍', 2);
+  await expect(page.locator('#page-size')).toHaveValue('100');
+  await press('#page-size', '200');
+  await page.selectOption('#page-font', 'ゴシック');
+  await page.selectOption('#page-color', '赤');
+  await expect(page.locator('#text')).toHaveValue(/\n売上は\[二倍\]\{赤 size=200% font=ゴシック\}です。\n/);
+  await settled(page);
+  expect(await around(page)).toContain('二倍〕');
+  await expect(page.locator('#page-size')).toHaveValue('200');
+  await expect(page.locator('#page-font')).toHaveValue('ゴシック');
+  // 書式の違う文字をまとめて選んだときは、どちらの大きさも示さない。
+  await choose('上は', 3);
+  await expect(page.locator('#page-size')).toHaveValue('');
+  await expect(page.locator('#page-link-open')).toBeHidden();
+
+  // 選んだ文字にリンクを付ける。押せない URL は理由を示す。
+  await choose('次の', 2);
+  await press('#page-link', 'javascript:alert(1)');
+  await expect(page.locator('#warning')).toContainText('リンクには');
+  await expect(page.locator('#page-link')).toHaveValue('javascript:alert(1)');
+  await expect(page.locator('#text')).toHaveValue(/\n次の行。$/);
+  await press('#page-link', 'example.com/a(b)');
+  await expect(page.locator('#text')).toHaveValue(/\n\[次の\]\(https:\/\/example\.com\/a%28b%29\)行。$/);
+  await settled(page);
+  await expect(page.locator('#warning')).toBeHidden();
+  await expect(page.locator('#page-link-open')).toHaveAttribute('href', 'https://example.com/a%28b%29');
+  const { file } = await savePdf(page, info);
+  expect(fs.readFileSync(file).includes('(https://example.com/a')).toBe(true);
+  expect((await inkDifference(page, file, info)).difference).toBeLessThan(0.2);
+  // リンクの中にカーソルを置くだけで、全体の行き先を替えられる。欄を空にすると外れる。
+  await choose('次の', 0);
+  await page.keyboard.press('ArrowRight');
+  await press('#page-link', 'taro@example.com');
+  await expect(page.locator('#text')).toHaveValue(/\n\[次の\]\(mailto:taro@example\.com\)行。$/);
+  await settled(page);
+  await press('#page-link', '');
+  await expect(page.locator('#text')).toHaveValue(/\n次の行。$/);
+
+  // 引用は、改行しても続き、空の行で終わる。
+  await settled(page);
+  await choose('前の', 0);
+  await page.selectOption('#page-kind', 'quote');
+  await settled(page);
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('続き');
+  await expect(page.locator('#text')).toHaveValue(/^> 前の行。\n> 続き\n\n売上は/);
+  await settled(page);
+  const [quoted, plain] = [await spotOf(page, '続き'), await spotOf(page, '売上')];
+  expect(quoted[0] - plain[0]).toBeGreaterThan(10);
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('外');
+  await expect(page.locator('#text')).toHaveValue(/^> 前の行。\n> 続き\n外\n\n売上は/);
+  expect(problems).toEqual([]);
+});
+
+test('原稿の書式は、紙面で直しても同じ見た目のまま残る', async ({ page }) => {
+  await ready(page);
+  const lines = await page.evaluate(() => {
+    swatches.push({ name: '社の青', value: '#003366' });
+    const written = (text) => writeInline(readInline(text)).text;
+    return ['[甲[乙]{size=50%}]{size=200%}', '[1] [甲[乙]]{font=明朝}', '[甲]乙]{size=50%}', '[[甲]{赤}[乙](https://b.example/)](https://a.example/(c))', '![図](https://a.example/)', '[甲]{社の青 size = 80 %}', '[甲]{size=900%}[乙](ftp://a)', '**[甲《こう》]{font=gothic}**']
+      .map((text) => [written(text), written(written(text)) === written(text)]);
+  });
+  expect(lines).toEqual([
+    '[甲]{size=200%}乙', '[1] [甲[乙]]{font=明朝}', '[甲]乙]{size=50%}', '[[甲]{赤}[乙](https://b.example/)](https://a.example/(c))', '![図](https://a.example/)', '[甲]{社の青 size=80%}', '[甲]{size=900%}[乙](ftp://a)', '[**甲《こう》**]{font=ゴシック}',
+  ].map((text) => [text, true]));
+});
+
 test('つなげなかった記号も、紙面の上で直せる', async ({ page }) => {
   const problems = await ready(page);
   await page.fill('#text', '| 品 | 数 |\n|---|--:|\n| ^ | 丙 |\n| 甲 | < |\n| ^ | 乙 |');
@@ -550,13 +634,17 @@ test('紙面の上で、表の列の幅を変え、セルをつなぐ', async ({
   expect(await page.evaluate(async () => {
     const edge = document.querySelector('.column-edge');
     const caret = document.querySelector('.caret');
-    const before = $('pages').scrollTop;
-    $('pages').scrollTop = before - 20;
+    const { style, scrollTop: before } = $('pages');
+    const padding = style.paddingBottom;
+    style.paddingBottom = '600px';
+    $('pages').scrollTop = before + 20;
     await new Promise((done) => { setTimeout(done, 100); });
     const apart = Math.abs(document.querySelector('#typing').getBoundingClientRect().top - caret.getBoundingClientRect().top);
     const kept = edge.isConnected && caret.isConnected;
+    const sent = $('pages').scrollTop > before;
     $('pages').scrollTop = before;
-    return { kept, near: apart < 1, sent: before > 0 };
+    style.paddingBottom = padding;
+    return { kept, near: apart < 1, sent };
   })).toEqual({ kept: true, near: true, sent: true });
   // 操作しない間は、印を描き直さない。
   expect(await page.evaluate(async () => {

@@ -64,6 +64,9 @@
           <dt><code>《《強調》》</code></dt><dd>傍点を付ける</dd>
           <dt><code>**太字**</code></dt><dd>太字</dd>
           <dt><code>[文字]{赤}</code></dt><dd>文字の色。赤、青、緑、橙、紫、茶、灰か、<code>#0b5d4e</code> のような値で指定する</dd>
+          <dt><code>[文字]{size=150% font=ゴシック}</code></dt><dd>文字の大きさと書体。大きさは前後の文字に対する割合で、25〜400% で指定する。書体は明朝、ゴシック、見出し、本文。<code>{赤 size=150%}</code> のように、色と一緒に書ける</dd>
+          <dt><code>[文字](https://example.com/)</code></dt><dd>リンク。PDF でも押すと開く。<code>mailto:</code> で始まるメールアドレスも使える</dd>
+          <dt><code>&gt; 文章</code></dt><dd>引用。本文より下げて組む</dd>
           <dt><code>- 項目</code></dt><dd>箇条書き。先頭に半角の空白を2つずつ加えると、入れ子になる</dd>
           <dt><code>1. 項目</code></dt><dd>番号付きの箇条書き</dd>
           <dt><code>| 品名 | 数 |</code></dt><dd>表の行。二行目を <code>|---|--:|</code> にすると、一行目が見出しになる。<code>--:</code> は右ぞろえ、<code>:-:</code> は中央ぞろえ。<code>--- 30%</code> のように書くと、列の幅を本文の幅に対する割合で決める</dd>
@@ -186,7 +189,7 @@
 
   <section class="preview" aria-label="紙面">
     <div class="toolbar">
-      <span id="count"></span>
+      <span><span id="count"></span> <span id="page-hint">紙面を押すと、その場で直せます。</span></span>
       <label>表示
         <select id="zoom">
           <option value="page">ページ全体</option>
@@ -198,18 +201,23 @@
     <div id="page-tools" role="toolbar" aria-label="紙面の編集">
       <button id="page-undo" type="button" disabled>取り消す</button>
       <button id="page-redo" type="button" disabled>やり直す</button>
-      <span id="page-hint">紙面を押すと、その場で直せます。</span>
       <span id="text-tools">
         <select id="page-kind" aria-label="段落の種類" disabled>
           <option value="" hidden></option>
           <option value="text">本文</option><option value="h1">大見出し</option><option value="h2">中見出し</option><option value="h3">小見出し</option>
-          <option value="bullet">箇条書き</option><option value="number">番号付き</option>
+          <option value="bullet">箇条書き</option><option value="number">番号付き</option><option value="quote">引用</option>
         </select>
         <button id="page-bold" type="button" aria-pressed="false" disabled>太字</button>
         <select id="page-color" aria-label="文字の色" disabled>
           <option value="">文字の色</option>
           <option value="[]">本文の色</option><option>赤</option><option>青</option><option>緑</option><option>橙</option><option>紫</option><option>茶</option><option>灰</option>
         </select>
+        <label>大きさ <input id="page-size" type="number" min="25" max="400" step="5" disabled> %</label>
+        <select id="page-font" aria-label="文字の書体" disabled>
+          <option value="">標準の書体</option><option>明朝</option><option>ゴシック</option><option>見出し</option><option>本文</option>
+        </select>
+        <label>リンク <input id="page-link" type="text" inputmode="url" placeholder="https://" spellcheck="false" disabled></label>
+        <a id="page-link-open" target="_blank" rel="noopener noreferrer" hidden>開く</a>
       </span>
       <span id="table-tools" hidden>
         <button data-table="row-add" type="button">行を足す</button>

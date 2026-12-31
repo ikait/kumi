@@ -1,7 +1,7 @@
 //! 実際の書体で組み、文字の欠けや紙面からのはみ出しがないことを確かめる。
 //! 書体は scripts/build-web-demo.sh が .tmp/web-fonts に取得する。
 use kumi_web_engine::{
-    compose::{compose, Shape, Step},
+    compose::{compose, Placed as Glyph, Shape, Step},
     text::{Face, Faces},
     Engine,
 };
@@ -727,7 +727,7 @@ fn spots_lead_back_to_the_manuscript() {
                             continue;
                         }
                         let shown = source.replace("\\|", "|");
-                        let near = |glyph: &&kumi_web_engine::compose::Placed| {
+                        let near = |glyph: &&Glyph| {
                             (glyph.x - x - width / 2.).abs() < width.max(height) * 1.5
                                 && (glyph.y - y - height / 2.).abs() < width.max(height) * 1.5
                                 && glyph.text == shown
@@ -1236,4 +1236,86 @@ fn headings_in_boxes_are_not_chapters() {
     assert_eq!(composed.title.as_deref(), Some("文書の題名"));
     let found: Vec<_> = composed.headings.iter().map(|h| h.text.as_str()).collect();
     assert_eq!(found, ["一章", "二章"]);
+}
+
+/// 一部の文字の大きさと書体が、本文、表、囲みのどれでも変わる。
+#[test]
+fn parts_of_the_text_change_size_and_family() {
+    let text = "前の行\n小[大]{size=200% font=ゴシック}《《点》》\n次の行\n> 引用\n\
+        | 甲 | [乙]{size=50%} |\n[囲み] 題{x=右 y=下 width=40%}\n[丙]{size=150% font=見出し}\n[囲み終わり]";
+    for vertical in [true, false] {
+        let changes = json!({ "vertical": vertical, "lineHeight": 1.5, "sansHeadings": true });
+        let composed = pages_with(text, changes);
+        let page = &composed.pages[0];
+        let find = |text: &str| page.glyphs.iter().find(|glyph| glyph.text == text).unwrap();
+        let (small, large) = (find("小"), find("大"));
+        assert_eq!((small.size, small.face), (10., 0));
+        assert_eq!((large.size, large.face), (20., 2));
+        // 表の文字は、本文より小さい。
+        assert!((find("乙").size * 2. - find("甲").size).abs() < 0.01);
+        assert_eq!(find("丙").face, 2);
+        assert!(find("丙").size > find("題").size);
+        if vertical {
+            // 行の中央をそろえ、隣の行との空きを保つ。
+            let middle = |glyph: &Glyph| glyph.x + glyph.size / 2.;
+            let next = middle(find("次"));
+            assert!((middle(small) - middle(large)).abs() < 0.01);
+            assert!((middle(large) - next - 20.).abs() < 0.1);
+        } else {
+            assert!((small.y - large.y).abs() < 0.01);
+            assert!((find("次").y - small.y - 5. - 10. * 0.88 - 20. * 0.12).abs() < 0.1);
+        }
+        let indent = |glyph: &Glyph| if vertical { glyph.y } else { glyph.x };
+        assert!((indent(find("引")) - indent(find("前")) - 20.).abs() < 0.1);
+    }
+}
+
+#[test]
+fn links_cover_their_text_and_open_from_the_pdf() {
+    let text = "前[案内](https://example.com/a)後\n| [表](https://example.com/b) | 乙 |\n\
+        [囲み] 題{x=右 y=下 width=40%}\n[囲](mailto:c@example.com)\n[囲み終わり]\n\
+        ===\n[次](https://example.com/d)";
+    for vertical in [true, false] {
+        let options = options(text, json!({ "vertical": vertical }));
+        let composed = pages_with(text, json!({ "vertical": vertical }));
+        let found: Vec<_> = composed.pages.iter().map(|page| page.urls.len()).collect();
+        assert_eq!(found, [3, 1]);
+        for (page, name, url) in [
+            (0, "案", "https://example.com/a"),
+            (0, "表", "https://example.com/b"),
+            (0, "囲", "mailto:c@example.com"),
+            (1, "次", "https://example.com/d"),
+        ] {
+            let page = &composed.pages[page];
+            let glyph = page.glyphs.iter().find(|glyph| glyph.text == name).unwrap();
+            assert_eq!(glyph.color, [0x0b, 0x4f, 0x9e]);
+            let (rect, _) = page.urls.iter().find(|(_, found)| found == url).unwrap();
+            let (x, y) = if vertical {
+                (glyph.x + glyph.size / 2., glyph.y - glyph.size * 0.38)
+            } else {
+                (glyph.x + glyph.size / 2., glyph.y)
+            };
+            assert!(
+                (rect[0]..rect[0] + rect[2]).contains(&x),
+                "{name} {rect:?} {x}"
+            );
+            assert!(
+                (rect[1]..rect[1] + rect[3]).contains(&y),
+                "{name} {rect:?} {y}"
+            );
+        }
+        let mut engine = Engine::default();
+        for (slot, name) in FONTS.iter().enumerate() {
+            engine.add_font(slot, font(name), 0, None).unwrap();
+        }
+        engine.compose(&options.to_string()).unwrap();
+        let pdf = engine.pdf().unwrap();
+        let count = |mark: &str| {
+            pdf.windows(mark.len())
+                .filter(|part| *part == mark.as_bytes())
+                .count()
+        };
+        assert_eq!(count("(https://example.com/"), 3);
+        assert_eq!(count("(mailto:c@example.com)"), 1);
+    }
 }
