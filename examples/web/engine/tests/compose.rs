@@ -1319,3 +1319,24 @@ fn links_cover_their_text_and_open_from_the_pdf() {
         assert_eq!(count("(mailto:c@example.com)"), 1);
     }
 }
+
+/// 項目の最初の文字を大きくしても、番号と記号は、ほかの項目と同じ大きさと位置にする。
+#[test]
+fn list_marks_ignore_the_style_of_the_first_letter() {
+    let text = "1. 小項\n2. [大]{size=250% font=ゴシック}項";
+    for vertical in [true, false] {
+        let page = &pages_with(text, json!({ "vertical": vertical })).pages[0];
+        let find = |text: &str| page.glyphs.iter().find(|g| g.text == text).unwrap();
+        let (first, second, last) = (find("1"), find("2"), find("項"));
+        assert_eq!((second.size, second.face), (first.size, first.face));
+        if vertical {
+            assert!((second.y - first.y).abs() < 0.1);
+            assert!(second.y < find("大").y - find("大").size * 0.8);
+        } else {
+            assert!((second.x - first.x).abs() < 1.);
+            assert!((second.y - find("大").y).abs() < 0.01);
+            assert!(second.x + second.size * 0.5 < find("大").x);
+        }
+        assert_eq!(last.size, first.size);
+    }
+}

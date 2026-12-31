@@ -19,7 +19,7 @@ use crate::front::{self, Contents};
 use crate::markup::{self, Align, Notation, Place, Reading, Section, Sheet as Sheeted, Swatch};
 use crate::picture::Pictures;
 use crate::place::{self, Origins, Spot};
-use crate::text::{Faces, Fonts, Role, Shaped};
+use crate::text::{Faces, Family, Fonts, Role, Shaped};
 
 pub(crate) const POINTS_PER_MM: f32 = 72. / 25.4;
 /// kumi-core の CSS は文字の大きさを 12〜32 に限る。印刷では小さい文字も使うので、
@@ -791,13 +791,20 @@ impl Sheet<'_> {
         let mut style = style.clone();
         style.font_weight = 400;
         let vertical = style.writing_mode == WritingMode::VerticalRl;
-        let size = style.font_size;
+        // 項目の最初の文字だけ書式が違っても、記号は本文の書式で、文字の下の線をそろえて置く。
+        let size = BODY;
+        let lowered = match vertical {
+            true => 0.,
+            false => BASELINE * (style.font_size - size),
+        };
+        style.font_size = size;
+        style.font_family = Family::Body.name().into();
         let end = item.indent * size;
         let place = |start: f32, length: f32| {
             if vertical {
                 Rect::new(line.origin.x, start, line.size.width, length)
             } else {
-                Rect::new(start, line.origin.y, length, line.size.height)
+                Rect::new(start, line.origin.y + lowered, length, line.size.height)
             }
         };
         let Some(number) = item.number else {
