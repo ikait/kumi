@@ -37,7 +37,8 @@ for mode in horizontal vertical columns-horizontal columns-vertical {note,moved,
     [[ "$mode" != *-* ]] || sample="--${mode%-*}"
     rm -f "$data/Documents/status"
     xcrun simctl launch --terminate-running-process "$device" "$id" "--${mode##*-}" "$flag" "$sample"
-    for _ in $(seq 1 80); do
+    # CI の混んだ Mac では、起動から検査の終わりまでに20秒を超えることがある。
+    for _ in $(seq 1 300); do
         [[ -f "$data/Documents/status" ]] && break
         sleep 0.2
     done

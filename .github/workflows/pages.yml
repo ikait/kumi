@@ -1,0 +1,62 @@
+name: Pages
+# リリースを公開すると、その版のブラウザーのデモを GitHub Pages で公開する。
+# 手動で動かすときは、公開する版のタグを選ぶ。PR では、公開するファイルを作れることだけを確かめる。
+on:
+  release:
+    # 下書きと試験版では動かない。
+    types: [released]
+  pull_request:
+    paths:
+      - .github/workflows/pages.yml
+      - scripts/build-web-demo.sh
+      - scripts/fetch-web-fonts.sh
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: kumi-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || 'site' }}
+  # 公開の途中で止めない。
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$GITHUB_REF_TYPE" == tag ]] || { echo '::error::公開する版のタグを選んでください'; exit 1; }
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then
+            latest="$(gh release view -R "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+            # 古い系列の修正版を出したときに、新しい版のデモを戻さない。
+            [[ "$latest" == "$GITHUB_REF_NAME" ]] || { echo "::error::最新のリリースは $latest です。$GITHUB_REF_NAME のデモは公開しません"; exit 1; }
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build browser demo
+        run: |
+          rustup update stable --no-self-update && rustup default stable
+          rustup target add wasm32-unknown-unknown
+          scripts/build-web-demo.sh
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: dist/web
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
