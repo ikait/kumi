@@ -61,7 +61,7 @@ ZIP とデモのアプリには、Pine の MIT ライセンスと、組み込ん
 最初に一度だけ、リポジトリの管理者が次の設定をする。
 
 1. [Pages の設定](https://github.com/ikait/pine/settings/pages)で、「Source」を「GitHub Actions」にする。
-2. [環境の設定](https://github.com/ikait/pine/settings/environments)で `github-pages` を開き、「Deployment branches and tags」にタグの規則 `v*` を加える。初めは既定のブランチからしか公開できず、タグからの公開は拒否される。
+2. [環境の設定](https://github.com/ikait/pine/settings/environments)で `github-pages` を開き、「Deployment branches and tags」にタグの規則 `v*` を加える。初めは既定のブランチからしか公開できず、タグからの公開は拒否される。初めからある既定のブランチの規則は使わないので、消してよい。
 
 <a id="android-の署名の鍵"></a>
 
