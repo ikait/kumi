@@ -72,7 +72,7 @@ scripts/build-web-mcp.sh
 npm --prefix examples/web/mcp test
 ```
 
-`dist/mcp` にサーバー、`dist/kumi.mcpb` に Claude Desktop 用のファイル（約21 MB）ができる。検査では、ビルドしたサーバーに MCP のクライアントからつなぎ、文書の作成、修正、表、グラフ、囲み、画像の追加、表紙と目次、紙面の画像、PDF、入稿用の PDF、使えない指定への応答を確かめる。
+`dist/mcp` にサーバー、`dist/kumi.mcpb` に Claude Desktop 用のファイル（約22 MB）ができる。検査では、ビルドしたサーバーに MCP のクライアントからつなぎ、文書の作成、修正、表、グラフ、囲み、画像の追加、表紙と目次、紙面の画像、PDF、入稿用の PDF、使えない指定への応答を確かめる。
 
 ## 制約
 

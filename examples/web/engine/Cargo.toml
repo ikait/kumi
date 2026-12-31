@@ -13,6 +13,7 @@ crate-type = ["cdylib", "rlib"]
 agent = ["dep:tiny-skia"]
 
 [dependencies]
+flate2 = "1"
 harfrust = "0.16"
 jpeg-encoder = "0.7"
 krilla = { version = "0.8", default-features = false, features = ["raster-images"] }
@@ -34,6 +35,3 @@ strip = true
 
 # SDK の依存とロックファイルに影響しないよう、独立したワークスペースにする。
 [workspace]
-
-[dev-dependencies]
-flate2 = "1"

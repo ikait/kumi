@@ -1,7 +1,9 @@
 //! 印刷所に渡す PDF。色を CMYK に変え、塗り足しとトンボを付け、PDF/X-4 の決まりに合わせる。
 
+use std::io::Write;
 use std::sync::Arc;
 
+use flate2::{write::ZlibEncoder, Compression};
 use krilla::color::{cmyk, separation};
 use krilla::geom::PathBuilder;
 use krilla::image::{BitsPerComponent, CustomImage, Image, ImageColorspace};
@@ -413,8 +415,15 @@ impl Press {
             let text = String::from_utf8(body.to_vec()).ok()?;
             Some(text.replace(&mark, "/OP true/op true/OPM 1").into_bytes())
         });
-        let mut stream = format!("<</N 4/Length {}>>\nstream\n", self.profile.len()).into_bytes();
-        stream.extend(&self.profile);
+        let mut packed = ZlibEncoder::new(vec![], Compression::best());
+        packed.write_all(&self.profile).map_err(|_| failed)?;
+        let packed = packed.finish().map_err(|_| failed)?;
+        let mut stream = format!(
+            "<</N 4/Filter/FlateDecode/Length {}>>\nstream\n",
+            packed.len()
+        )
+        .into_bytes();
+        stream.extend(packed);
         stream.extend(b"\nendstream");
         file.objects.push((profile, stream));
         let known = condition(&self.name);

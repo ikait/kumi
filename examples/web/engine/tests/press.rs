@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::Path;
 
+use kumi_web_engine::press::{Press, Settings};
 use kumi_web_engine::Engine;
 use serde_json::{json, Value};
 
@@ -295,4 +296,44 @@ fn unusable_profiles_and_settings_are_explained() {
         assert!(engine.press_pdf(settings).is_err(), "{settings}");
     }
     assert!(engine.press_pdf("{}").is_ok());
+}
+
+/// 同梱の色の定義で、色の量が印刷の決まりに収まり、登録された印刷条件の名前が入る。
+#[test]
+fn the_bundled_profile_is_ready_for_japanese_printers() {
+    let profile = include_bytes!("../../profiles/JapanColor2011Coated.icc");
+    let press = Press::new(profile, Settings::default()).unwrap();
+    let percent = |color| {
+        press
+            .ink(color)
+            .map(|ink| (f32::from(ink) / 2.55).round() as i32)
+    };
+    assert_eq!(percent([255; 3]), [0, 0, 0, 0]);
+    assert_eq!(percent([0; 3]), [0, 0, 0, 100]);
+    // LittleCMS で同じ定義を使ったときの値。
+    for (color, wanted) in [
+        ([255, 0, 0], [0, 95, 96, 0]),
+        ([0, 0, 255], [95, 84, 0, 0]),
+        ([0, 128, 64], [86, 33, 94, 3]),
+    ] {
+        let found = percent(color);
+        let near = found.iter().zip(wanted).all(|(a, b)| (a - b).abs() <= 1);
+        assert!(near, "{color:?} {found:?}");
+    }
+    // 暗い色でも、インクの合計が Japan Color 2011 の上限の 350% を超えない。
+    for red in (0..=60).step_by(6) {
+        for green in (0..=60).step_by(6) {
+            for blue in (0..=60).step_by(6) {
+                let total: i32 = percent([red, green, blue]).iter().sum();
+                assert!(total <= 351, "{red} {green} {blue} {total}");
+            }
+        }
+    }
+    let mut engine = engine();
+    engine.add_profile(profile.to_vec()).unwrap();
+    compose(&mut engine, "本文", json!({}));
+    let objects = objects(&engine.press_pdf("{}").unwrap());
+    let intent = "/OutputConditionIdentifier(JCS2011)";
+    assert!(objects.values().any(|(text, _)| text.contains(intent)));
+    assert!(objects.values().any(|(_, data)| data == profile));
 }

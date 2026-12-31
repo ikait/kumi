@@ -237,6 +237,7 @@ test('入稿用の PDF を、普通の PDF とは別に保存する', async () =
   // A5 に、塗り足しとトンボの分の 15 mm を四方に加えた大きさ。
   assert.match(about(made.path), /MediaBox:\s+0\.00\s+0\.00\s+504\.5\d\s+680\.3\d[^]*PDF subtype:\s+PDF\/X-4/);
   assert.match(about(plain.path), /MediaBox:\s+0\.00\s+0\.00\s+419/);
+  assert.equal(made.colorProfile, 'Japan Color 2011 Coated');
   assert.deepEqual(made.issues.filter(({ kind }) => ['low_resolution', 'page_count'].includes(kind)).map(({ kind, page }) => [kind, page]), [['low_resolution', 1], ['page_count', undefined]]);
 
   // 印刷所の指定に合わせ、前の入稿用の PDF を置き換える。

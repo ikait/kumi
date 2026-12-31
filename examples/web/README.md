@@ -188,7 +188,7 @@ scripts/build-web-demo.sh --single
 python3 -m http.server 8000 --bind 127.0.0.1 --directory dist/web
 ```
 
-`http://127.0.0.1:8000/` で開く。`dist/web` は、そのまま静的なファイルとして配信できる。`--single` を付けると、サーバーがなくても開くだけで使える `dist/kumi-web-demo.html`（約37 MB）も作る。
+`http://127.0.0.1:8000/` で開く。`dist/web` は、そのまま静的なファイルとして配信できる。`--single` を付けると、サーバーがなくても開くだけで使える `dist/kumi-web-demo.html`（約39 MB）も作る。
 
 同梱する書体は Noto Serif JP と Noto Sans JP。初回のビルドで取得し、内容をハッシュ値で確かめて `.tmp/web-fonts` に保存する。
 

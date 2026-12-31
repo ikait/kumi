@@ -1058,6 +1058,7 @@ test('入稿用の PDF を、塗り足しとトンボを付けて CMYK で保存
   await expect(page.locator('#press-issues')).toContainText('あと 2 ページ必要です');
   const first = await saved();
   expect(first.file).toMatch(/_入稿用\.pdf$/);
+  expect(fs.readFileSync(first.file).includes('(JCS2011)')).toBe(true);
   expect(first.about).toMatch(/MediaBox:\s+0\.00\s+0\.00\s+504\.5[^]*TrimBox:\s+42\.5[^]*PDF\/X-4/);
   expect(execFileSync('pdfimages', ['-list', first.file]).toString()).toMatch(/image\s+800\s+400\s+cmyk/);
 
@@ -1085,7 +1086,7 @@ test('入稿用の PDF を、塗り足しとトンボを付けて CMYK で保存
   await expect(page.locator('#press-profile option:checked')).toHaveText('Kumi test CMYK');
   const second = await saved();
   expect(second.about).toMatch(/MediaBox:\s+0\.00\s+0\.00\s+447\.8/);
-  expect(fs.readFileSync(second.file).includes('Kumi test CMYK')).toBe(true);
+  expect(fs.readFileSync(second.file).includes('(Custom)')).toBe(true);
 
   await page.setInputFiles('#press-file', { name: 'wrong.icc', mimeType: 'application/octet-stream', buffer });
   await expect(page.locator('#press-note')).toContainText('CMYK');
