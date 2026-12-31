@@ -170,10 +170,10 @@ def evaluate_swift_condition(expression, values):
 
 
 def condition_requires_native_profile(expression):
-    variables = sorted(swift_condition_variables(expression) | {"PINE_NATIVE_PROFILE"})
+    variables = sorted(swift_condition_variables(expression) | {"KUMI_NATIVE_PROFILE"})
     for assignments in itertools.product((False, True), repeat=len(variables)):
         values = dict(zip(variables, assignments))
-        if evaluate_swift_condition(expression, values) and not values["PINE_NATIVE_PROFILE"]:
+        if evaluate_swift_condition(expression, values) and not values["KUMI_NATIVE_PROFILE"]:
             return False
     return True
 
@@ -210,10 +210,10 @@ def check_ios_profile_scopes(source):
             active_condition = stack.pop()["parent"]
             continue
         if (
-            "PineNativeProfileClock" in line or "PineNativeProfileProbe" in line
+            "KumiNativeProfileClock" in line or "KumiNativeProfileProbe" in line
         ) and not condition_requires_native_profile(active_condition):
             raise ContractFailure(
-                f"iOS profile clock escaped PINE_NATIVE_PROFILE at PineNativeRendererSample.swift:{line_number}"
+                f"iOS profile clock escaped KUMI_NATIVE_PROFILE at KumiNativeRendererSample.swift:{line_number}"
             )
     require(not stack, "unbalanced Swift profile condition")
 
@@ -223,15 +223,15 @@ def check_ios_lookup_and_generation(source):
     require(len(draw_visible) == 2, "missing iOS visible lookup boundary")
     draw_visible = draw_visible[1].split("    public func visibleAccessibilityItems(", 1)[0]
     require(
-        draw_visible.count("PineNativeProfileProbe.recordVisibleLookup(") == 2,
+        draw_visible.count("KumiNativeProfileProbe.recordVisibleLookup(") == 2,
         "iOS visible lookup must record exactly first and retry probes",
     )
     for prefix in ("first", "retry"):
         pattern = re.compile(
-            rf"let {prefix}LookupStartNs = PineNativeProfileClock\.nowNanoseconds\(\)\s+"
-            rf"let {prefix}ErrorCode = pine_visible_chunks_write_records\([\s\S]*?\)\s+"
-            rf"let {prefix}LookupEndNs = PineNativeProfileClock\.nowNanoseconds\(\)\s+"
-            rf"PineNativeProfileProbe\.recordVisibleLookup\(\s*"
+            rf"let {prefix}LookupStartNs = KumiNativeProfileClock\.nowNanoseconds\(\)\s+"
+            rf"let {prefix}ErrorCode = kumi_visible_chunks_write_records\([\s\S]*?\)\s+"
+            rf"let {prefix}LookupEndNs = KumiNativeProfileClock\.nowNanoseconds\(\)\s+"
+            rf"KumiNativeProfileProbe\.recordVisibleLookup\(\s*"
             rf"startNs: {prefix}LookupStartNs,\s*endNs: {prefix}LookupEndNs",
         )
         require(pattern.search(draw_visible), f"iOS {prefix} visible lookup probe is not exact")
@@ -255,12 +255,12 @@ def check_callback_encoding(ios_controller, android_controller):
         "fileprivate func displayLinkDidFire(_ link: CADisplayLink)",
     )
     require(
-        not any(token in ios_callback for token in ("JSONEncoder", "JSONSerialization", "PineNativeProfileJSON.encode")),
+        not any(token in ios_callback for token in ("JSONEncoder", "JSONSerialization", "KumiNativeProfileJSON.encode")),
         "iOS display callback encodes JSON",
     )
     android_callback = braced_body(android_controller, "override fun doFrame(frameTimeNanos: Long)")
     require(
-        not any(token in android_callback for token in ("PineNativeProfileJSON", "JSONObject", "JSONArray", ".toString(")),
+        not any(token in android_callback for token in ("KumiNativeProfileJSON", "JSONObject", "JSONArray", ".toString(")),
         "Android frame callback encodes JSON",
     )
 
@@ -272,8 +272,8 @@ def check_android_standard_probe(source):
         "SystemClock.elapsedRealtime",
         "SystemClock.elapsedRealtimeNanos",
         "SystemClock.uptimeMillis",
-        "PineNativeProfileRecorder",
-        "PineNativeProfileController",
+        "KumiNativeProfileRecorder",
+        "KumiNativeProfileController",
     )
     require(
         not any(token in source or token in collapsed for token in forbidden),
@@ -287,14 +287,14 @@ def check_android_standard_probe(source):
 def check_android_launch(source):
     normalized = re.sub(r"\s+", "", source)
     required = (
-        "funstart(activity:Activity,scrollView:PineNativeScrollView)=Unit",
+        "funstart(activity:Activity,scrollView:KumiNativeScrollView)=Unit",
         "funlayout(activity:Activity,operation:()->Unit)=operation()",
         "funinterrupt(activity:Activity)=Unit",
         "funstop(activity:Activity)=Unit",
     )
     require(
         all(contract in normalized for contract in required)
-        and "PineNativeProfileController" not in normalized
+        and "KumiNativeProfileController" not in normalized
         and "Class.forName" not in normalized,
         "Android standard launch starts profile",
     )
@@ -318,11 +318,11 @@ def check_android_visible_lookup_probes(source):
     implementation = source.split("template <typename Profile>", 1)
     require(len(implementation) == 2, "missing Android compile-time visible lookup specialization")
     implementation = implementation[1].split(
-        'extern "C" JNIEXPORT jint JNICALL\nJava_dev_pine_sample_PineNativeRendererSample_drawVisible',
+        'extern "C" JNIEXPORT jint JNICALL\nJava_dev_kumi_sample_KumiNativeRendererSample_drawVisible',
         1,
     )[0]
     require(
-        implementation.count("pine_visible_chunks_write_records(") == 2
+        implementation.count("kumi_visible_chunks_write_records(") == 2
         and implementation.count("profile.record(attempt_start_ns, attempt_end_ns - attempt_start_ns)") == 2
         and implementation.count("attempt_start_ns = monotonic_now_ns()") == 2
         and implementation.count("const uint64_t attempt_end_ns = monotonic_now_ns()") == 2
@@ -338,11 +338,11 @@ def require_all(source, patterns, message):
 
 def check_build_marker_and_runner_contract(root, collector):
     plist = read(root, "examples/native/ios/Info.plist")
-    xcode_project = read(root, "examples/native/ios/PineNativeDemo.xcodeproj/project.pbxproj")
+    xcode_project = read(root, "examples/native/ios/KumiNativeDemo.xcodeproj/project.pbxproj")
     gradle = read(root, "examples/native/android/app/build.gradle.kts")
-    ios_environment = read(root, "examples/native/ios/profile/PineNativeProfileEnvironment.swift")
-    android_recorder = read(root, "examples/native/android/app/src/profile/java/dev/pine/sample/PineNativeProfileRecorder.kt")
-    android_writer = read(root, "examples/native/android/app/src/profile/java/dev/pine/sample/PineNativeProfileAtomicWriter.kt")
+    ios_environment = read(root, "examples/native/ios/profile/KumiNativeProfileEnvironment.swift")
+    android_recorder = read(root, "examples/native/android/app/src/profile/java/dev/kumi/sample/KumiNativeProfileRecorder.kt")
+    android_writer = read(root, "examples/native/android/app/src/profile/java/dev/kumi/sample/KumiNativeProfileAtomicWriter.kt")
     android_runner = read(root, "scripts/run-android-native-profile.sh")
     parity = read(root, "scripts/check-native-profile-parity.sh")
     parity_io = read(root, "scripts/native_profile_parity_io.py")
@@ -355,17 +355,17 @@ def check_build_marker_and_runner_contract(root, collector):
 
     require_all(
         plist,
-        ("PineGitRevision", "PineGitTreeState", "PineFixtureSHA256", "PineProfileHarnessVersion", "PineBuildConfiguration"),
+        ("KumiGitRevision", "KumiGitTreeState", "KumiFixtureSHA256", "KumiProfileHarnessVersion", "KumiBuildConfiguration"),
         "iOS build provenance keys are incomplete",
     )
     require_all(
         xcode_project,
-        ("SWIFT_ACTIVE_COMPILATION_CONDITIONS = \"$(inherited) PINE_NATIVE_PROFILE\"", "EXCLUDED_SOURCE_FILE_NAMES"),
+        ("SWIFT_ACTIVE_COMPILATION_CONDITIONS = \"$(inherited) KUMI_NATIVE_PROFILE\"", "EXCLUDED_SOURCE_FILE_NAMES"),
         "iOS compile-time profile boundary is incomplete",
     )
     require_all(
         gradle,
-        ("create(\"standard\")", "create(\"profile\")", "-DPINE_NATIVE_PROFILE=1", "pineGitRevision", "pineGitTreeState", "pineFixtureSha256", "pineProfileHarnessVersion"),
+        ("create(\"standard\")", "create(\"profile\")", "-DKUMI_NATIVE_PROFILE=1", "kumiGitRevision", "kumiGitTreeState", "kumiFixtureSha256", "kumiProfileHarnessVersion"),
         "Android profile source/build provenance boundary is incomplete",
     )
     marker_order = ("runId=", "profile=", "status=", "errorStage=", "path=")
@@ -420,11 +420,11 @@ def check_build_marker_and_runner_contract(root, collector):
         lock_shell,
         (
             "native_profile_lock.py",
-            "PINE_NATIVE_PROFILE_LOCK_HOLDER_PID",
-            'kill -USR1 "${PINE_NATIVE_PROFILE_LOCK_HOLDER_PID}"',
-            'wait "${PINE_NATIVE_PROFILE_LOCK_HOLDER_PID}"',
-            "pine_assert_native_profile_lock_held()",
-            'ps -p "${PINE_NATIVE_PROFILE_LOCK_HOLDER_PID}" -o stat=',
+            "KUMI_NATIVE_PROFILE_LOCK_HOLDER_PID",
+            'kill -USR1 "${KUMI_NATIVE_PROFILE_LOCK_HOLDER_PID}"',
+            'wait "${KUMI_NATIVE_PROFILE_LOCK_HOLDER_PID}"',
+            "kumi_assert_native_profile_lock_held()",
+            'ps -p "${KUMI_NATIVE_PROFILE_LOCK_HOLDER_PID}" -o stat=',
         ),
         "native profile lock holder lifecycle contract changed",
     )
@@ -449,10 +449,10 @@ def check_build_marker_and_runner_contract(root, collector):
     require_all(
         android_runner,
         (
-            "! pine_assert_native_profile_lock_held",
-            "pine_assert_native_profile_lock_held\nAPP_OWNED=1",
-            "pine_assert_native_profile_lock_held\nCOLLECTION_TIMEOUT_SECONDS=",
-            "pine_assert_native_profile_lock_held\nprintf 'RESULT_PATH=%s",
+            "! kumi_assert_native_profile_lock_held",
+            "kumi_assert_native_profile_lock_held\nAPP_OWNED=1",
+            "kumi_assert_native_profile_lock_held\nCOLLECTION_TIMEOUT_SECONDS=",
+            "kumi_assert_native_profile_lock_held\nprintf 'RESULT_PATH=%s",
         ),
         "Android runner lock-liveness boundary changed",
     )
@@ -478,9 +478,9 @@ def check_build_marker_and_runner_contract(root, collector):
         (
             "native_profile_parity_io.py",
             "native_profile_parity_platform.py",
-            "PINE_NATIVE_PROFILE_PARITY_STAGING",
+            "KUMI_NATIVE_PROFILE_PARITY_STAGING",
             '"${STAGING_DIR}"',
-            "PineNativeProfileAtomicWriter.kt",
+            "KumiNativeProfileAtomicWriter.kt",
             '"generatedFiles"',
             '"${SWIFT_HOST}"',
             '"${KOTLIN_HOST}"',
@@ -508,7 +508,7 @@ def check_build_marker_and_runner_contract(root, collector):
             "os.fchmod(wrapper_fd, 0o700)",
             "os.mkdir(PAYLOAD_NAME, mode=0o700, dir_fd=wrapper_fd)",
             'PAYLOAD_NAME = "payload"',
-            'environment["PINE_NATIVE_PROFILE_PARITY_STAGING"] = PAYLOAD_NAME',
+            'environment["KUMI_NATIVE_PROFILE_PARITY_STAGING"] = PAYLOAD_NAME',
             "os.fchdir(self.wrapper_fd)",
             "metadata.st_dev, metadata.st_ino, metadata.st_mode",
             "hmac.compare_digest(",
@@ -520,7 +520,7 @@ def check_build_marker_and_runner_contract(root, collector):
             "opened_source_metadata = os.fstat(source_fd)",
             "destination_parent_fd",
             "_conditional_remove_empty_directory(",
-            'quarantine_name = f".pine-remove-{secrets.token_hex(16)}"',
+            'quarantine_name = f".kumi-remove-{secrets.token_hex(16)}"',
             "_remove_quarantined_directory(parent_fd, quarantine_name, expected_metadata)",
             'system == "Darwin"',
             'system == "Linux"',
@@ -554,19 +554,19 @@ def check_build_marker_and_runner_contract(root, collector):
     require_all(
         swift_parity_host,
         (
-            "PineNativeProfileResult()",
-            "PineNativeProfileConfiguration.validated(",
-            "PineNativeProfileResultWriter.write(",
+            "KumiNativeProfileResult()",
+            "KumiNativeProfileConfiguration.validated(",
+            "KumiNativeProfileResultWriter.write(",
         ),
         "Swift parity host bypasses the production contract path",
     )
     require_all(
         kotlin_parity_host,
         (
-            "PineNativeProfileConfiguration.validated(",
-            "PineNativeProfileJSON.createValidated(",
-            "PineNativeProfileJSON.encodeValidated(",
-            "PineNativeProfileAtomicWriter.writeAtomically(",
+            "KumiNativeProfileConfiguration.validated(",
+            "KumiNativeProfileJSON.createValidated(",
+            "KumiNativeProfileJSON.encodeValidated(",
+            "KumiNativeProfileAtomicWriter.writeAtomically(",
             "Files.move(",
             "ATOMIC_MOVE",
             "REPLACE_EXISTING",
@@ -575,11 +575,11 @@ def check_build_marker_and_runner_contract(root, collector):
     )
     require_all(
         android_writer,
-        ("object PineNativeProfileAtomicWriter", "writeAndSync", "operations.replace(temporary, target)"),
+        ("object KumiNativeProfileAtomicWriter", "writeAndSync", "operations.replace(temporary, target)"),
         "Android host-compatible atomic writer boundary changed",
     )
     require(
-        "PineNativeProfileAtomicWriter.writeAtomically(filesDir, OUTPUT_NAME, bytes, androidOperations)" in android_recorder,
+        "KumiNativeProfileAtomicWriter.writeAtomically(filesDir, OUTPUT_NAME, bytes, androidOperations)" in android_recorder,
         "Android profile output bypasses the shared atomic writer boundary",
     )
     for source, platform in ((swift_parity_host, "Swift"), (kotlin_parity_host, "Kotlin")):
@@ -600,12 +600,12 @@ FAILURE_PRIORITY_PATTERNS = (
 
 def check(root, source_only=False):
     collector = read(root, "scripts/native_profile_collector.py")
-    ios_sample = read(root, "examples/native/ios/PineNativeRendererSample.swift")
-    ios_controller = read(root, "examples/native/ios/profile/PineNativeProfileController.swift")
-    android_probe = read(root, "examples/native/android/app/src/standard/java/dev/pine/sample/PineNativeProfileProbe.kt")
-    android_launch = read(root, "examples/native/android/app/src/standard/java/dev/pine/sample/PineNativeProfileLaunch.kt")
-    android_controller = read(root, "examples/native/android/app/src/profile/java/dev/pine/sample/PineNativeProfileController.kt")
-    android_bridge = read(root, "examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp")
+    ios_sample = read(root, "examples/native/ios/KumiNativeRendererSample.swift")
+    ios_controller = read(root, "examples/native/ios/profile/KumiNativeProfileController.swift")
+    android_probe = read(root, "examples/native/android/app/src/standard/java/dev/kumi/sample/KumiNativeProfileProbe.kt")
+    android_launch = read(root, "examples/native/android/app/src/standard/java/dev/kumi/sample/KumiNativeProfileLaunch.kt")
+    android_controller = read(root, "examples/native/android/app/src/profile/java/dev/kumi/sample/KumiNativeProfileController.kt")
+    android_bridge = read(root, "examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp")
     check_ios_profile_scopes(ios_sample)
     check_ios_lookup_and_generation(ios_sample)
     check_android_standard_probe(android_probe)

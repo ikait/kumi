@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.pine.consumer"
+    namespace = "dev.kumi.consumer"
     compileSdk = 35
     ndkVersion = "27.0.12077973"
     compileOptions {
@@ -14,12 +14,12 @@ android {
     sourceSets.getByName("main").assets.srcDir("../../../examples/native/fixtures")
     defaultConfig {
         minSdk = 24
-        applicationId = "dev.pine.consumer"
+        applicationId = "dev.kumi.consumer"
         targetSdk = 35
     }
 }
 
 dependencies {
     val sdkVersion = file("../../VERSION").readText().trim()
-    implementation("dev.pine:pine:$sdkVersion")
+    implementation("dev.kumi:kumi:$sdkVersion")
 }

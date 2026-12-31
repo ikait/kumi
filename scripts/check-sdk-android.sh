@@ -3,9 +3,9 @@ set -eu
 cd "$(dirname "$0")/.."
 : "${ANDROID_SERIAL:?set ANDROID_SERIAL to a test emulator}"
 [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]] || exit 2
-if [[ -z "${PINE_SDK_DIR:-}" ]]; then scripts/build-sdk.sh android; fi
+if [[ -z "${KUMI_SDK_DIR:-}" ]]; then scripts/build-sdk.sh android; fi
 "${GRADLE_BIN:-gradle}" -p sdk/tests/android assembleDebug
-app=dev.pine.consumer
+app=dev.kumi.consumer
 adb install -r -t sdk/tests/android/build/outputs/apk/debug/consumer-debug.apk
 build=.tmp/sdk-consumer/android
 mkdir -p "$build"
@@ -17,9 +17,9 @@ done
 adb shell settings put global hide_error_dialogs 1
 adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null
 chapters=false
-if [[ -n "${PINE_CHAPTER_DIR:-}" ]]; then
+if [[ -n "${KUMI_CHAPTER_DIR:-}" ]]; then
   for chapter in 001 055 110; do
-    adb shell -T run-as "$app" sh -c "'cat > $chapter.xhtml'" <"$PINE_CHAPTER_DIR/$chapter.xhtml"
+    adb shell -T run-as "$app" sh -c "'cat > $chapter.xhtml'" <"$KUMI_CHAPTER_DIR/$chapter.xhtml"
   done
   chapters=true
 fi

@@ -957,7 +957,7 @@ def validate_semantics(result, expected_profile, expected_fixture_sha, expected_
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Validate a Pine native profile result")
+    parser = argparse.ArgumentParser(description="Validate a Kumi native profile result")
     parser.add_argument("result", type=pathlib.Path)
     parser.add_argument("--profile", required=True, choices=("scroll", "accessibility"))
     parser.add_argument("--fixture-sha-file", required=True, type=pathlib.Path)

@@ -339,7 +339,7 @@ def _conditional_remove_empty_directory(parent_fd, name, expected_metadata):
     current = _stat_at(parent_fd, name)
     if current is None or not _metadata_matches(expected_metadata, current):
         raise ParityIOError(f"directory changed before quarantine: {name}")
-    quarantine_name = f".pine-remove-{secrets.token_hex(16)}"
+    quarantine_name = f".kumi-remove-{secrets.token_hex(16)}"
     _atomic_rename_no_replace(parent_fd, name, parent_fd, quarantine_name)
     quarantined = _stat_at(parent_fd, quarantine_name)
     if quarantined is None or not _metadata_matches(expected_metadata, quarantined):
@@ -404,7 +404,7 @@ class ParityWorkspace:
             raise ParityIOError("parity coordinator requires a command")
         current_directory_fd = os.open(".", DIRECTORY_OPEN_FLAGS)
         environment = os.environ.copy()
-        environment["PINE_NATIVE_PROFILE_PARITY_STAGING"] = PAYLOAD_NAME
+        environment["KUMI_NATIVE_PROFILE_PARITY_STAGING"] = PAYLOAD_NAME
         try:
             os.fchdir(self.wrapper_fd)
             return subprocess.run(command, env=environment, check=False)

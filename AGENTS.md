@@ -17,7 +17,7 @@
 | 変更の内容 | 更新する場所 |
 |---|---|
 | SDK の公開 API や対応する書式 | `sdk/README.md` |
-| C ABI の構造体、関数、定数 | `crates/pine-ffi/include/pine_ffi.h`、ABI の版、`docs/native-ffi-builds.md` |
+| C ABI の構造体、関数、定数 | `crates/kumi-ffi/include/kumi_ffi.h`、ABI の版、`docs/native-ffi-builds.md` |
 | 設計の方針や比較の結果 | `docs/design-decisions.md` |
 | 対象範囲や目標 | `docs/project-goal.md` |
 | 性能の計測方法や上限 | `docs/performance-benchmark.md` と対応するスクリプト |

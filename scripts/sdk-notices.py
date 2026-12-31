@@ -12,7 +12,7 @@ def main():
     packages = {}
     for target in ("aarch64-apple-ios", "aarch64-linux-android"):
         graph = json.loads(cargo("metadata", "--filter-platform", target, "--format-version", "1"))
-        names = set(cargo("tree", "-p", "pine-ffi", "--target", target, "--edges", "normal",
+        names = set(cargo("tree", "-p", "kumi-ffi", "--target", target, "--edges", "normal",
                           "--prefix", "none", "--no-dedupe", "--format", "{p}").splitlines())
         for package in graph["packages"]:
             name = package["name"] + " v" + package["version"]

@@ -1,19 +1,19 @@
-@testable import Pine
+@testable import Kumi
 import UIKit
 
-private final class Pictures: PineNativeImageProvider {
+private final class Pictures: KumiNativeImageProvider {
     func image(forAssetId assetId: UInt32) -> UIImage? { nil }
 }
 
 /// 別の章にまとめた注を開き、注へ移動して元の位置へ戻るまでを確かめる。
 final class NotesCheck {
-    private let body: PineTextView
+    private let body: KumiTextView
     private let root: UIViewController
     private let vertical: Bool
     private var focused = [String]()
-    private var actions = [PineNativeAction.Kind]()
+    private var actions = [KumiNativeAction.Kind]()
 
-    init(_ body: PineTextView, in root: UIViewController, vertical: Bool) {
+    init(_ body: KumiTextView, in root: UIViewController, vertical: Bool) {
         self.body = body
         self.root = root
         self.vertical = vertical
@@ -28,14 +28,14 @@ final class NotesCheck {
         return [
             "text/a.xhtml": page("<h2 id='top'>第一章　灯台</h2>" + filler
                 + "<p>古い<ruby>灯台<rt>とうだい</rt></ruby>の鐘<a id='r1' epub:type='noteref' href='notes.xhtml#bell'>1</a>が、霧の夜にだけ鳴るという。</p>"
-                + "<p>守り人<a data-pine-noteref='keeper'>2</a>の話、長い話<a data-pine-noteref='long'>3</a>、欠けた話<a data-pine-noteref='missing'>4</a>、"
+                + "<p>守り人<a data-kumi-noteref='keeper'>2</a>の話、長い話<a data-kumi-noteref='long'>3</a>、欠けた話<a data-kumi-noteref='missing'>4</a>、"
                 + "<a href='#top'>章の先頭</a>、<a href='notes.xhtml#list'>一覧</a>、<a href='https://example.org/#x'>外部</a>。</p>" + filler),
             "text/broken.xhtml": "<html><body><p id='keeper'>閉じていない",
             "text/b.xhtml": page("<h2>第二章　波止場</h2>" + filler),
             "text/notes.xhtml": page("<h2 id='list'>注</h2><ol>"
-                + "<li id='bell' class='note'><ruby>鐘楼<rt>しょうろう</rt></ruby>の記録は<span data-pine-tcy='true'>12</span>冊ある。"
-                + "<a href='https://example.org/'>目録</a>と守り人の注<a data-pine-noteref='keeper'>2</a>も参照。<a href='a.xhtml#r1'>戻る</a></li>"
-                + "<li id='keeper'><p>守り人は三代続いた。</p><p>鐘の注<a data-pine-noteref='bell'>1</a>も参照。</p></li>"
+                + "<li id='bell' class='note'><ruby>鐘楼<rt>しょうろう</rt></ruby>の記録は<span data-kumi-tcy='true'>12</span>冊ある。"
+                + "<a href='https://example.org/'>目録</a>と守り人の注<a data-kumi-noteref='keeper'>2</a>も参照。<a href='a.xhtml#r1'>戻る</a></li>"
+                + "<li id='keeper'><p>守り人は三代続いた。</p><p>鐘の注<a data-kumi-noteref='bell'>1</a>も参照。</p></li>"
                 + "<li id='keeper'>後にある同じ識別子の注。</li>"
                 + "<li id='long'>" + String(repeating: "<p>長い注の一段落。海図と日誌を読み比べると、霧の日の記述だけが食い違っている。</p>", count: 60) + "</li>"
                 + "</ol>"),
@@ -45,12 +45,12 @@ final class NotesCheck {
     /// `stop` の状態で画面を残す。
     @MainActor func run(stop: String) async throws {
         let sources = Self.sources(vertical: vertical)
-        let document = try PineDocument(chapters: ["text/a.xhtml", "text/broken.xhtml", "text/b.xhtml", "text/notes.xhtml"]) {
+        let document = try KumiDocument(chapters: ["text/a.xhtml", "text/broken.xhtml", "text/b.xhtml", "text/notes.xhtml"]) {
             sources[$0]!
         }
         checkLookup(document, sources)
 
-        var style = PineTextStyle()
+        var style = KumiTextStyle()
         style.fontSize = 18
         style.lineHeight = 1.75
         body.style = style
@@ -59,7 +59,7 @@ final class NotesCheck {
         }
         let a = sources["text/a.xhtml"]!
         let first = offset("<a id='r1'", in: a)
-        try body.show(document, at: PinePosition(chapter: "text/a.xhtml", offset: offset("古い", in: a)))
+        try body.show(document, at: KumiPosition(chapter: "text/a.xhtml", offset: offset("古い", in: a)))
         let place = body.position!
 
         // 一文字の参照は、標準の画面を使うときだけ少し外れた位置からも開ける。
@@ -83,7 +83,7 @@ final class NotesCheck {
         precondition(activate(first) && root.presentedViewController == nil && actions == [.link(target: "notes.xhtml#bell")])
         body.renderer.onAction = { [weak self] in self?.actions.append($0.kind); return false }
 
-        for link in ["<a data-pine-noteref='missing'", "<a href='#top'", "<a href='notes.xhtml#list'", "<a href='https"] {
+        for link in ["<a data-kumi-noteref='missing'", "<a href='#top'", "<a href='notes.xhtml#list'", "<a href='https"] {
             precondition(!activate(offset(link, in: a)) && root.presentedViewController == nil, link)
         }
 
@@ -106,10 +106,10 @@ final class NotesCheck {
 
         // 互いに参照する注をたどっても画面を増やさず、戻るリンクは閉じる操作として扱う。
         let notes = sources["text/notes.xhtml"]!
-        precondition(activate(offset("<a data-pine-noteref='keeper'", in: notes), in: page(screen).body))
+        precondition(activate(offset("<a data-kumi-noteref='keeper'", in: notes), in: page(screen).body))
         try await settle { screen.viewControllers.count == 2 && screen.transitionCoordinator == nil }
         precondition(labels(screen).contains { $0.contains("三代続いた") })
-        precondition(activate(offset("<a data-pine-noteref='bell'", in: notes), in: page(screen).body))
+        precondition(activate(offset("<a data-kumi-noteref='bell'", in: notes), in: page(screen).body))
         try await settle { screen.viewControllers.count == 1 && screen.transitionCoordinator == nil }
         focused = []
         precondition(activate(offset("<a href='a.xhtml#r1'", in: notes), in: page(screen).body))
@@ -119,7 +119,7 @@ final class NotesCheck {
         }, "\(focused)")
 
         // 長い注は小さな画面の中で送れる。
-        precondition(activate(offset("<a data-pine-noteref='long'", in: a)))
+        precondition(activate(offset("<a data-kumi-noteref='long'", in: a)))
         screen = try await opened()
         let long = page(screen).body
         precondition(long.scrollView.contentSize.width > long.bounds.width * 2 || long.scrollView.contentSize.height > long.bounds.height * 2)
@@ -140,7 +140,7 @@ final class NotesCheck {
         precondition(body.position == place && body.scrollView.contentOffset == scroll)
 
         // アプリが移動を引き受けると、SDK は表示中の章を変えない。
-        var moves = [PinePosition]()
+        var moves = [KumiPosition]()
         body.onNoteMove = { moves.append($0); return true }
         try await move(first)
         precondition(body.position == place && body.returnFromNote())
@@ -155,10 +155,10 @@ final class NotesCheck {
         precondition(!body.canReturnFromNote)
 
         // 章を指定せずに表示した本文でも、書式を変えた後に参照元へ戻れる。
-        let single = "<body><p>本文<a data-pine-noteref='n'>1</a>。</p><p id='n'>同じ本文にある注。</p></body>"
+        let single = "<body><p>本文<a data-kumi-noteref='n'>1</a>。</p><p id='n'>同じ本文にある注。</p></body>"
         try body.setXhtml(single)
         body.layoutIfNeeded()
-        try await move(offset("<a data-pine-noteref='n'", in: single))
+        try await move(offset("<a data-kumi-noteref='n'", in: single))
         body.style.fontSize = 22
         precondition(body.position == nil && body.canReturnFromNote)
         precondition(body.returnFromNote() && !body.canReturnFromNote && body.text == single)
@@ -169,7 +169,7 @@ final class NotesCheck {
         try await move(first)
         try body.show(document, at: place)
         precondition(body.canReturnFromNote)
-        try body.show(PineDocument(chapters: document.chapters) { sources[$0]! }, at: place)
+        try body.show(KumiDocument(chapters: document.chapters) { sources[$0]! }, at: place)
         precondition(!body.canReturnFromNote)
 
         // 文書が画像を持つときは、注にも移動先にもその章の画像を使う。
@@ -200,11 +200,11 @@ final class NotesCheck {
         try await Task.sleep(nanoseconds: 300_000_000)
     }
 
-    private func checkLookup(_ document: PineDocument, _ sources: [String: String]) {
+    private func checkLookup(_ document: KumiDocument, _ sources: [String: String]) {
         let a = "text/a.xhtml"
         let note = document.note(for: "notes.xhtml#bell", from: a)!
         precondition(note.text.hasPrefix("鐘楼の記録は12冊ある。目録と守り人の注"), note.text)
-        precondition(note.position == PinePosition(chapter: "text/notes.xhtml", offset: note.offset))
+        precondition(note.position == KumiPosition(chapter: "text/notes.xhtml", offset: note.offset))
         let from = offset("<li id='bell'", in: sources["text/notes.xhtml"]!)
         precondition(note.offset >= from && note.offset < from + 60)
         // 壊れた章は飛ばし、同じ識別子は文書順で先のものを選ぶ。
@@ -215,7 +215,7 @@ final class NotesCheck {
             precondition(document.note(for: missing, from: a) == nil, missing)
         }
         precondition(document.note(for: "bell", from: "unknown") == nil)
-        let label = PineTextView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+        let label = KumiTextView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
         try! label.show(note)
         precondition(label.renderer.nativeAccessibilityItems.contains { $0.label.contains("鐘楼") })
         precondition(!label.renderer.nativeAccessibilityItems.contains { $0.label.contains("三代") })
@@ -224,13 +224,13 @@ final class NotesCheck {
     }
 
     /// 通しページの本では、注と参照元を含むページへ移る。差し替えた章の注も探す。
-    @MainActor private func checkBook(_ document: PineDocument, first: UInt32) async throws {
+    @MainActor private func checkBook(_ document: KumiDocument, first: UInt32) async throws {
         let sources = Self.sources(vertical: vertical)
-        let readable = try PineDocument(chapters: document.chapters.filter { $0 != "text/broken.xhtml" }) { sources[$0]! }
-        let book = try PineBook(readable, style: body.style, size: body.bounds.size)
+        let readable = try KumiDocument(chapters: document.chapters.filter { $0 != "text/broken.xhtml" }) { sources[$0]! }
+        let book = try KumiBook(readable, style: body.style, size: body.bounds.size)
         try book.replaceChapter("text/notes.xhtml", with: sources["text/notes.xhtml"]!
             .replacingOccurrences(of: "の記録は", with: "の台帳は"))
-        let start = book.pageNumber(at: PinePosition(chapter: "text/a.xhtml", offset: first))!
+        let start = book.pageNumber(at: KumiPosition(chapter: "text/a.xhtml", offset: first))!
         let style = body.style
         try body.show(book, page: start)
         let scroll = body.scrollView.contentOffset
@@ -248,7 +248,7 @@ final class NotesCheck {
         UInt32(source[..<source.range(of: text)!.lowerBound].unicodeScalars.count)
     }
 
-    private func page(_ screen: UINavigationController) -> PineNotePage { screen.topViewController as! PineNotePage }
+    private func page(_ screen: UINavigationController) -> KumiNotePage { screen.topViewController as! KumiNotePage }
     private func labels(_ screen: UINavigationController) -> [String] {
         page(screen).body.renderer.nativeAccessibilityItems.map(\.label)
     }
@@ -260,7 +260,7 @@ final class NotesCheck {
     }
 
     /// 読み上げの操作と同じ入口から参照を開く。
-    private func activate(_ offset: UInt32, in view: PineTextView? = nil) -> Bool {
+    private func activate(_ offset: UInt32, in view: KumiTextView? = nil) -> Bool {
         let renderer = (view ?? body).renderer
         guard let index = renderer.nativeAccessibilityItems.firstIndex(where: { $0.sourceStart == offset && $0.action != nil })
         else { fatalError("no reference at \(offset)") }

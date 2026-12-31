@@ -5,5 +5,5 @@
             <gradient android:angle="270" android:startColor="#0B999C" android:endColor="#06475D"/>
         </shape>
     </item>
-    <item android:drawable="@drawable/ic_pine_art"/>
+    <item android:drawable="@drawable/ic_kumi_art"/>
 </layer-list>

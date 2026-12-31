@@ -21,7 +21,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: pine-${{ github.workflow }}-${{ github.ref }}
+  group: kumi-${{ github.workflow }}-${{ github.ref }}
   # 公開の途中で止めない。
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -67,9 +67,9 @@ jobs:
       - name: Exercise packaged Swift package
         run: |
           mkdir -p "$RUNNER_TEMP/sdk"
-          unzip -q dist/sdk/release-*/Pine-*-Swift.zip -d "$RUNNER_TEMP/sdk"
+          unzip -q dist/sdk/release-*/Kumi-*-Swift.zip -d "$RUNNER_TEMP/sdk"
           device="$(scripts/boot-ios-simulator.sh)"
-          PINE_SDK_DIR="$RUNNER_TEMP/sdk" PINE_IOS_SIMULATOR_UDID="$device" scripts/check-sdk-ios.sh
+          KUMI_SDK_DIR="$RUNNER_TEMP/sdk" KUMI_IOS_SIMULATOR_UDID="$device" scripts/check-sdk-ios.sh
 
   android:
     needs: package
@@ -97,9 +97,9 @@ jobs:
         timeout-minutes: 15
         run: |
           mkdir -p "$RUNNER_TEMP/sdk"
-          unzip -q "$RUNNER_TEMP"/zips/Pine-*-Maven.zip -d "$RUNNER_TEMP/sdk"
+          unzip -q "$RUNNER_TEMP"/zips/Kumi-*-Maven.zip -d "$RUNNER_TEMP/sdk"
           scripts/sign-demo-android.sh --throwaway dist/demo/*-unsigned.apk "$RUNNER_TEMP/demo.apk"
-          export PINE_SDK_DIR="$RUNNER_TEMP/sdk"
+          export KUMI_SDK_DIR="$RUNNER_TEMP/sdk"
           scripts/with-android-emulator.sh bash -ec 'scripts/check-sdk-android.sh; scripts/check-demo-android.sh "$RUNNER_TEMP/demo.apk"'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
@@ -130,13 +130,13 @@ jobs:
           merge-multiple: true
       - name: Sign Android demo
         env:
-          KEYSTORE_BASE64: ${{ secrets.PINE_DEMO_KEYSTORE_BASE64 }}
-          PINE_DEMO_KEYSTORE_PASSWORD: ${{ secrets.PINE_DEMO_KEYSTORE_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.KUMI_DEMO_KEYSTORE_BASE64 }}
+          KUMI_DEMO_KEYSTORE_PASSWORD: ${{ secrets.KUMI_DEMO_KEYSTORE_PASSWORD }}
         run: |
-          [[ -n "$KEYSTORE_BASE64" ]] || { echo '::error::release 環境に PINE_DEMO_KEYSTORE_BASE64 がありません（docs/sdk-release.md）'; exit 1; }
-          export PINE_DEMO_KEYSTORE="$RUNNER_TEMP/demo.p12"
-          trap 'rm -f "$PINE_DEMO_KEYSTORE"' EXIT
-          (umask 077; base64 -d <<<"$KEYSTORE_BASE64" > "$PINE_DEMO_KEYSTORE")
+          [[ -n "$KEYSTORE_BASE64" ]] || { echo '::error::release 環境に KUMI_DEMO_KEYSTORE_BASE64 がありません（docs/sdk-release.md）'; exit 1; }
+          export KUMI_DEMO_KEYSTORE="$RUNNER_TEMP/demo.p12"
+          trap 'rm -f "$KUMI_DEMO_KEYSTORE"' EXIT
+          (umask 077; base64 -d <<<"$KEYSTORE_BASE64" > "$KUMI_DEMO_KEYSTORE")
           unsigned=(artifacts/*-Demo-Android-unsigned.apk)
           scripts/sign-demo-android.sh "${unsigned[0]}" "${unsigned[0]%-unsigned.apk}.apk"
           rm "${unsigned[0]}"
@@ -144,12 +144,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (cd artifacts && sha256sum Pine-* > SHA256SUMS && cat SHA256SUMS)
+          (cd artifacts && sha256sum Kumi-* > SHA256SUMS && cat SHA256SUMS)
           if draft="$(gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)"; then
             # 公開した版は変えない。
             [[ "$draft" == true ]] || { echo '::error::この版はすでに公開されています'; exit 1; }
             gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber artifacts/*
           else
             gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag --draft \
-              --title "Pine ${GITHUB_REF_NAME#v}" --notes-file docs/release-notes.md artifacts/*
+              --title "Kumi ${GITHUB_REF_NAME#v}" --notes-file docs/release-notes.md artifacts/*
           fi

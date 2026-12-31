@@ -1,4 +1,4 @@
-package dev.pine.reader
+package dev.kumi.reader
 
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter

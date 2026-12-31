@@ -1,5 +1,5 @@
 [package]
-name = "pine-web-engine"
+name = "kumi-web-engine"
 version = "0.0.0"
 license = "MIT"
 edition = "2021"
@@ -15,7 +15,7 @@ agent = ["dep:tiny-skia", "dep:zune-jpeg"]
 [dependencies]
 harfrust = "0.16"
 krilla = { version = "0.8", default-features = false, features = ["raster-images"] }
-pine-core = { path = "../../../crates/pine-core" }
+kumi-core = { path = "../../../crates/kumi-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 skrifa = "0.42"

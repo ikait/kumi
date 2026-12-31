@@ -28,7 +28,7 @@ struct Node {
     next: Cell<usize>,
 }
 
-/// pine-core が返す XHTML の中の位置から、原稿の中の位置を引く。
+/// kumi-core が返す XHTML の中の位置から、原稿の中の位置を引く。
 #[derive(Debug)]
 pub struct Origins {
     nodes: Vec<Node>,
@@ -96,7 +96,7 @@ impl Origins {
 
     /// `source` から始まる `count` 個の文字の並びの、最初の番号。
     ///
-    /// pine-core は、ルビ、縦中横、文字参照を含む文章では、どの部分にも全体の範囲を返す。
+    /// kumi-core は、ルビ、縦中横、文字参照を含む文章では、どの部分にも全体の範囲を返す。
     /// その場合は、同じ文章の前の並びの続きとみなす。
     pub fn begin(&self, source: u32, count: usize) -> usize {
         let index = self.nodes.partition_point(|node| node.end <= source);

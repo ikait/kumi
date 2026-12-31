@@ -1,6 +1,6 @@
 //! 実際の書体で組み、文字の欠けや紙面からのはみ出しがないことを確かめる。
 //! 書体は scripts/build-web-demo.sh が .tmp/web-fonts に取得する。
-use pine_web_engine::{
+use kumi_web_engine::{
     compose::{compose, Shape, Step},
     text::{Face, Faces},
     Engine,
@@ -248,7 +248,7 @@ fn pages(text: &str, changes: Value) -> Result<Vec<String>, String> {
             && (0. ..=composed.height + 1.).contains(&glyph.y);
         assert!(inside, "{glyph:?}");
     }
-    let text = |page: &pine_web_engine::compose::Page| {
+    let text = |page: &kumi_web_engine::compose::Page| {
         page.glyphs
             .iter()
             .map(|glyph| glyph.text.as_str())
@@ -357,7 +357,7 @@ fn images_are_placed_inside_the_text_area() {
     }
 }
 
-fn pages_with(text: &str, changes: Value) -> pine_web_engine::compose::Composed {
+fn pages_with(text: &str, changes: Value) -> kumi_web_engine::compose::Composed {
     let options = serde_json::from_value(options(text, changes)).unwrap();
     compose(&options, &faces(), &Default::default()).unwrap()
 }
@@ -592,7 +592,7 @@ fn spots_lead_back_to_the_manuscript() {
                             continue;
                         }
                         let shown = source.replace("\\|", "|");
-                        let near = |glyph: &&pine_web_engine::compose::Placed| {
+                        let near = |glyph: &&kumi_web_engine::compose::Placed| {
                             (glyph.x - x - width / 2.).abs() < width.max(height) * 1.5
                                 && (glyph.y - y - height / 2.).abs() < width.max(height) * 1.5
                                 && glyph.text == shown
@@ -648,7 +648,7 @@ fn unfinished_lines_hold_the_caret() {
     assert_eq!(count("|a||", 0), [3]);
 }
 
-const TEST_FONT: &[u8] = include_bytes!("fonts/PineTest.ttf");
+const TEST_FONT: &[u8] = include_bytes!("fonts/KumiTest.ttf");
 
 /// 紙面の文字ごとの、書体の番号。
 fn used(text: &str, changes: Value, own: &[(usize, Vec<u8>, Option<f32>)]) -> Vec<(char, usize)> {
@@ -744,10 +744,10 @@ fn variable_fonts_change_their_width_with_weight() {
 #[test]
 fn font_files_are_described_or_refused() {
     let read = |bytes: &[u8]| -> Value {
-        serde_json::from_str(&pine_web_engine::font::read(bytes).unwrap()).unwrap()
+        serde_json::from_str(&kumi_web_engine::font::read(bytes).unwrap()).unwrap()
     };
     let test = &read(TEST_FONT)[0];
-    assert_eq!(test["name"], "松の検査");
+    assert_eq!(test["name"], "組みの検査");
     assert_eq!(
         (&test["variable"], &test["japanese"]),
         (&json!(true), &json!(false))
@@ -761,7 +761,7 @@ fn font_files_are_described_or_refused() {
     assert_eq!(bold["family"], read(&font(FONTS[2]))[0]["family"]);
     assert_eq!(read(&font(FONTS[0]))[0]["sans"], false);
 
-    let refused = |bytes: &[u8]| pine_web_engine::font::read(bytes).unwrap_err();
+    let refused = |bytes: &[u8]| kumi_web_engine::font::read(bytes).unwrap_err();
     let table = TEST_FONT.windows(4).position(|tag| tag == b"OS/2").unwrap();
     let offset = u32::from_be_bytes(TEST_FONT[table + 8..table + 12].try_into().unwrap());
     let kind = offset as usize + 8;
@@ -775,7 +775,7 @@ fn font_files_are_described_or_refused() {
         let mut bytes = TEST_FONT.to_vec();
         bytes[kind..kind + 2].copy_from_slice(&value.to_be_bytes());
         assert_eq!(
-            pine_web_engine::font::read(&bytes).is_ok(),
+            kumi_web_engine::font::read(&bytes).is_ok(),
             allowed,
             "{value}"
         );

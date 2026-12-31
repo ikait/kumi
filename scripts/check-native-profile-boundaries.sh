@@ -4,15 +4,15 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 python3 "${ROOT_DIR}/scripts/check-native-profile-source-contract.py" --root "${ROOT_DIR}"
 ANDROID_DIR="${ROOT_DIR}/examples/native/android"
-STANDARD_PROBE="${ANDROID_DIR}/app/src/standard/java/dev/pine/sample/PineNativeProfileProbe.kt"
-PROFILE_PROBE="${ANDROID_DIR}/app/src/profile/java/dev/pine/sample/PineNativeProfileProbe.kt"
-STANDARD_RENDERER="${ANDROID_DIR}/app/src/standard/java/dev/pine/sample/PineNativeRendererSample.kt"
-PROFILE_RENDERER="${ANDROID_DIR}/app/src/profile/java/dev/pine/sample/PineNativeRendererSample.kt"
-STANDARD_VIEW="${ANDROID_DIR}/app/src/standard/java/dev/pine/sample/PineNativeTextView.kt"
-PROFILE_VIEW="${ANDROID_DIR}/app/src/profile/java/dev/pine/sample/PineNativeTextView.kt"
+STANDARD_PROBE="${ANDROID_DIR}/app/src/standard/java/dev/kumi/sample/KumiNativeProfileProbe.kt"
+PROFILE_PROBE="${ANDROID_DIR}/app/src/profile/java/dev/kumi/sample/KumiNativeProfileProbe.kt"
+STANDARD_RENDERER="${ANDROID_DIR}/app/src/standard/java/dev/kumi/sample/KumiNativeRendererSample.kt"
+PROFILE_RENDERER="${ANDROID_DIR}/app/src/profile/java/dev/kumi/sample/KumiNativeRendererSample.kt"
+STANDARD_VIEW="${ANDROID_DIR}/app/src/standard/java/dev/kumi/sample/KumiNativeTextView.kt"
+PROFILE_VIEW="${ANDROID_DIR}/app/src/profile/java/dev/kumi/sample/KumiNativeTextView.kt"
 MODEL_CHECK="${ROOT_DIR}/scripts/AndroidDefaultVariantModelCheck.java"
 MODEL_READER="${ROOT_DIR}/scripts/read-android-build-model.sh"
-PROFILE_TEST="${ANDROID_DIR}/app/src/androidTestProfile/java/dev/pine/sample/PineNativeProfileTest.kt"
+PROFILE_TEST="${ANDROID_DIR}/app/src/androidTestProfile/java/dev/kumi/sample/KumiNativeProfileTest.kt"
 BOUNDARY_SCRIPT="${ROOT_DIR}/scripts/check-native-profile-boundaries.sh"
 GRADLE_BIN="${GRADLE_BIN:-}"
 
@@ -64,8 +64,8 @@ import sys
 source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 normalized_source = re.sub(r"\s+", " ", source)
 for required_target in (
-    '"dev.pine.sample.PineNativeTextView", "drawVerticalText"',
-    '"dev.pine.sample.PineVerticalTextLayout", "create"',
+    '"dev.kumi.sample.KumiNativeTextView", "drawVerticalText"',
+    '"dev.kumi.sample.KumiVerticalTextLayout", "create"',
 ):
     assert required_target in normalized_source, (
         f"missing vertical bytecode target: {required_target}"
@@ -154,7 +154,7 @@ def unwrap_nested(source, opening, first_prefix=None):
 def normalize_renderer(source):
     source = replace_count(
         source,
-        "): FloatArray = pineProfileHostShapeRun {",
+        "): FloatArray = kumiProfileHostShapeRun {",
         "): FloatArray {",
     )
     source = replace_count(source, "            advances\n", "            return advances\n")
@@ -174,24 +174,24 @@ def normalize_renderer(source):
 def normalize_view(source):
     source = replace_count(
         source,
-        "            pineProfilePrepareLayout(candidateLayoutHandle)\n",
+        "            kumiProfilePrepareLayout(candidateLayoutHandle)\n",
         "",
     )
     for opening, first_prefix in (
-        ("            candidateLayoutHandle = pineProfileCoreRelayout {", "candidateLayoutHandle = "),
-        ("        pineProfileViewDraw {", None),
-        ("        pineProfileViewportUpdate {", None),
-        ("                pineProfileAccessibilityExtraction {", None),
-        ("                pineProfileAccessibilityCacheUpdate {", None),
+        ("            candidateLayoutHandle = kumiProfileCoreRelayout {", "candidateLayoutHandle = "),
+        ("        kumiProfileViewDraw {", None),
+        ("        kumiProfileViewportUpdate {", None),
+        ("                kumiProfileAccessibilityExtraction {", None),
+        ("                kumiProfileAccessibilityCacheUpdate {", None),
     ):
         source = unwrap_nested(source, opening, first_prefix)
     for old, new, count in (
-        ("        get() = pineProfileAccessibilityAccessor {", "        get() {", 1),
-        ("    ) = pineProfileDrawTextRun {", "    ) {", 1),
-        ("    ) = pineProfileDrawImage {", "    ) {", 1),
-        ("return@pineProfileDrawTextRun", "return", 1),
-        ("return@pineProfileDrawImage", "return", 1),
-        ("return@pineProfileViewDraw", "return", 2),
+        ("        get() = kumiProfileAccessibilityAccessor {", "        get() {", 1),
+        ("    ) = kumiProfileDrawTextRun {", "    ) {", 1),
+        ("    ) = kumiProfileDrawImage {", "    ) {", 1),
+        ("return@kumiProfileDrawTextRun", "return", 1),
+        ("return@kumiProfileDrawImage", "return", 1),
+        ("return@kumiProfileViewDraw", "return", 2),
     ):
         source = replace_count(source, old, new, count)
     return replace_count(
@@ -203,7 +203,7 @@ def normalize_view(source):
 
 def assert_source_parity(standard, profile, normalizer, name):
     normalized = normalizer(profile)
-    assert "pineProfile" not in normalized, f"unrecognized profile wrapper remains in {name}"
+    assert "kumiProfile" not in normalized, f"unrecognized profile wrapper remains in {name}"
     assert standard == normalized, f"non-wrapper source difference in {name}"
 
 
@@ -234,7 +234,7 @@ PY
   :app:lintStandardDebug \
   :app:lintProfileDebug \
   --rerun-tasks \
-  "-PpineFfiLibDir=${ROOT_DIR}/dist/android/jniLibs" >/dev/null
+  "-PkumiFfiLibDir=${ROOT_DIR}/dist/android/jniLibs" >/dev/null
 
 CLASS_DIR="${ANDROID_DIR}/app/build/tmp/kotlin-classes/standardDebug"
 PROFILE_CLASS_DIR="${ANDROID_DIR}/app/build/tmp/kotlin-classes/profileDebug"
@@ -243,9 +243,9 @@ PROFILE_CLASS_DIR="${ANDROID_DIR}/app/build/tmp/kotlin-classes/profileDebug"
   exit 1
 }
 if find "${CLASS_DIR}" -type f \
-  -name 'PineNativeProfile*.class' \
-  ! -name 'PineNativeProfileProbe.class' \
-  ! -name 'PineNativeProfileLaunch.class' \
+  -name 'KumiNativeProfile*.class' \
+  ! -name 'KumiNativeProfileProbe.class' \
+  ! -name 'KumiNativeProfileLaunch.class' \
   | grep . >/dev/null; then
   echo "standard Kotlin output contains profile-only contract classes" >&2
   exit 1
@@ -254,22 +254,22 @@ fi
 CURRENT_JAVAP="${WORK_DIR}/current.javap"
 for variant in standardDebug profileDebug; do
   variant_class_dir="${ANDROID_DIR}/app/build/tmp/kotlin-classes/${variant}"
-  find "${variant_class_dir}/dev/pine/sample" -type f -name '*.class' \
-    | sed 's#^.*/dev/pine/sample/#dev.pine.sample.#; s/\.class$//' \
+  find "${variant_class_dir}/dev/kumi/sample" -type f -name '*.class' \
+    | sed 's#^.*/dev/kumi/sample/#dev.kumi.sample.#; s/\.class$//' \
     | sort >"${WORK_DIR}/${variant}.all-classes"
   if [[ "${variant}" == "profileDebug" ]]; then
-    grep -Ev '^dev\.pine\.sample\.PineNativeProfile' \
+    grep -Ev '^dev\.kumi\.sample\.KumiNativeProfile' \
       "${WORK_DIR}/${variant}.all-classes" >"${WORK_DIR}/${variant}.common-classes"
-    grep -E '^dev\.pine\.sample\.PineNativeProfile(Probe|Launch)$' \
+    grep -E '^dev\.kumi\.sample\.KumiNativeProfile(Probe|Launch)$' \
       "${WORK_DIR}/${variant}.all-classes" >>"${WORK_DIR}/${variant}.common-classes"
     sort -o "${WORK_DIR}/${variant}.common-classes" \
       "${WORK_DIR}/${variant}.common-classes"
   else
     cp "${WORK_DIR}/${variant}.all-classes" "${WORK_DIR}/${variant}.common-classes"
   fi
-  find "${variant_class_dir}/dev/pine/sample" -type f -name '*.class' \
-    | sed 's#^.*/dev/pine/sample/#dev.pine.sample.#; s/\.class$//' \
-    | grep -E '^dev\.pine\.sample\.(PineNative(RendererSample|TextView)|PositiveVirtualIdAllocator)' \
+  find "${variant_class_dir}/dev/kumi/sample" -type f -name '*.class' \
+    | sed 's#^.*/dev/kumi/sample/#dev.kumi.sample.#; s/\.class$//' \
+    | grep -E '^dev\.kumi\.sample\.(KumiNative(RendererSample|TextView)|PositiveVirtualIdAllocator)' \
     | sort >"${WORK_DIR}/${variant}.classes"
   while IFS= read -r owner; do
     printf 'OWNER %s\n' "${owner}"
@@ -341,64 +341,64 @@ profile_classes = pathlib.Path(sys.argv[6]).read_text(encoding="utf-8").splitlin
 assert standard_common == profile_common, "standard/profile common generated class sets differ"
 profile_only = sorted(set(profile_all) - set(standard_all))
 expected_profile_only = sorted((
-    "dev.pine.sample.PineNativeProfileAccessibility",
-    "dev.pine.sample.PineNativeProfileAccessibilityBuffer",
-    "dev.pine.sample.PineNativeProfileAccessibilityCountProvider",
-    "dev.pine.sample.PineNativeProfileAtomicWriter",
-    "dev.pine.sample.PineNativeProfileAtomicWriter$Operations",
-    "dev.pine.sample.PineNativeProfileBaselineEligibility",
-    "dev.pine.sample.PineNativeProfileBufferCapacities",
-    "dev.pine.sample.PineNativeProfileBuild",
-    "dev.pine.sample.PineNativeProfileBuildMetadata",
-    "dev.pine.sample.PineNativeProfileCadenceEstimate",
-    "dev.pine.sample.PineNativeProfileClock",
-    "dev.pine.sample.PineNativeProfileConfiguration",
-    "dev.pine.sample.PineNativeProfileConfiguration$Companion",
-    "dev.pine.sample.PineNativeProfileConfigurationObservation",
-    "dev.pine.sample.PineNativeProfileContractKt",
-    "dev.pine.sample.PineNativeProfileController",
-    "dev.pine.sample.PineNativeProfileController$Companion",
-    "dev.pine.sample.PineNativeProfileController$Counters",
-    "dev.pine.sample.PineNativeProfileController$WhenMappings",
-    "dev.pine.sample.PineNativeProfileCounters",
-    "dev.pine.sample.PineNativeProfileDisplay",
-    "dev.pine.sample.PineNativeProfileDoubleBuffer",
-    "dev.pine.sample.PineNativeProfileEnvironment",
-    "dev.pine.sample.PineNativeProfileEnvironmentObservation",
-    "dev.pine.sample.PineNativeProfileError",
-    "dev.pine.sample.PineNativeProfileFailureChannel",
-    "dev.pine.sample.PineNativeProfileFailureListener",
-    "dev.pine.sample.PineNativeProfileFailureMinimumData",
-    "dev.pine.sample.PineNativeProfileFailureStage",
-    "dev.pine.sample.PineNativeProfileFixture",
-    "dev.pine.sample.PineNativeProfileFootprint",
-    "dev.pine.sample.PineNativeProfileInvariantValues",
-    "dev.pine.sample.PineNativeProfileInvariants",
-    "dev.pine.sample.PineNativeProfileJSON",
-    "dev.pine.sample.PineNativeProfileKind",
-    "dev.pine.sample.PineNativeProfileLaunchConfiguration",
-    "dev.pine.sample.PineNativeProfileLongBuffer",
-    "dev.pine.sample.PineNativeProfileMetadata",
-    "dev.pine.sample.PineNativeProfileMetadataProvider",
-    "dev.pine.sample.PineNativeProfileMissedEstimateUnavailableReason",
-    "dev.pine.sample.PineNativeProfileOutput",
-    "dev.pine.sample.PineNativeProfileOutput$androidOperations$4",
-    "dev.pine.sample.PineNativeProfilePlatform",
-    "dev.pine.sample.PineNativeProfilePlatformName",
-    "dev.pine.sample.PineNativeProfileQuarterCounter",
-    "dev.pine.sample.PineNativeProfileRecorder",
-    "dev.pine.sample.PineNativeProfileRecorder$Companion",
-    "dev.pine.sample.PineNativeProfileRecorderState",
-    "dev.pine.sample.PineNativeProfileSampleResult",
-    "dev.pine.sample.PineNativeProfileReportedInvariants",
-    "dev.pine.sample.PineNativeProfileRequestedFrameRateRangeHz",
-    "dev.pine.sample.PineNativeProfileResult",
-    "dev.pine.sample.PineNativeProfileScroll",
-    "dev.pine.sample.PineNativeProfileSemanticValidator",
-    "dev.pine.sample.PineNativeProfileSemanticValidator$WhenMappings",
-    "dev.pine.sample.PineNativeProfileStatistics",
-    "dev.pine.sample.PineNativeProfileStatus",
-    "dev.pine.sample.PineNativeProfileSummaryMs",
+    "dev.kumi.sample.KumiNativeProfileAccessibility",
+    "dev.kumi.sample.KumiNativeProfileAccessibilityBuffer",
+    "dev.kumi.sample.KumiNativeProfileAccessibilityCountProvider",
+    "dev.kumi.sample.KumiNativeProfileAtomicWriter",
+    "dev.kumi.sample.KumiNativeProfileAtomicWriter$Operations",
+    "dev.kumi.sample.KumiNativeProfileBaselineEligibility",
+    "dev.kumi.sample.KumiNativeProfileBufferCapacities",
+    "dev.kumi.sample.KumiNativeProfileBuild",
+    "dev.kumi.sample.KumiNativeProfileBuildMetadata",
+    "dev.kumi.sample.KumiNativeProfileCadenceEstimate",
+    "dev.kumi.sample.KumiNativeProfileClock",
+    "dev.kumi.sample.KumiNativeProfileConfiguration",
+    "dev.kumi.sample.KumiNativeProfileConfiguration$Companion",
+    "dev.kumi.sample.KumiNativeProfileConfigurationObservation",
+    "dev.kumi.sample.KumiNativeProfileContractKt",
+    "dev.kumi.sample.KumiNativeProfileController",
+    "dev.kumi.sample.KumiNativeProfileController$Companion",
+    "dev.kumi.sample.KumiNativeProfileController$Counters",
+    "dev.kumi.sample.KumiNativeProfileController$WhenMappings",
+    "dev.kumi.sample.KumiNativeProfileCounters",
+    "dev.kumi.sample.KumiNativeProfileDisplay",
+    "dev.kumi.sample.KumiNativeProfileDoubleBuffer",
+    "dev.kumi.sample.KumiNativeProfileEnvironment",
+    "dev.kumi.sample.KumiNativeProfileEnvironmentObservation",
+    "dev.kumi.sample.KumiNativeProfileError",
+    "dev.kumi.sample.KumiNativeProfileFailureChannel",
+    "dev.kumi.sample.KumiNativeProfileFailureListener",
+    "dev.kumi.sample.KumiNativeProfileFailureMinimumData",
+    "dev.kumi.sample.KumiNativeProfileFailureStage",
+    "dev.kumi.sample.KumiNativeProfileFixture",
+    "dev.kumi.sample.KumiNativeProfileFootprint",
+    "dev.kumi.sample.KumiNativeProfileInvariantValues",
+    "dev.kumi.sample.KumiNativeProfileInvariants",
+    "dev.kumi.sample.KumiNativeProfileJSON",
+    "dev.kumi.sample.KumiNativeProfileKind",
+    "dev.kumi.sample.KumiNativeProfileLaunchConfiguration",
+    "dev.kumi.sample.KumiNativeProfileLongBuffer",
+    "dev.kumi.sample.KumiNativeProfileMetadata",
+    "dev.kumi.sample.KumiNativeProfileMetadataProvider",
+    "dev.kumi.sample.KumiNativeProfileMissedEstimateUnavailableReason",
+    "dev.kumi.sample.KumiNativeProfileOutput",
+    "dev.kumi.sample.KumiNativeProfileOutput$androidOperations$4",
+    "dev.kumi.sample.KumiNativeProfilePlatform",
+    "dev.kumi.sample.KumiNativeProfilePlatformName",
+    "dev.kumi.sample.KumiNativeProfileQuarterCounter",
+    "dev.kumi.sample.KumiNativeProfileRecorder",
+    "dev.kumi.sample.KumiNativeProfileRecorder$Companion",
+    "dev.kumi.sample.KumiNativeProfileRecorderState",
+    "dev.kumi.sample.KumiNativeProfileSampleResult",
+    "dev.kumi.sample.KumiNativeProfileReportedInvariants",
+    "dev.kumi.sample.KumiNativeProfileRequestedFrameRateRangeHz",
+    "dev.kumi.sample.KumiNativeProfileResult",
+    "dev.kumi.sample.KumiNativeProfileScroll",
+    "dev.kumi.sample.KumiNativeProfileSemanticValidator",
+    "dev.kumi.sample.KumiNativeProfileSemanticValidator$WhenMappings",
+    "dev.kumi.sample.KumiNativeProfileStatistics",
+    "dev.kumi.sample.KumiNativeProfileStatus",
+    "dev.kumi.sample.KumiNativeProfileSummaryMs",
 ))
 assert profile_only == expected_profile_only, (
     "profile-only generated class set changed",
@@ -409,25 +409,25 @@ assert standard_classes == profile_classes, (
     "standard/profile generated renderer/view class sets differ"
 )
 required_duplicate_classes = {
-    "dev.pine.sample.PineNativeRendererSample",
-    "dev.pine.sample.PineNativeRendererSample$AccessibilityItem",
-    "dev.pine.sample.PineNativeRendererSample$AccessibilitySink",
-    "dev.pine.sample.PineNativeRendererSample$ActionSink",
-    "dev.pine.sample.PineNativeRendererSample$AndroidPaintHostShaper",
-    "dev.pine.sample.PineNativeRendererSample$DrawSink",
-    "dev.pine.sample.PineNativeRendererSample$HostShaper",
-    "dev.pine.sample.PineNativeTextView",
-    "dev.pine.sample.PineNativeTextView$AccessibilityActionRecord",
-    "dev.pine.sample.PineNativeTextView$AccessibilityBuildSink",
-    "dev.pine.sample.PineNativeTextView$AccessibilityCachedNode",
-    "dev.pine.sample.PineNativeTextView$AccessibilityEventSink",
-    "dev.pine.sample.PineNativeTextView$AccessibilityExtractor",
-    "dev.pine.sample.PineNativeTextView$AccessibilityNodeKey",
-    "dev.pine.sample.PineNativeTextView$AccessibilityInteractionState",
-    "dev.pine.sample.PineNativeTextView$AccessibilityStateSnapshot",
-    "dev.pine.sample.PineNativeTextView$InstalledLayout",
-    "dev.pine.sample.PineNativeTextView$PineAccessibilityNodeProvider",
-    "dev.pine.sample.PositiveVirtualIdAllocator",
+    "dev.kumi.sample.KumiNativeRendererSample",
+    "dev.kumi.sample.KumiNativeRendererSample$AccessibilityItem",
+    "dev.kumi.sample.KumiNativeRendererSample$AccessibilitySink",
+    "dev.kumi.sample.KumiNativeRendererSample$ActionSink",
+    "dev.kumi.sample.KumiNativeRendererSample$AndroidPaintHostShaper",
+    "dev.kumi.sample.KumiNativeRendererSample$DrawSink",
+    "dev.kumi.sample.KumiNativeRendererSample$HostShaper",
+    "dev.kumi.sample.KumiNativeTextView",
+    "dev.kumi.sample.KumiNativeTextView$AccessibilityActionRecord",
+    "dev.kumi.sample.KumiNativeTextView$AccessibilityBuildSink",
+    "dev.kumi.sample.KumiNativeTextView$AccessibilityCachedNode",
+    "dev.kumi.sample.KumiNativeTextView$AccessibilityEventSink",
+    "dev.kumi.sample.KumiNativeTextView$AccessibilityExtractor",
+    "dev.kumi.sample.KumiNativeTextView$AccessibilityNodeKey",
+    "dev.kumi.sample.KumiNativeTextView$AccessibilityInteractionState",
+    "dev.kumi.sample.KumiNativeTextView$AccessibilityStateSnapshot",
+    "dev.kumi.sample.KumiNativeTextView$InstalledLayout",
+    "dev.kumi.sample.KumiNativeTextView$KumiAccessibilityNodeProvider",
+    "dev.kumi.sample.PositiveVirtualIdAllocator",
 }
 missing_duplicate_classes = sorted(required_duplicate_classes - set(standard_classes))
 assert not missing_duplicate_classes, (
@@ -438,12 +438,12 @@ standard_api = public_api(sys.argv[7])
 profile_api = public_api(sys.argv[8])
 assert standard_api == profile_api, "standard/profile public common APIs differ"
 required_public_owners = {
-    "dev.pine.sample.PineNativeRendererSample",
-    "dev.pine.sample.PineNativeRendererSample$AccessibilityItem",
-    "dev.pine.sample.PineNativeRendererSample$AccessibilitySink",
-    "dev.pine.sample.PineNativeTextView",
-    "dev.pine.sample.PineNativeTextView$AccessibilityStateSnapshot",
-    "dev.pine.sample.PositiveVirtualIdAllocator",
+    "dev.kumi.sample.KumiNativeRendererSample",
+    "dev.kumi.sample.KumiNativeRendererSample$AccessibilityItem",
+    "dev.kumi.sample.KumiNativeRendererSample$AccessibilitySink",
+    "dev.kumi.sample.KumiNativeTextView",
+    "dev.kumi.sample.KumiNativeTextView$AccessibilityStateSnapshot",
+    "dev.kumi.sample.PositiveVirtualIdAllocator",
 }
 missing_public_owners = sorted(required_public_owners - set(standard_api))
 assert not missing_public_owners, (
@@ -464,11 +464,11 @@ while IFS= read -r owner; do
   printf 'OWNER %s\n' "${owner}"
   javap -classpath "${CLASS_DIR}" -c -p -s "${owner}"
 done <<'EOF' >"${CURRENT_JAVAP}"
-dev.pine.sample.PineNativeTextView
-dev.pine.sample.PineNativeTextView$PineAccessibilityNodeProvider
-dev.pine.sample.PineVerticalTextLayout
-dev.pine.sample.PineNativeScrollView
-dev.pine.sample.PineNativeRendererSample$AndroidPaintHostShaper
+dev.kumi.sample.KumiNativeTextView
+dev.kumi.sample.KumiNativeTextView$KumiAccessibilityNodeProvider
+dev.kumi.sample.KumiVerticalTextLayout
+dev.kumi.sample.KumiNativeScrollView
+dev.kumi.sample.KumiNativeRendererSample$AndroidPaintHostShaper
 EOF
 
 python3 - "${CURRENT_JAVAP}" <<'PY'
@@ -478,54 +478,54 @@ import sys
 import hashlib
 
 target_specs = (
-    ("dev.pine.sample.PineNativeTextView", "relayout", "()V"),
-    ("dev.pine.sample.PineNativeTextView", "relayoutForViewport", "(II)V"),
-    ("dev.pine.sample.PineNativeTextView", "installLayout", "(II)V"),
-    ("dev.pine.sample.PineNativeTextView", "onDraw", "(Landroid/graphics/Canvas;)V"),
+    ("dev.kumi.sample.KumiNativeTextView", "relayout", "()V"),
+    ("dev.kumi.sample.KumiNativeTextView", "relayoutForViewport", "(II)V"),
+    ("dev.kumi.sample.KumiNativeTextView", "installLayout", "(II)V"),
+    ("dev.kumi.sample.KumiNativeTextView", "onDraw", "(Landroid/graphics/Canvas;)V"),
     (
-        "dev.pine.sample.PineNativeTextView",
+        "dev.kumi.sample.KumiNativeTextView",
         "drawVerticalText",
         "(Landroid/graphics/Canvas;Ljava/lang/String;Ljava/lang/String;FFFFFI)V",
     ),
-    ("dev.pine.sample.PineNativeTextView", "getNativeAccessibilityItems", "()Ljava/util/List;"),
+    ("dev.kumi.sample.KumiNativeTextView", "getNativeAccessibilityItems", "()Ljava/util/List;"),
     (
-        "dev.pine.sample.PineNativeTextView",
+        "dev.kumi.sample.KumiNativeTextView",
         "drawTextRun",
         "(IILjava/lang/String;Ljava/lang/String;FFFFFFIFII)V",
     ),
-    ("dev.pine.sample.PineNativeTextView", "drawImage", "(IIIFFFFFF)V"),
-    ("dev.pine.sample.PineNativeTextView", "onViewportChanged$app_VARIANT", "(IIII)V"),
-    ("dev.pine.sample.PineNativeTextView", "ensureAccessibilityItemsCurrent", "()V"),
+    ("dev.kumi.sample.KumiNativeTextView", "drawImage", "(IIIFFFFFF)V"),
+    ("dev.kumi.sample.KumiNativeTextView", "onViewportChanged$app_VARIANT", "(IIII)V"),
+    ("dev.kumi.sample.KumiNativeTextView", "ensureAccessibilityItemsCurrent", "()V"),
     (
-        "dev.pine.sample.PineNativeTextView",
+        "dev.kumi.sample.KumiNativeTextView",
         "recordVisibleRect",
         "(Landroid/graphics/Rect;Z)V",
     ),
-    ("dev.pine.sample.PineNativeTextView", "recordVisibleRect", "(IIIIZ)V"),
+    ("dev.kumi.sample.KumiNativeTextView", "recordVisibleRect", "(IIIIZ)V"),
     (
-        "dev.pine.sample.PineNativeTextView$PineAccessibilityNodeProvider",
+        "dev.kumi.sample.KumiNativeTextView$KumiAccessibilityNodeProvider",
         "createAccessibilityNodeInfo",
         "(I)Landroid/view/accessibility/AccessibilityNodeInfo;",
     ),
     (
-        "dev.pine.sample.PineNativeTextView$PineAccessibilityNodeProvider",
+        "dev.kumi.sample.KumiNativeTextView$KumiAccessibilityNodeProvider",
         "performAction",
         "(IILandroid/os/Bundle;)Z",
     ),
     (
-        "dev.pine.sample.PineNativeTextView$PineAccessibilityNodeProvider",
+        "dev.kumi.sample.KumiNativeTextView$KumiAccessibilityNodeProvider",
         "findFocus",
         "(I)Landroid/view/accessibility/AccessibilityNodeInfo;",
     ),
-    ("dev.pine.sample.PineNativeScrollView", "onScrollChanged", "(IIII)V"),
-    ("dev.pine.sample.PineNativeScrollView", "relayoutTextView", "()V"),
+    ("dev.kumi.sample.KumiNativeScrollView", "onScrollChanged", "(IIII)V"),
+    ("dev.kumi.sample.KumiNativeScrollView", "relayoutTextView", "()V"),
     (
-        "dev.pine.sample.PineVerticalTextLayout",
+        "dev.kumi.sample.KumiVerticalTextLayout",
         "create",
-        "(Ljava/lang/String;FLandroid/graphics/Paint;Landroid/graphics/Paint;)Ldev/pine/sample/PineVerticalRunLayout;",
+        "(Ljava/lang/String;FLandroid/graphics/Paint;Landroid/graphics/Paint;)Ldev/kumi/sample/KumiVerticalRunLayout;",
     ),
     (
-        "dev.pine.sample.PineNativeRendererSample$AndroidPaintHostShaper",
+        "dev.kumi.sample.KumiNativeRendererSample$AndroidPaintHostShaper",
         "shapeRun",
         "(Ljava/lang/String;Ljava/lang/String;FIFI)[F",
     ),
@@ -595,49 +595,49 @@ def parse_methods(path):
 
 # 描画に関わるメソッドの正規化した命令列の SHA-256。変更時は差分と描画結果を確認してから更新する。
 baseline = {
-    ("dev.pine.sample.PineNativeTextView", "relayout",
+    ("dev.kumi.sample.KumiNativeTextView", "relayout",
      "()V"):
         "0bc726ff047a4cba7d0821d10050d5ac0a79d724ae8ee4b734f4d52d21edbd9e",
-    ("dev.pine.sample.PineNativeTextView", "relayoutForViewport",
+    ("dev.kumi.sample.KumiNativeTextView", "relayoutForViewport",
      "(II)V"):
         "7db8d7e3005874f3ceba97fe3d64bd71fe48fe5841432c63069d3d7bdfb95e66",
-    ("dev.pine.sample.PineNativeTextView", "installLayout",
+    ("dev.kumi.sample.KumiNativeTextView", "installLayout",
      "(II)V"):
         "e45ee0e47549cdf8bd268ff45da5ac1749b95388e975f16332011a3c6af6a5a8",
-    ("dev.pine.sample.PineNativeTextView", "onDraw",
+    ("dev.kumi.sample.KumiNativeTextView", "onDraw",
      "(Landroid/graphics/Canvas;)V"):
         "ec438e40477e534401a10e0f569818aa78ee5886cd549825707cc173e31c27a5",
-    ("dev.pine.sample.PineNativeTextView", "drawVerticalText",
+    ("dev.kumi.sample.KumiNativeTextView", "drawVerticalText",
      "(Landroid/graphics/Canvas;Ljava/lang/String;Ljava/lang/String;FFFFFI)V"):
         "91341b8d66bc4031221a1d414017fba13eb769679fe8f871676b6b2e15b5ad17",
-    ("dev.pine.sample.PineNativeTextView", "getNativeAccessibilityItems",
+    ("dev.kumi.sample.KumiNativeTextView", "getNativeAccessibilityItems",
      "()Ljava/util/List;"):
         "cc3f8b09a859608df33f37d208a1a8d0b15270b9613fbdd0780c838fb779de8d",
-    ("dev.pine.sample.PineNativeTextView", "drawTextRun",
+    ("dev.kumi.sample.KumiNativeTextView", "drawTextRun",
      "(IILjava/lang/String;Ljava/lang/String;FFFFFFIFII)V"):
         "01fd56f1191b60d0fb6b340e5617a1ab489dba933bbc3eb8ee5d3f0ff515f6c3",
-    ("dev.pine.sample.PineNativeTextView", "drawImage",
+    ("dev.kumi.sample.KumiNativeTextView", "drawImage",
      "(IIIFFFFFF)V"):
         "f42dd5ef1fa69dce47cf836457bdd254b930f7c20d1af6d06f1734cf9ff4a6cc",
-    ("dev.pine.sample.PineNativeTextView", "onViewportChanged$app_VARIANT",
+    ("dev.kumi.sample.KumiNativeTextView", "onViewportChanged$app_VARIANT",
      "(IIII)V"):
         "d2403a8629517d6f8b1a6a6c53ed2e48ba468f33200474aef2fbbdfcaa3e9364",
-    ("dev.pine.sample.PineNativeTextView", "recordVisibleRect",
+    ("dev.kumi.sample.KumiNativeTextView", "recordVisibleRect",
      "(Landroid/graphics/Rect;Z)V"):
         "89b3f4adb74f8ca9458a2a6bf33717588d855ad94bfa78d4ed2b92ff2b6a7d8f",
-    ("dev.pine.sample.PineNativeTextView", "recordVisibleRect",
+    ("dev.kumi.sample.KumiNativeTextView", "recordVisibleRect",
      "(IIIIZ)V"):
         "75502ad0287d989c2c9fdec4912c3f85a269f964960cec3b77a9e859f2b2e88a",
-    ("dev.pine.sample.PineNativeScrollView", "onScrollChanged",
+    ("dev.kumi.sample.KumiNativeScrollView", "onScrollChanged",
      "(IIII)V"):
         "21fb5a7b109917ee4a081c4eda158974cf1603269f6f3bbbdb624579b3f46819",
-    ("dev.pine.sample.PineNativeScrollView", "relayoutTextView",
+    ("dev.kumi.sample.KumiNativeScrollView", "relayoutTextView",
      "()V"):
         "dd982ee097215499355ea3e56b743edcc26f58a3ccc68ef16105924f0c8281a8",
-    ("dev.pine.sample.PineVerticalTextLayout", "create",
-     "(Ljava/lang/String;FLandroid/graphics/Paint;Landroid/graphics/Paint;)Ldev/pine/sample/PineVerticalRunLayout;"):
+    ("dev.kumi.sample.KumiVerticalTextLayout", "create",
+     "(Ljava/lang/String;FLandroid/graphics/Paint;Landroid/graphics/Paint;)Ldev/kumi/sample/KumiVerticalRunLayout;"):
         "40a5e4af501ad872b99103780d119d6e05dc9e2de40f0dff1930839f025a6a25",
-    ("dev.pine.sample.PineNativeRendererSample$AndroidPaintHostShaper", "shapeRun",
+    ("dev.kumi.sample.KumiNativeRendererSample$AndroidPaintHostShaper", "shapeRun",
      "(Ljava/lang/String;Ljava/lang/String;FIFI)[F"):
         "4f2f13972583e76fe857f6b82dc5ee35e2995e778dced6008d314d384b2b5db2",
 }
@@ -701,12 +701,12 @@ else:
     raise AssertionError("bytecode target guard accepted a duplicate owner/name/descriptor")
 
 forbidden = (
-    "PineNativeProfileProbe",
+    "KumiNativeProfileProbe",
     "System.nanoTime",
     "kotlin/jvm/functions/Function0",
-    "PineNativeProfileRecorder",
-    "PineNativeProfileController",
-    "PINE_NATIVE_PROFILE",
+    "KumiNativeProfileRecorder",
+    "KumiNativeProfileController",
+    "KUMI_NATIVE_PROFILE",
     "$Lambda$",
 )
 for spec, body in current.items():
@@ -716,21 +716,21 @@ for spec, body in current.items():
         )
 
 on_draw = current[(
-    "dev.pine.sample.PineNativeTextView",
+    "dev.kumi.sample.KumiNativeTextView",
     "onDraw",
     "(Landroid/graphics/Canvas;)V",
 )]
-assert any("PineNativeRendererSample.drawVisible" in line for line in on_draw), (
-    "PineNativeTextView.onDraw must directly call PineNativeRendererSample.drawVisible"
+assert any("KumiNativeRendererSample.drawVisible" in line for line in on_draw), (
+    "KumiNativeTextView.onDraw must directly call KumiNativeRendererSample.drawVisible"
 )
 PY
 
 RECORDER_JAVAP="${WORK_DIR}/recorder.javap"
 javap -classpath "${PROFILE_CLASS_DIR}" -c -p -s \
-  dev.pine.sample.PineNativeProfileRecorder >"${RECORDER_JAVAP}"
+  dev.kumi.sample.KumiNativeProfileRecorder >"${RECORDER_JAVAP}"
 CONTROLLER_JAVAP="${WORK_DIR}/controller.javap"
 javap -classpath "${PROFILE_CLASS_DIR}" -c -p -s \
-  dev.pine.sample.PineNativeProfileController >"${CONTROLLER_JAVAP}"
+  dev.kumi.sample.KumiNativeProfileController >"${CONTROLLER_JAVAP}"
 python3 - "${RECORDER_JAVAP}" "${CONTROLLER_JAVAP}" <<'PY'
 import pathlib
 import re
@@ -764,7 +764,7 @@ for marker in (
     "java/lang/Number.intValue",
 ):
     assert marker not in callback, f"accessibility count provider boxes through {marker}"
-assert "PineNativeProfileAccessibilityCountProvider.itemCount:()I" in callback, (
+assert "KumiNativeProfileAccessibilityCountProvider.itemCount:()I" in callback, (
     "controller does not invoke the primitive accessibility count provider"
 )
 PY
@@ -774,15 +774,15 @@ GRADLE_BIN="${GRADLE_BIN}" "${MODEL_READER}" \
 
 APK="${ANDROID_DIR}/app/build/outputs/apk/standard/debug/app-standard-debug.apk"
 NATIVE_DIR="${ANDROID_DIR}/app/build/intermediates/stripped_native_libs/standardDebug/stripStandardDebugDebugSymbols/out/lib/arm64-v8a"
-NATIVE_LIB="${NATIVE_DIR}/libpine_native_bridge_sample.so"
-PROFILE_NATIVE_LIB="${ANDROID_DIR}/app/build/intermediates/stripped_native_libs/profileDebug/stripProfileDebugDebugSymbols/out/lib/arm64-v8a/libpine_native_bridge_sample.so"
-NATIVE_LIB_COUNT="$(find "${NATIVE_DIR}" -maxdepth 1 -name 'libpine_native_bridge_sample.so' -type f | wc -l | tr -d '[:space:]')"
+NATIVE_LIB="${NATIVE_DIR}/libkumi_native_bridge_sample.so"
+PROFILE_NATIVE_LIB="${ANDROID_DIR}/app/build/intermediates/stripped_native_libs/profileDebug/stripProfileDebugDebugSymbols/out/lib/arm64-v8a/libkumi_native_bridge_sample.so"
+NATIVE_LIB_COUNT="$(find "${NATIVE_DIR}" -maxdepth 1 -name 'libkumi_native_bridge_sample.so' -type f | wc -l | tr -d '[:space:]')"
 [[ "${NATIVE_LIB_COUNT}" -eq 1 && -f "${NATIVE_LIB}" && -f "${PROFILE_NATIVE_LIB}" && -f "${APK}" ]] || {
   echo "expected one authoritative standard arm64 native bridge and APK" >&2
   exit 1
 }
-APK_NATIVE_LIB="${WORK_DIR}/libpine_native_bridge_sample.so"
-unzip -p "${APK}" lib/arm64-v8a/libpine_native_bridge_sample.so >"${APK_NATIVE_LIB}"
+APK_NATIVE_LIB="${WORK_DIR}/libkumi_native_bridge_sample.so"
+unzip -p "${APK}" lib/arm64-v8a/libkumi_native_bridge_sample.so >"${APK_NATIVE_LIB}"
 cmp -s "${NATIVE_LIB}" "${APK_NATIVE_LIB}" || {
   echo "standard APK native bridge differs from the stripped build artifact" >&2
   exit 1
@@ -797,15 +797,15 @@ LLVM_OBJDUMP="${NDK_BIN}/llvm-objdump"
   exit 1
 }
 
-DRAW_SYMBOL="Java_dev_pine_sample_PineNativeRendererSample_drawVisible"
-PROFILE_DRAW_SYMBOL="Java_dev_pine_sample_PineNativeRendererSample_drawVisibleProfiled"
-PROFILE_PREPARE_SYMBOL="Java_dev_pine_sample_PineNativeProfileClock_nativePrepareProfileRecorder"
+DRAW_SYMBOL="Java_dev_kumi_sample_KumiNativeRendererSample_drawVisible"
+PROFILE_DRAW_SYMBOL="Java_dev_kumi_sample_KumiNativeRendererSample_drawVisibleProfiled"
+PROFILE_PREPARE_SYMBOL="Java_dev_kumi_sample_KumiNativeProfileClock_nativePrepareProfileRecorder"
 "${LLVM_NM}" -D "${NATIVE_LIB}" | grep -F "${DRAW_SYMBOL}" >/dev/null
 "${LLVM_NM}" -D "${PROFILE_NATIVE_LIB}" \
   | grep -F "${PROFILE_DRAW_SYMBOL}" >/dev/null
 "${LLVM_NM}" -D "${PROFILE_NATIVE_LIB}" | grep -F "${PROFILE_PREPARE_SYMBOL}" >/dev/null
 "${LLVM_NM}" -D "${PROFILE_NATIVE_LIB}" \
-  | grep -F 'Java_dev_pine_sample_PineNativeProfileClock_nativeNowNs' >/dev/null
+  | grep -F 'Java_dev_kumi_sample_KumiNativeProfileClock_nativeNowNs' >/dev/null
 "${LLVM_NM}" -D -u "${PROFILE_NATIVE_LIB}" | grep -F 'clock_gettime' >/dev/null || {
   echo "profile native bridge does not contain monotonic clock timing" >&2
   exit 1
@@ -814,14 +814,14 @@ if "${LLVM_NM}" -D -u "${NATIVE_LIB}" | grep -E 'clock_gettime|profile' >/dev/nu
   echo "standard native bridge contains profile or clock dependency" >&2
   exit 1
 fi
-if strings "${NATIVE_LIB}" | grep -E 'PINE_NATIVE_PROFILE|PineNativeProfile|profiledDrawVisible|profile sink|profile branch' >/dev/null; then
+if strings "${NATIVE_LIB}" | grep -E 'KUMI_NATIVE_PROFILE|KumiNativeProfile|profiledDrawVisible|profile sink|profile branch' >/dev/null; then
   echo "standard native bridge contains a profile marker" >&2
   exit 1
 fi
 
 DISASSEMBLY="$("${LLVM_OBJDUMP}" -d --disassemble-symbols="${DRAW_SYMBOL}" "${NATIVE_LIB}")"
 "${LLVM_NM}" -D -u "${NATIVE_LIB}" \
-  | grep -F 'pine_visible_chunks_write_records' >/dev/null || {
+  | grep -F 'kumi_visible_chunks_write_records' >/dev/null || {
   echo "ordinary native bridge does not link the visible lookup ABI" >&2
   exit 1
 }
@@ -831,17 +831,17 @@ for callback_name in drawTextRun drawRuby drawInlineAtom drawImage; do
     exit 1
   }
 done
-if grep -E 'draw_visible_impl|timing_helper|profile_sink|profiled|PineNativeProfile' <<<"${DISASSEMBLY}" >/dev/null; then
+if grep -E 'draw_visible_impl|timing_helper|profile_sink|profiled|KumiNativeProfile' <<<"${DISASSEMBLY}" >/dev/null; then
   echo "ordinary draw JNI delegates through forbidden profile/helper logic" >&2
   exit 1
 fi
 
 "${LLVM_NM}" -D -u "${PROFILE_NATIVE_LIB}" \
-  | grep -F 'pine_visible_chunks_write_records' >/dev/null || {
+  | grep -F 'kumi_visible_chunks_write_records' >/dev/null || {
   echo "profile native bridge does not link the visible lookup ABI" >&2
   exit 1
 }
-python3 - "${ANDROID_DIR}/app/src/main/cpp/pine_native_bridge_sample.cpp" <<'PY'
+python3 - "${ANDROID_DIR}/app/src/main/cpp/kumi_native_bridge_sample.cpp" <<'PY'
 import pathlib
 import sys
 
@@ -849,22 +849,22 @@ source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 draw_impl = source.split(
     "static inline __attribute__((always_inline)) jint draw_visible_impl(", 1
 )[1].split(
-    'extern "C" JNIEXPORT jint JNICALL\nJava_dev_pine_sample_PineNativeRendererSample_drawVisible(',
+    'extern "C" JNIEXPORT jint JNICALL\nJava_dev_kumi_sample_KumiNativeRendererSample_drawVisible(',
     1,
 )[0]
-assert "pine_visible_chunks_write_records" in draw_impl
+assert "kumi_visible_chunks_write_records" in draw_impl
 assert "ensure_sink_methods" in draw_impl
 assert "monotonic_now_ns" in draw_impl
 assert source.count("env->GetObjectClass(sink)") >= 2
 assert source.count("env->GetMethodID(local_class") >= 4
 ordinary_draw = source.split(
-    "Java_dev_pine_sample_PineNativeRendererSample_drawVisible(", 1
+    "Java_dev_kumi_sample_KumiNativeRendererSample_drawVisible(", 1
 )[1].split(
-    "Java_dev_pine_sample_PineNativeRendererSample_actionAtNative(", 1
+    "Java_dev_kumi_sample_KumiNativeRendererSample_actionAtNative(", 1
 )[0]
 assert "draw_visible_impl" in ordinary_draw
 draw = source.split(
-    "Java_dev_pine_sample_PineNativeRendererSample_drawVisibleProfiled(", 1
+    "Java_dev_kumi_sample_KumiNativeRendererSample_drawVisibleProfiled(", 1
 )[1].split("static bool prepare_profile_recorder", 1)[0]
 assert "JniDrawProfileSink" in draw
 assert "draw_visible_impl" in draw

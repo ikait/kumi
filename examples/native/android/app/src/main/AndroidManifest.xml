@@ -2,10 +2,10 @@
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
-        android:label="Pine Native Demo"
+        android:label="Kumi Native Demo"
         android:supportsRtl="true">
         <activity
-            android:name=".PineNativeDemoActivity"
+            android:name=".KumiNativeDemoActivity"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

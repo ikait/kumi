@@ -1,0 +1,959 @@
+---
+source: crates/kumi-core/tests/typography_golden_tests.rs
+expression: result
+---
+{
+  "document_version": 1,
+  "viewport": {
+    "width": 96.0,
+    "height": 45.0
+  },
+  "actions": [
+    {
+      "Note": {
+        "id": 1,
+        "section_id": 1,
+        "source": {
+          "start": 8,
+          "end": 9
+        },
+        "note_id": "※"
+      }
+    },
+    {
+      "Link": {
+        "id": 2,
+        "section_id": 1,
+        "source": {
+          "start": 10,
+          "end": 13
+        },
+        "target": "https://example.com"
+      }
+    },
+    {
+      "Note": {
+        "id": 3,
+        "section_id": 2,
+        "source": {
+          "start": 109,
+          "end": 110
+        },
+        "note_id": "※"
+      }
+    },
+    {
+      "Link": {
+        "id": 4,
+        "section_id": 2,
+        "source": {
+          "start": 111,
+          "end": 114
+        },
+        "target": "https://example.com"
+      }
+    }
+  ],
+  "chunks": [
+    {
+      "chunk_id": 0,
+      "section_id": 1,
+      "source": {
+        "start": 0,
+        "end": 13
+      },
+      "bounds": {
+        "origin": {
+          "x": 0.0,
+          "y": 0.0
+        },
+        "size": {
+          "width": 96.0,
+          "height": 48.0
+        }
+      },
+      "items": [
+        {
+          "TextRun": {
+            "source": {
+              "start": 0,
+              "end": 6
+            },
+            "text": "「本文、組版",
+            "rect": {
+              "origin": {
+                "x": 0.0,
+                "y": 8.0
+              },
+              "size": {
+                "width": 60.0,
+                "height": 16.0
+              }
+            },
+            "baseline": 20.8,
+            "style": {
+              "writing_mode": "HorizontalTb",
+              "font_family": "system",
+              "font_size": 16.0,
+              "font_weight": 400,
+              "line_height": 24.0,
+              "text_indent": 0.0,
+              "text_align": "Start",
+              "color_rgba": 255,
+              "line_break_mode": "Balanced"
+            }
+          }
+        },
+        {
+          "RubyText": {
+            "source": {
+              "start": 2,
+              "end": 3
+            },
+            "base_rect": {
+              "origin": {
+                "x": 20.0,
+                "y": 8.0
+              },
+              "size": {
+                "width": 10.0,
+                "height": 16.0
+              }
+            },
+            "ruby_text": "ぶん",
+            "ruby_rect": {
+              "origin": {
+                "x": 18.0,
+                "y": 1.0
+              },
+              "size": {
+                "width": 14.0,
+                "height": 7.0
+              }
+            },
+            "style": {
+              "writing_mode": "HorizontalTb",
+              "font_family": "system",
+              "font_size": 16.0,
+              "font_weight": 400,
+              "line_height": 24.0,
+              "text_indent": 0.0,
+              "text_align": "Start",
+              "color_rgba": 255,
+              "line_break_mode": "Balanced"
+            }
+          }
+        },
+        {
+          "TateChuYoko": {
+            "source": {
+              "start": 6,
+              "end": 8
+            },
+            "text": "12",
+            "rect": {
+              "origin": {
+                "x": 60.0,
+                "y": 8.0
+              },
+              "size": {
+                "width": 20.0,
+                "height": 16.0
+              }
+            },
+            "style": {
+              "writing_mode": "HorizontalTb",
+              "font_family": "system",
+              "font_size": 16.0,
+              "font_weight": 400,
+              "line_height": 24.0,
+              "text_indent": 0.0,
+              "text_align": "Start",
+              "color_rgba": 255,
+              "line_break_mode": "Balanced"
+            }
+          }
+        },
+        {
+          "NoteRef": {
+            "source": {
+              "start": 8,
+              "end": 9
+            },
+            "note_id": "※",
+            "marker": "※",
+            "rect": {
+              "origin": {
+                "x": 80.0,
+                "y": 8.0
+              },
+              "size": {
+                "width": 10.0,
+                "height": 16.0
+              }
+            },
+            "style": {
+              "writing_mode": "HorizontalTb",
+              "font_family": "system",
+              "font_size": 16.0,
+              "font_weight": 400,
+              "line_height": 24.0,
+              "text_indent": 0.0,
+              "text_align": "Start",
+              "color_rgba": 255,
+              "line_break_mode": "Balanced"
+            }
+          }
+        },
+        {
+          "Decoration": {
+            "source": {
+              "start": 4,
+              "end": 6
+            },
+            "rect": {
+              "origin": {
+                "x": 40.0,
+                "y": 4.0
+              },
+              "size": {
+                "width": 20.0,
+                "height": 4.0
+              }
+            },
+            "kind": "EmphasisMark"
+          }
+        },
+        {
+          "TextRun": {
+            "source": {
+              "start": 10,
+              "end": 13
+            },
+            "text": "リンク",
+            "rect": {
+              "origin": {
+                "x": 12.0,
+                "y": 32.0
+              },
+              "size": {
+                "width": 30.0,
+                "height": 16.0
+              }
+            },
+            "baseline": 44.8,
+            "style": {
+              "writing_mode": "HorizontalTb",
+              "font_family": "system",
+              "font_size": 16.0,
+              "font_weight": 400,
+              "line_height": 24.0,
+              "text_indent": 0.0,
+              "text_align": "Start",
+              "color_rgba": 255,
+              "line_break_mode": "Balanced"
+            }
+          }
+        },
+        {
+          "Image": {
+            "source": {
+              "start": 9,
+              "end": 10
+            },
+            "asset_id": 1,
+            "rect": {
+              "origin": {
+                "x": 0.0,
+                "y": 24.0
+              },
+              "size": {
+                "width": 12.0,
+                "height": 24.0
+              }
+            },
+            "intrinsic_size": {
+              "width": 12.0,
+              "height": 24.0
+            }
+          }
+        }
+      ],
+      "hit_regions": [
+        {
+          "source": {
+            "start": 0,
+            "end": 6
+          },
+          "action_id": null,
+          "rects": [
+            {
+              "origin": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "size": {
+                "width": 60.0,
+                "height": 24.0
+              }
+            }
+          ],
+          "kind": "Text"
+        },
+        {
+          "source": {
+            "start": 8,
+            "end": 9
+          },
+          "action_id": 1,
+          "rects": [
+            {
+              "origin": {
+                "x": 80.0,
+                "y": 8.0
+              },
+              "size": {
+                "width": 10.0,
+                "height": 16.0
+              }
+            }
+          ],
+          "kind": "Note"
+        },
+        {
+          "source": {
+            "start": 10,
+            "end": 13
+          },
+          "action_id": 2,
+          "rects": [
+            {
+              "origin": {
+                "x": 12.0,
+                "y": 24.0
+              },
+              "size": {
+                "width": 30.0,
+                "height": 24.0
+              }
+            }
+          ],
+          "kind": "Link"
+        },
+        {
+          "source": {
+            "start": 9,
+            "end": 10
+          },
+          "action_id": null,
+          "rects": [
+            {
+              "origin": {
+                "x": 0.0,
+                "y": 24.0
+              },
+              "size": {
+                "width": 12.0,
+                "height": 24.0
+              }
+            }
+          ],
+          "kind": "Image"
+        }
+      ],
+      "accessibility_ranges": [
+        {
+          "source": {
+            "start": 0,
+            "end": 6
+          },
+          "action_id": null,
+          "role": "Text",
+          "label": "「本文、組版",
+          "rects": [
+            {
+              "origin": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "size": {
+                "width": 60.0,
+                "height": 24.0
+              }
+            }
+          ]
+        },
+        {
+          "source": {
+            "start": 6,
+            "end": 8
+          },
+          "action_id": null,
+          "role": "Text",
+          "label": "12",
+          "rects": [
+            {
+              "origin": {
+                "x": 60.0,
+                "y": 8.0
+              },
+              "size": {
+                "width": 20.0,
+                "height": 16.0
+              }
+            }
+          ]
+        },
+        {
+          "source": {
+            "start": 8,
+            "end": 9
+          },
+          "action_id": 1,
+          "role": "Note",
+          "label": "※",
+          "rects": [
+            {
+              "origin": {
+                "x": 80.0,
+                "y": 8.0
+              },
+              "size": {
+                "width": 10.0,
+                "height": 16.0
+              }
+            }
+          ]
+        },
+        {
+          "source": {
+            "start": 10,
+            "end": 13
+          },
+          "action_id": 2,
+          "role": "Link",
+          "label": "リンク",
+          "rects": [
+            {
+              "origin": {
+                "x": 12.0,
+                "y": 24.0
+              },
+              "size": {
+                "width": 30.0,
+                "height": 24.0
+              }
+            }
+          ]
+        },
+        {
+          "source": {
+            "start": 9,
+            "end": 10
+          },
+          "action_id": null,
+          "role": "Image",
+          "label": "挿絵",
+          "rects": [
+            {
+              "origin": {
+                "x": 0.0,
+                "y": 24.0
+              },
+              "size": {
+                "width": 12.0,
+                "height": 24.0
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "chunk_id": 0,
+      "section_id": 2,
+      "source": {
+        "start": 100,
+        "end": 114
+      },
+      "bounds": {
+        "origin": {
+          "x": 0.0,
+          "y": 0.0
+        },
+        "size": {
+          "width": 96.0,
+          "height": 45.0
+        }
+      },
+      "items": [
+        {
+          "TextRun": {
+            "source": {
+              "start": 100,
+              "end": 103
+            },
+            "text": "縦書き",
+            "rect": {
+              "origin": {
+                "x": 72.0,
+                "y": 0.0
+              },
+              "size": {
+                "width": 16.0,
+                "height": 30.0
+              }
+            },
+            "baseline": 12.8,
+            "style": {
+              "writing_mode": "VerticalRl",
+              "font_family": "system",
+              "font_size": 16.0,
+              "font_weight": 400,
+              "line_height": 24.0,
+              "text_indent": 0.0,
+              "text_align": "Start",
+              "color_rgba": 255,
+              "line_break_mode": "Balanced"
+            }
+          }
+        },
+        {
+          "TextRun": {
+            "source": {
+              "start": 103,
+              "end": 107
+            },
+            "text": "文。組版",
+            "rect": {
+              "origin": {
+                "x": 48.0,
+                "y": 0.0
+              },
+              "size": {
+                "width": 16.0,
+                "height": 40.0
+              }
+            },
+            "baseline": 12.8,
+            "style": {
+              "writing_mode": "VerticalRl",
+              "font_family": "system",
+              "font_size": 16.0,
+              "font_weight": 400,
+              "line_height": 24.0,
+              "text_indent": 0.0,
+              "text_align": "Start",
+              "color_rgba": 255,
+              "line_break_mode": "Balanced"
+            }
+          }
+        },
+        {
+          "RubyText": {
+            "source": {
+              "start": 103,
+              "end": 104
+            },
+            "base_rect": {
+              "origin": {
+                "x": 48.0,
+                "y": 0.0
+              },
+              "size": {
+                "width": 16.0,
+                "height": 10.0
+              }
+            },
+            "ruby_text": "ぶん",
+            "ruby_rect": {
+              "origin": {
+                "x": 64.0,
+                "y": 0.0
+              },
+              "size": {
+                "width": 7.0,
+                "height": 10.0
+              }
+            },
+            "style": {
+              "writing_mode": "VerticalRl",
+              "font_family": "system",
+              "font_size": 16.0,
+              "font_weight": 400,
+              "line_height": 24.0,
+              "text_indent": 0.0,
+              "text_align": "Start",
+              "color_rgba": 255,
+              "line_break_mode": "Balanced"
+            }
+          }
+        },
+        {
+          "Decoration": {
+            "source": {
+              "start": 105,
+              "end": 107
+            },
+            "rect": {
+              "origin": {
+                "x": 60.0,
+                "y": 20.0
+              },
+              "size": {
+                "width": 4.0,
+                "height": 20.0
+              }
+            },
+            "kind": "EmphasisMark"
+          }
+        },
+        {
+          "TateChuYoko": {
+            "source": {
+              "start": 107,
+              "end": 109
+            },
+            "text": "12",
+            "rect": {
+              "origin": {
+                "x": 24.0,
+                "y": 0.0
+              },
+              "size": {
+                "width": 16.0,
+                "height": 16.0
+              }
+            },
+            "style": {
+              "writing_mode": "VerticalRl",
+              "font_family": "system",
+              "font_size": 16.0,
+              "font_weight": 400,
+              "line_height": 24.0,
+              "text_indent": 0.0,
+              "text_align": "Start",
+              "color_rgba": 255,
+              "line_break_mode": "Balanced"
+            }
+          }
+        },
+        {
+          "NoteRef": {
+            "source": {
+              "start": 109,
+              "end": 110
+            },
+            "note_id": "※",
+            "marker": "※",
+            "rect": {
+              "origin": {
+                "x": 24.0,
+                "y": 16.0
+              },
+              "size": {
+                "width": 16.0,
+                "height": 10.0
+              }
+            },
+            "style": {
+              "writing_mode": "VerticalRl",
+              "font_family": "system",
+              "font_size": 16.0,
+              "font_weight": 400,
+              "line_height": 24.0,
+              "text_indent": 0.0,
+              "text_align": "Start",
+              "color_rgba": 255,
+              "line_break_mode": "Balanced"
+            }
+          }
+        },
+        {
+          "Image": {
+            "source": {
+              "start": 110,
+              "end": 111
+            },
+            "asset_id": 1,
+            "rect": {
+              "origin": {
+                "x": 24.0,
+                "y": 26.0
+              },
+              "size": {
+                "width": 24.0,
+                "height": 12.0
+              }
+            },
+            "intrinsic_size": {
+              "width": 12.0,
+              "height": 24.0
+            }
+          }
+        },
+        {
+          "TextRun": {
+            "source": {
+              "start": 111,
+              "end": 114
+            },
+            "text": "リンク",
+            "rect": {
+              "origin": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "size": {
+                "width": 16.0,
+                "height": 30.0
+              }
+            },
+            "baseline": 12.8,
+            "style": {
+              "writing_mode": "VerticalRl",
+              "font_family": "system",
+              "font_size": 16.0,
+              "font_weight": 400,
+              "line_height": 24.0,
+              "text_indent": 0.0,
+              "text_align": "Start",
+              "color_rgba": 255,
+              "line_break_mode": "Balanced"
+            }
+          }
+        }
+      ],
+      "hit_regions": [
+        {
+          "source": {
+            "start": 100,
+            "end": 103
+          },
+          "action_id": null,
+          "rects": [
+            {
+              "origin": {
+                "x": 72.0,
+                "y": 0.0
+              },
+              "size": {
+                "width": 24.0,
+                "height": 30.0
+              }
+            }
+          ],
+          "kind": "Text"
+        },
+        {
+          "source": {
+            "start": 103,
+            "end": 107
+          },
+          "action_id": null,
+          "rects": [
+            {
+              "origin": {
+                "x": 48.0,
+                "y": 0.0
+              },
+              "size": {
+                "width": 24.0,
+                "height": 40.0
+              }
+            }
+          ],
+          "kind": "Text"
+        },
+        {
+          "source": {
+            "start": 109,
+            "end": 110
+          },
+          "action_id": 3,
+          "rects": [
+            {
+              "origin": {
+                "x": 24.0,
+                "y": 16.0
+              },
+              "size": {
+                "width": 16.0,
+                "height": 10.0
+              }
+            }
+          ],
+          "kind": "Note"
+        },
+        {
+          "source": {
+            "start": 110,
+            "end": 111
+          },
+          "action_id": null,
+          "rects": [
+            {
+              "origin": {
+                "x": 24.0,
+                "y": 26.0
+              },
+              "size": {
+                "width": 24.0,
+                "height": 12.0
+              }
+            }
+          ],
+          "kind": "Image"
+        },
+        {
+          "source": {
+            "start": 111,
+            "end": 114
+          },
+          "action_id": 4,
+          "rects": [
+            {
+              "origin": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "size": {
+                "width": 24.0,
+                "height": 30.0
+              }
+            }
+          ],
+          "kind": "Link"
+        }
+      ],
+      "accessibility_ranges": [
+        {
+          "source": {
+            "start": 100,
+            "end": 103
+          },
+          "action_id": null,
+          "role": "Text",
+          "label": "縦書き",
+          "rects": [
+            {
+              "origin": {
+                "x": 72.0,
+                "y": 0.0
+              },
+              "size": {
+                "width": 24.0,
+                "height": 30.0
+              }
+            }
+          ]
+        },
+        {
+          "source": {
+            "start": 103,
+            "end": 107
+          },
+          "action_id": null,
+          "role": "Text",
+          "label": "文。組版",
+          "rects": [
+            {
+              "origin": {
+                "x": 48.0,
+                "y": 0.0
+              },
+              "size": {
+                "width": 24.0,
+                "height": 40.0
+              }
+            }
+          ]
+        },
+        {
+          "source": {
+            "start": 107,
+            "end": 109
+          },
+          "action_id": null,
+          "role": "Text",
+          "label": "12",
+          "rects": [
+            {
+              "origin": {
+                "x": 24.0,
+                "y": 0.0
+              },
+              "size": {
+                "width": 16.0,
+                "height": 16.0
+              }
+            }
+          ]
+        },
+        {
+          "source": {
+            "start": 109,
+            "end": 110
+          },
+          "action_id": 3,
+          "role": "Note",
+          "label": "※",
+          "rects": [
+            {
+              "origin": {
+                "x": 24.0,
+                "y": 16.0
+              },
+              "size": {
+                "width": 16.0,
+                "height": 10.0
+              }
+            }
+          ]
+        },
+        {
+          "source": {
+            "start": 110,
+            "end": 111
+          },
+          "action_id": null,
+          "role": "Image",
+          "label": "挿絵",
+          "rects": [
+            {
+              "origin": {
+                "x": 24.0,
+                "y": 26.0
+              },
+              "size": {
+                "width": 24.0,
+                "height": 12.0
+              }
+            }
+          ]
+        },
+        {
+          "source": {
+            "start": 111,
+            "end": 114
+          },
+          "action_id": 4,
+          "role": "Link",
+          "label": "リンク",
+          "rects": [
+            {
+              "origin": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "size": {
+                "width": 24.0,
+                "height": 30.0
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

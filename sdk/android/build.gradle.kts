@@ -4,12 +4,12 @@ plugins {
     id("org.jetbrains.kotlin.android") version "2.1.20"
 }
 
-group = "dev.pine"
+group = "dev.kumi"
 version = rootProject.file("../VERSION").readText().trim()
 
 android {
     publishing { singleVariant("release") { withSourcesJar() } }
-    namespace = "dev.pine"
+    namespace = "dev.kumi"
     compileSdk = 35
     ndkVersion = "27.0.12077973"
     compileOptions {
@@ -21,7 +21,7 @@ android {
         consumerProguardFiles("consumer-rules.pro")
         externalNativeBuild {
             cmake {
-                arguments += "-DPINE_FFI_LIB_DIR=" + file("../../dist/android/jniLibs").canonicalPath
+                arguments += "-DKUMI_FFI_LIB_DIR=" + file("../../dist/android/jniLibs").canonicalPath
             }
         }
     }
@@ -30,27 +30,27 @@ android {
             path = file("../../examples/native/android/CMakeLists.txt")
         }
     }
-    sourceSets.getByName("main").java.srcDir(layout.buildDirectory.dir("generated/pine"))
+    sourceSets.getByName("main").java.srcDir(layout.buildDirectory.dir("generated/kumi"))
 }
 
 // 画面・計測用の実装を除外し、デモで検査した描画と同じコードを利用する。
 val rendererSources = tasks.register<Sync>("rendererSources") {
     val root = "../../examples/native/android/app/src/"
-    from(root + "standard/java/dev/pine/sample") {
-        include("PineNativeRendererSample.kt", "PineNativeTextView.kt")
+    from(root + "standard/java/dev/kumi/sample") {
+        include("KumiNativeRendererSample.kt", "KumiNativeTextView.kt")
     }
-    from(root + "main/java/dev/pine/sample") {
-        include("PineNativeAction.kt", "PineNativeScrollView.kt", "PineVerticalTextLayout.kt",
-            "PineProportionalMetrics.kt")
+    from(root + "main/java/dev/kumi/sample") {
+        include("KumiNativeAction.kt", "KumiNativeScrollView.kt", "KumiVerticalTextLayout.kt",
+            "KumiProportionalMetrics.kt")
     }
-    into(layout.buildDirectory.dir("generated/pine/dev/pine/sample"))
+    into(layout.buildDirectory.dir("generated/kumi/dev/kumi/sample"))
 }
 tasks.named("preBuild") { dependsOn(rendererSources) }
 
 publishing {
     publications {
         register<MavenPublication>("release") {
-            artifactId = "pine"
+            artifactId = "kumi"
             afterEvaluate { from(components["release"]) }
             pom {
                 licenses { license { name.set("MIT"); url.set("https://opensource.org/license/mit") } }

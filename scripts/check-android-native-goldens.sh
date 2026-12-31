@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ANDROID_DIR="${ROOT_DIR}/examples/native/android"
 GOLDEN_DIR="${ROOT_DIR}/examples/native/goldens/android-api36"
-CAPTURE_DIR="/sdcard/Android/data/dev.pine.sample/files/native-goldens"
+CAPTURE_DIR="/sdcard/Android/data/dev.kumi.sample/files/native-goldens"
 GRADLE_BIN="${GRADLE_BIN:-}"
 
 if [[ -z "${GRADLE_BIN}" ]]; then
@@ -30,8 +30,8 @@ LOCAL_CAPTURE="$(mktemp -d)"
 
 cleanup() {
   rm -rf "${LOCAL_CAPTURE}"
-  adb uninstall dev.pine.sample.test >/dev/null 2>&1 || true
-  adb uninstall dev.pine.sample >/dev/null 2>&1 || true
+  adb uninstall dev.kumi.sample.test >/dev/null 2>&1 || true
+  adb uninstall dev.kumi.sample >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
@@ -47,7 +47,7 @@ fi
   -p "${ANDROID_DIR}" \
   :app:assembleStandardDebug \
   :app:assembleStandardDebugAndroidTest \
-  "-PpineFfiLibDir=${ROOT_DIR}/dist/android/jniLibs"
+  "-PkumiFfiLibDir=${ROOT_DIR}/dist/android/jniLibs"
 
 APP_APK="${ANDROID_DIR}/app/build/outputs/apk/standard/debug/app-standard-debug.apk"
 TEST_APK="${ANDROID_DIR}/app/build/outputs/apk/androidTest/standard/debug/app-standard-debug-androidTest.apk"
@@ -56,15 +56,15 @@ adb install -r -t "${TEST_APK}" >/dev/null
 
 INSTRUMENT_ARGS=(
   -w
-  -e class dev.pine.sample.PineNativeGoldenTest
+  -e class dev.kumi.sample.KumiNativeGoldenTest
 )
 if [[ "${UPDATE_NATIVE_GOLDENS:-0}" == "1" ]]; then
-  INSTRUMENT_ARGS+=(-e pineUpdateGoldens true)
+  INSTRUMENT_ARGS+=(-e kumiUpdateGoldens true)
 fi
 INSTRUMENT_OUTPUT="$(
   adb shell am instrument \
     "${INSTRUMENT_ARGS[@]}" \
-    dev.pine.sample.test/androidx.test.runner.AndroidJUnitRunner
+    dev.kumi.sample.test/androidx.test.runner.AndroidJUnitRunner
 )"
 printf '%s\n' "${INSTRUMENT_OUTPUT}"
 if [[ "${INSTRUMENT_OUTPUT}" != *"OK (4 tests)"* ]]; then

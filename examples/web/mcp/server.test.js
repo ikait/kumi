@@ -10,8 +10,8 @@ import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const folder = mkdtempSync(join(tmpdir(), 'pine-mcp-'));
-const client = new Client({ name: 'pine-test', version: '1.0.0' });
+const folder = mkdtempSync(join(tmpdir(), 'kumi-mcp-'));
+const client = new Client({ name: 'kumi-test', version: '1.0.0' });
 await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(root, 'dist/mcp/server.js'), folder] }));
 after(async () => {
   await client.close();
@@ -102,7 +102,7 @@ test('太字、色、番号付きの箇条書きを使う', async () => {
   assert.deepEqual(wrong.issues.map(({ kind }) => kind), ['unsupported_markup', 'unsupported_markup']);
 
   // 見出しの色がなかったころに保存した文書も読める。
-  const file = join(folder, `${name}.pine.json`);
+  const file = join(folder, `${name}.kumi.json`);
   const old = JSON.parse(readFileSync(file, 'utf8'));
   delete old.settings.headingColor;
   writeFileSync(file, JSON.stringify(old));
@@ -158,12 +158,12 @@ test('表紙、目次、柱を付ける', async () => {
 });
 
 test('利用者の書体、色、ひな形を使う', async () => {
-  const font = join(root, 'examples/web/engine/tests/fonts/PineTest.ttf');
+  const font = join(root, 'examples/web/engine/tests/fonts/KumiTest.ttf');
   const { fonts } = await value('add_font', { path: font });
-  assert.deepEqual(fonts, [{ name: '松の検査', weight: 400, variable: true, japanese: false }]);
+  assert.deepEqual(fonts, [{ name: '組みの検査', weight: 400, variable: true, japanese: false }]);
   // 同じファイルを二度加えても、増やさない。
   await call('add_font', { path: font });
-  assert.deepEqual(readdirSync(join(folder, 'fonts')), ['PineTest.ttf']);
+  assert.deepEqual(readdirSync(join(folder, 'fonts')), ['KumiTest.ttf']);
   await refused('add_font', { path: join(root, 'README.md') }, /書体のファイルではありません/);
 
   // ブラウザーのデモが書き出すものと同じ内容のファイル。
@@ -183,7 +183,7 @@ test('利用者の書体、色、ひな形を使う', async () => {
   const second = await value('update_document', { name, settings: { bodyFont: 'mincho', colors: [...settings.colors, { name: '社の青', value: '#003a70' }] } });
   assert.deepEqual(second.issues, []);
   const { path: pdf } = await value('export_pdf', { name });
-  assert.match(execFileSync('pdffonts', [pdf]).toString(), /PineTest/);
+  assert.match(execFileSync('pdffonts', [pdf]).toString(), /KumiTest/);
 
   // 文書から作ったひな形には、その文書だけの設定を入れない。
   await call('save_template', { name: '青', document: name });
@@ -214,15 +214,15 @@ test('表の数値をグラフにし、読めないグラフを知らせる', as
 test('使えない指定は理由を示し、ファイルを変えない', async () => {
   const name = '確認';
   await call('create_document', { name, template: 'booklet', text: '春。春。' });
-  const before = readFileSync(join(folder, `${name}.pine.json`), 'utf8');
+  const before = readFileSync(join(folder, `${name}.kumi.json`), 'utf8');
   await refused('create_document', { name, template: 'booklet', text: '別の原稿' }, /すでにあります/);
   await refused('update_document', { name, edits: [{ find: '春', replace: '夏' }] }, /2 か所/);
   await refused('update_document', { name, settings: { marginSide: 70 } }, /余白/);
   await refused('update_document', { name, settings: { font: 'x' } }, /font/);
   await refused('render_preview', { name, pages: [2] }, /全 1 ページ/);
-  assert.equal(readFileSync(join(folder, `${name}.pine.json`), 'utf8'), before);
+  assert.equal(readFileSync(join(folder, `${name}.kumi.json`), 'utf8'), before);
   await refused('create_document', { name: '失敗', template: 'booklet', text: '本文', settings: { marginBottom: 0 } }, /ページ番号/);
-  assert.ok(!existsSync(join(folder, '失敗.pine.json')));
+  assert.ok(!existsSync(join(folder, '失敗.kumi.json')));
   await refused('get_document', { name: '../外' }, /記号/);
   await refused('get_document', { name: 'ない' }, /ありません/);
 

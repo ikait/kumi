@@ -1,6 +1,6 @@
 # 組版の MCP サーバー
 
-AI エージェントが日本語の縦書きと横書きの資料を組み、PDF を作るためのサーバー。[Model Context Protocol](https://modelcontextprotocol.io/)（MCP）に対応したアプリから使う。組版には [Pine 組版デモ](../README.md)と同じエンジンを使う。
+AI エージェントが日本語の縦書きと横書きの資料を組み、PDF を作るためのサーバー。[Model Context Protocol](https://modelcontextprotocol.io/)（MCP）に対応したアプリから使う。組版には [Kumi 組版デモ](../README.md)と同じエンジンを使う。
 
 サーバーは利用者のパソコンで動き、外部と通信しない。ただし、原稿と紙面の画像は、使っている AI のサービスに渡る。
 
@@ -14,16 +14,16 @@ AI は、ひな形に原稿を流し込み、検査の結果と紙面の画像�
 
 ### Claude Desktop
 
-1. [ビルド](#ビルドと検査)でできた `dist/pine.mcpb` を開く。
+1. [ビルド](#ビルドと検査)でできた `dist/kumi.mcpb` を開く。
 2. 内容を確かめて追加する。
-3. 保存するフォルダーを選ぶ。その中に `Pine` フォルダーを作り、文書と PDF を保存する。
+3. 保存するフォルダーを選ぶ。その中に `Kumi` フォルダーを作り、文書と PDF を保存する。
 
 ### そのほかのアプリ
 
-Node.js 20 以降で `dist/mcp/server.js` を動かす。最後の引数は、文書と PDF を保存するフォルダー。省略すると `~/Documents/Pine` に保存する。Claude Code では次のように加える。
+Node.js 20 以降で `dist/mcp/server.js` を動かす。最後の引数は、文書と PDF を保存するフォルダー。省略すると `~/Documents/Kumi` に保存する。Claude Code では次のように加える。
 
 ```sh
-claude mcp add pine -- node "$PWD/dist/mcp/server.js" "$HOME/Documents/Pine"
+claude mcp add kumi -- node "$PWD/dist/mcp/server.js" "$HOME/Documents/Kumi"
 ```
 
 ## 道具
@@ -40,7 +40,7 @@ claude mcp add pine -- node "$PWD/dist/mcp/server.js" "$HOME/Documents/Pine"
 | `render_preview` | 指定したページを画像で返す |
 | `export_pdf` | PDF を保存する |
 
-初めからあるひな形は、横書きの報告書（A4）、縦書きの冊子（A5）、横書きの案内（A4 一枚）の3種類。用紙、余白、段数、書体、文字の大きさ、色などは、文書ごとに変えられる。[表紙、目次、柱、章ごとの改ページ](../README.md#表紙目次柱)も設定で付ける。原稿の記法は [Pine 組版デモ](../README.md#使い方)と同じ。
+初めからあるひな形は、横書きの報告書（A4）、縦書きの冊子（A5）、横書きの案内（A4 一枚）の3種類。用紙、余白、段数、書体、文字の大きさ、色などは、文書ごとに変えられる。[表紙、目次、柱、章ごとの改ページ](../README.md#表紙目次柱)も設定で付ける。原稿の記法は [Kumi 組版デモ](../README.md#使い方)と同じ。
 
 [書体](../README.md#書体)、[色](../README.md#色)、[ひな形](../README.md#ひな形)の決まりもデモと同じ。たとえば「この書体と会社の色で報告書を作り、ひな形にしてください」と頼み、書体のファイルの場所と色の値を伝える。次からは、そのひな形を指定して頼める。デモで書き出したひな形も使える。
 
@@ -57,7 +57,7 @@ claude mcp add pine -- node "$PWD/dist/mcp/server.js" "$HOME/Documents/Pine"
 - わずかしか埋まっていない最後のページ
 - 対応していない Markdown の記法
 
-文書は `名前.pine.json`、PDF は `名前.pdf`、加えた画像の写しは `名前.images` フォルダーに保存する。加えた書体の写しは `fonts`、ひな形は `templates` フォルダーに保存し、どの文書からも使う。同じ名前の文書や、この文書から作ったものではない PDF は上書きしない。
+文書は `名前.kumi.json`、PDF は `名前.pdf`、加えた画像の写しは `名前.images` フォルダーに保存する。加えた書体の写しは `fonts`、ひな形は `templates` フォルダーに保存し、どの文書からも使う。同じ名前の文書や、この文書から作ったものではない PDF は上書きしない。
 
 ## ビルドと検査
 
@@ -68,7 +68,7 @@ scripts/build-web-mcp.sh
 npm --prefix examples/web/mcp test
 ```
 
-`dist/mcp` にサーバー、`dist/pine.mcpb` に Claude Desktop 用のファイル（約19 MB）ができる。検査では、ビルドしたサーバーに MCP のクライアントからつなぎ、文書の作成、修正、表、グラフ、画像の追加、表紙と目次、紙面の画像、PDF、使えない指定への応答を確かめる。
+`dist/mcp` にサーバー、`dist/kumi.mcpb` に Claude Desktop 用のファイル（約19 MB）ができる。検査では、ビルドしたサーバーに MCP のクライアントからつなぎ、文書の作成、修正、表、グラフ、画像の追加、表紙と目次、紙面の画像、PDF、使えない指定への応答を確かめる。
 
 ## 制約
 

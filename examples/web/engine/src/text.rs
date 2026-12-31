@@ -5,12 +5,12 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use harfrust::{Buffer, Direction, Feature, Font, ShapeOptions, ShaperFont, Tag};
-use pine_core::error::Result;
-use pine_core::proportional::{FontTables, Trim};
-use pine_core::shaping::{Glyph, ShapedRun, Shaper};
-use pine_core::source::SourceRange;
-use pine_core::style::{ResolvedStyle, WritingMode};
-use pine_core::vertical::{form, Form};
+use kumi_core::error::Result;
+use kumi_core::proportional::{FontTables, Trim};
+use kumi_core::shaping::{Glyph, ShapedRun, Shaper};
+use kumi_core::source::SourceRange;
+use kumi_core::style::{ResolvedStyle, WritingMode};
+use kumi_core::vertical::{form, Form};
 use skrifa::instance::{Location, Size};
 use skrifa::MetadataProvider;
 
@@ -105,7 +105,7 @@ impl Face {
         // 組版は一文字ごとの送りで行を分けるので、文字をまたぐ字形を使わない。
         let mut features = vec![feature(b"liga", 0), feature(b"clig", 0)];
         if !text.is_ascii() {
-            // 和文の間隔は pine-core が決める。
+            // 和文の間隔は kumi-core が決める。
             features.push(feature(b"kern", 0));
             features.push(feature(b"vkrn", 0));
         }
@@ -377,7 +377,7 @@ impl Shaper for &Fonts<'_> {
             style.writing_mode == WritingMode::VerticalRl,
         );
         if runs.is_empty() && !text.is_empty() {
-            return Err(pine_core::error::PineCoreError::Layout("font not loaded"));
+            return Err(kumi_core::error::KumiCoreError::Layout("font not loaded"));
         }
         for run in runs {
             let Some(face) = self.get(run.face) else {

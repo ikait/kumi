@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/pine-core", "crates/pine-ffi"]
+members = ["crates/kumi-core", "crates/kumi-ffi"]
 resolver = "2"
 
 # 最適化なしでは関数ごとのスタックが配布物の数倍になり、小さなスタックでの確認が解析器の中で

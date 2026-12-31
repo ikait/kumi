@@ -135,7 +135,7 @@ class CollectorOutcomeTests(unittest.TestCase):
         self.assertEqual(self.outcome().reason, "success")
 
     def classify_fixture(self, payload, expected_fixture_sha=None):
-        with tempfile.TemporaryDirectory(prefix="pine-profile-collector-fixture-") as directory:
+        with tempfile.TemporaryDirectory(prefix="kumi-profile-collector-fixture-") as directory:
             path = pathlib.Path(directory) / "result.json"
             path.write_text(payload, encoding="utf-8")
             fixture = self.passing_fixture
@@ -153,8 +153,8 @@ class CollectorOutcomeTests(unittest.TestCase):
                 marker_profile="scroll",
                 marker_status="passed",
                 marker_error_stage="none",
-                marker_path="Documents/pine-profile-result.json",
-                expected_marker_path="Documents/pine-profile-result.json",
+                marker_path="Documents/kumi-profile-result.json",
+                expected_marker_path="Documents/kumi-profile-result.json",
             )
             classification = self.collector.inspect_result(
                 path,
@@ -251,8 +251,8 @@ class CollectorOutcomeTests(unittest.TestCase):
                 "--marker-run-id", fixture["runId"],
                 "--marker-profile", "scroll",
                 "--marker-error-stage", "none",
-                "--marker-path", "Documents/pine-profile-result.json",
-                "--expected-marker-path", "Documents/pine-profile-result.json",
+                "--marker-path", "Documents/kumi-profile-result.json",
+                "--expected-marker-path", "Documents/kumi-profile-result.json",
             ],
             cwd=ROOT,
             text=True,
@@ -308,7 +308,7 @@ class StaticSourceMutationTests(unittest.TestCase):
         self.worktree_status = subprocess.check_output(
             ["git", "status", "--porcelain=v1", "-z"], cwd=ROOT
         )
-        self.temporary_directory = tempfile.TemporaryDirectory(prefix="pine-profile-mutation-")
+        self.temporary_directory = tempfile.TemporaryDirectory(prefix="kumi-profile-mutation-")
         self.repository = pathlib.Path(self.temporary_directory.name) / "repository"
         self.repository.mkdir()
         archive = subprocess.Popen(["git", "archive", "HEAD"], cwd=ROOT, stdout=subprocess.PIPE)
@@ -352,76 +352,76 @@ class StaticSourceMutationTests(unittest.TestCase):
 
     def test_ios_non_profile_draw_clock_is_rejected(self):
         self.replace_once(
-            "examples/native/ios/PineNativeRendererSample.swift",
-            "    public override func draw(_ rect: CGRect) {\n#if PINE_NATIVE_PROFILE",
+            "examples/native/ios/KumiNativeRendererSample.swift",
+            "    public override func draw(_ rect: CGRect) {\n#if KUMI_NATIVE_PROFILE",
             "    public override func draw(_ rect: CGRect) {\n"
-            "        _ = PineNativeProfileClock.nowNanoseconds()\n"
-            "#if PINE_NATIVE_PROFILE",
+            "        _ = KumiNativeProfileClock.nowNanoseconds()\n"
+            "#if KUMI_NATIVE_PROFILE",
         )
-        self.assert_rejected("iOS profile clock escaped PINE_NATIVE_PROFILE")
+        self.assert_rejected("iOS profile clock escaped KUMI_NATIVE_PROFILE")
 
     def test_ios_non_profile_lookup_clock_is_rejected(self):
         self.replace_once(
-            "examples/native/ios/PineNativeRendererSample.swift",
+            "examples/native/ios/KumiNativeRendererSample.swift",
             "#else\n        var errorCode = visibleBuffer.withUnsafeMutableBufferPointer { visible in\n",
             "#else\n"
-            "        _ = PineNativeProfileClock.nowNanoseconds()\n"
+            "        _ = KumiNativeProfileClock.nowNanoseconds()\n"
             "        var errorCode = visibleBuffer.withUnsafeMutableBufferPointer { visible in\n",
         )
-        self.assert_rejected("iOS profile clock escaped PINE_NATIVE_PROFILE")
+        self.assert_rejected("iOS profile clock escaped KUMI_NATIVE_PROFILE")
 
     def test_ios_profile_guard_or_bypass_is_rejected(self):
         self.replace_once(
-            "examples/native/ios/PineNativeRendererSample.swift",
-            "    public override func draw(_ rect: CGRect) {\n#if PINE_NATIVE_PROFILE",
-            "    public override func draw(_ rect: CGRect) {\n#if PINE_NATIVE_PROFILE || DEBUG",
+            "examples/native/ios/KumiNativeRendererSample.swift",
+            "    public override func draw(_ rect: CGRect) {\n#if KUMI_NATIVE_PROFILE",
+            "    public override func draw(_ rect: CGRect) {\n#if KUMI_NATIVE_PROFILE || DEBUG",
         )
-        self.assert_rejected("iOS profile clock escaped PINE_NATIVE_PROFILE")
+        self.assert_rejected("iOS profile clock escaped KUMI_NATIVE_PROFILE")
 
     def test_ios_profile_guard_elseif_or_bypass_is_rejected(self):
         self.replace_once(
-            "examples/native/ios/PineNativeRendererSample.swift",
-            "    public override func draw(_ rect: CGRect) {\n#if PINE_NATIVE_PROFILE",
-            "    public override func draw(_ rect: CGRect) {\n#if false\n#elseif PINE_NATIVE_PROFILE || DEBUG",
+            "examples/native/ios/KumiNativeRendererSample.swift",
+            "    public override func draw(_ rect: CGRect) {\n#if KUMI_NATIVE_PROFILE",
+            "    public override func draw(_ rect: CGRect) {\n#if false\n#elseif KUMI_NATIVE_PROFILE || DEBUG",
         )
-        self.assert_rejected("iOS profile clock escaped PINE_NATIVE_PROFILE")
+        self.assert_rejected("iOS profile clock escaped KUMI_NATIVE_PROFILE")
 
     def test_ios_profile_guard_compound_negation_bypass_is_rejected(self):
         self.replace_once(
-            "examples/native/ios/PineNativeRendererSample.swift",
-            "    public override func draw(_ rect: CGRect) {\n#if PINE_NATIVE_PROFILE",
-            "    public override func draw(_ rect: CGRect) {\n#if !(PINE_NATIVE_PROFILE && DEBUG)",
+            "examples/native/ios/KumiNativeRendererSample.swift",
+            "    public override func draw(_ rect: CGRect) {\n#if KUMI_NATIVE_PROFILE",
+            "    public override func draw(_ rect: CGRect) {\n#if !(KUMI_NATIVE_PROFILE && DEBUG)",
         )
-        self.assert_rejected("iOS profile clock escaped PINE_NATIVE_PROFILE")
+        self.assert_rejected("iOS profile clock escaped KUMI_NATIVE_PROFILE")
 
     def test_ios_profile_guard_valid_and_condition_is_accepted(self):
         self.replace_once(
-            "examples/native/ios/PineNativeRendererSample.swift",
-            "    public override func draw(_ rect: CGRect) {\n#if PINE_NATIVE_PROFILE",
-            "    public override func draw(_ rect: CGRect) {\n#if defined(PINE_NATIVE_PROFILE) && DEBUG",
+            "examples/native/ios/KumiNativeRendererSample.swift",
+            "    public override func draw(_ rect: CGRect) {\n#if KUMI_NATIVE_PROFILE",
+            "    public override func draw(_ rect: CGRect) {\n#if defined(KUMI_NATIVE_PROFILE) && DEBUG",
         )
         result = self.run_checker()
         self.assertEqual(result.returncode, 0, result.stdout)
 
     def test_ios_profile_guard_else_bypass_is_rejected(self):
         self.replace_once(
-            "examples/native/ios/PineNativeRendererSample.swift",
-            "    public override func draw(_ rect: CGRect) {\n#if PINE_NATIVE_PROFILE",
+            "examples/native/ios/KumiNativeRendererSample.swift",
+            "    public override func draw(_ rect: CGRect) {\n#if KUMI_NATIVE_PROFILE",
             "    public override func draw(_ rect: CGRect) {\n"
-            "#if PINE_NATIVE_PROFILE\n"
+            "#if KUMI_NATIVE_PROFILE\n"
             "#else\n"
-            "private let nonProfileClock = PineNativeProfileClock.nowNanoseconds()\n"
+            "private let nonProfileClock = KumiNativeProfileClock.nowNanoseconds()\n"
             "#endif\n"
-            "#if PINE_NATIVE_PROFILE",
+            "#if KUMI_NATIVE_PROFILE",
         )
-        self.assert_rejected("iOS profile clock escaped PINE_NATIVE_PROFILE")
+        self.assert_rejected("iOS profile clock escaped KUMI_NATIVE_PROFILE")
 
     def test_ios_profile_guard_valid_elseif_and_condition_is_accepted(self):
         self.replace_once(
-            "examples/native/ios/PineNativeRendererSample.swift",
-            "    public override func draw(_ rect: CGRect) {\n#if PINE_NATIVE_PROFILE",
+            "examples/native/ios/KumiNativeRendererSample.swift",
+            "    public override func draw(_ rect: CGRect) {\n#if KUMI_NATIVE_PROFILE",
             "    public override func draw(_ rect: CGRect) {\n"
-            "#if false\n#elseif defined(PINE_NATIVE_PROFILE) && DEBUG",
+            "#if false\n#elseif defined(KUMI_NATIVE_PROFILE) && DEBUG",
         )
         result = self.run_checker()
         self.assertEqual(result.returncode, 0, result.stdout)
@@ -432,12 +432,12 @@ class StaticSourceMutationTests(unittest.TestCase):
 
     def test_android_standard_probe_clock_and_recorder_read_is_rejected(self):
         self.replace_once(
-            "examples/native/android/app/src/standard/java/dev/pine/sample/PineNativeProfileProbe.kt",
-            "package dev.pine.sample\n",
-            "package dev.pine.sample\n\n"
+            "examples/native/android/app/src/standard/java/dev/kumi/sample/KumiNativeProfileProbe.kt",
+            "package dev.kumi.sample\n",
+            "package dev.kumi.sample\n\n"
             "private val standardProbeLeak = run {\n"
             "    android.os.SystemClock.elapsedRealtimeNanos()\n"
-            "    Class.forName(\"dev.pine.sample.PineNative\" + \"Profile\" + \"Recorder\")\n"
+            "    Class.forName(\"dev.kumi.sample.KumiNative\" + \"Profile\" + \"Recorder\")\n"
             "        .getDeclaredField(\"current\").get(null)\n"
             "}\n",
         )
@@ -445,7 +445,7 @@ class StaticSourceMutationTests(unittest.TestCase):
 
     def test_ios_display_callback_encode_is_rejected(self):
         self.replace_once(
-            "examples/native/ios/profile/PineNativeProfileController.swift",
+            "examples/native/ios/profile/KumiNativeProfileController.swift",
             "    fileprivate func displayLinkDidFire(_ link: CADisplayLink) {\n",
             "    fileprivate func displayLinkDidFire(_ link: CADisplayLink) {\n"
             "        _ = try? JSONEncoder().encode([\"callback\"])\n",
@@ -454,7 +454,7 @@ class StaticSourceMutationTests(unittest.TestCase):
 
     def test_android_frame_callback_encode_is_rejected(self):
         self.replace_once(
-            "examples/native/android/app/src/profile/java/dev/pine/sample/PineNativeProfileController.kt",
+            "examples/native/android/app/src/profile/java/dev/kumi/sample/KumiNativeProfileController.kt",
             "    override fun doFrame(frameTimeNanos: Long) {\n",
             "    override fun doFrame(frameTimeNanos: Long) {\n"
             "        org.json.JSONObject().put(\"callback\", frameTimeNanos).toString()\n",
@@ -463,10 +463,10 @@ class StaticSourceMutationTests(unittest.TestCase):
 
     def test_standard_activity_launch_cannot_start_profile(self):
         self.replace_once(
-            "examples/native/android/app/src/standard/java/dev/pine/sample/PineNativeProfileLaunch.kt",
-            "    fun start(activity: Activity, scrollView: PineNativeScrollView) = Unit\n",
-            "    fun start(activity: Activity, scrollView: PineNativeScrollView) {\n"
-            "        Class.forName(\"dev.pine.sample.PineNative\" + \"ProfileController\")\n"
+            "examples/native/android/app/src/standard/java/dev/kumi/sample/KumiNativeProfileLaunch.kt",
+            "    fun start(activity: Activity, scrollView: KumiNativeScrollView) = Unit\n",
+            "    fun start(activity: Activity, scrollView: KumiNativeScrollView) {\n"
+            "        Class.forName(\"dev.kumi.sample.KumiNative\" + \"ProfileController\")\n"
             "            .constructors.first().newInstance(activity, scrollView, null)\n"
             "    }\n",
         )
@@ -501,7 +501,7 @@ class CrossPlatformParityTests(unittest.TestCase):
         self.assertEqual(list(pathlib.Path(parent).glob(".*.staging-*")), [])
 
     def test_native_encoders_emit_equivalent_results(self):
-        with tempfile.TemporaryDirectory(prefix="pine-profile-parity-") as parent:
+        with tempfile.TemporaryDirectory(prefix="kumi-profile-parity-") as parent:
             output = pathlib.Path(parent) / "output"
             result = self.run_parity("--output-dir", output)
             self.assertEqual(result.returncode, 0, result.stdout)
@@ -511,7 +511,7 @@ class CrossPlatformParityTests(unittest.TestCase):
             self._assert_no_private_wrappers(parent)
 
     def test_existing_nonempty_output_directory_is_rejected_without_deleting_sentinel(self):
-        with tempfile.TemporaryDirectory(prefix="pine-profile-parity-sentinel-") as output:
+        with tempfile.TemporaryDirectory(prefix="kumi-profile-parity-sentinel-") as output:
             sentinel = pathlib.Path(output) / "user-file.txt"
             sentinel.write_text("keep me", encoding="utf-8")
             result = self.run_parity("--output-dir", output)
@@ -520,20 +520,20 @@ class CrossPlatformParityTests(unittest.TestCase):
             self.assertEqual(sentinel.read_text(encoding="utf-8"), "keep me")
 
     def test_existing_empty_explicit_output_directory_is_rejected(self):
-        with tempfile.TemporaryDirectory(prefix="pine-profile-parity-empty-") as output:
+        with tempfile.TemporaryDirectory(prefix="kumi-profile-parity-empty-") as output:
             result = self.run_parity("--output-dir", output)
             self.assertNotEqual(result.returncode, 0, result.stdout)
             self.assertIn("explicit output target must not exist", result.stdout)
 
     def test_dangerous_output_directories_are_rejected_before_rm(self):
-        with tempfile.TemporaryDirectory(prefix="pine-profile-parity-rm-guard-") as directory:
+        with tempfile.TemporaryDirectory(prefix="kumi-profile-parity-rm-guard-") as directory:
             temporary = pathlib.Path(directory)
             fake_bin = temporary / "bin"
             fake_bin.mkdir()
             rm_log = temporary / "rm.log"
             fake_rm = fake_bin / "rm"
             fake_rm.write_text(
-                "#!/bin/sh\nprintf '%s\\n' \"$*\" >>\"$PINE_TEST_RM_LOG\"\nexit 97\n",
+                "#!/bin/sh\nprintf '%s\\n' \"$*\" >>\"$KUMI_TEST_RM_LOG\"\nexit 97\n",
                 encoding="utf-8",
             )
             fake_rm.chmod(0o755)
@@ -545,7 +545,7 @@ class CrossPlatformParityTests(unittest.TestCase):
             symlink.symlink_to(target, target_is_directory=True)
             env = os.environ | {
                 "PATH": f"{fake_bin}:{os.environ['PATH']}",
-                "PINE_TEST_RM_LOG": str(rm_log),
+                "KUMI_TEST_RM_LOG": str(rm_log),
             }
             parent_link = temporary / "parent-link"
             parent_link.symlink_to(target, target_is_directory=True)
@@ -562,7 +562,7 @@ class CrossPlatformParityTests(unittest.TestCase):
         parity_io = load_module("native_profile_parity_io_parent_permissions", PARITY_IO_MODULE)
         for unsafe_mode in (0o720, 0o702):
             with self.subTest(mode=oct(unsafe_mode)), tempfile.TemporaryDirectory(
-                prefix="pine-profile-parity-parent-permissions-"
+                prefix="kumi-profile-parity-parent-permissions-"
             ) as directory:
                 parent = pathlib.Path(directory)
                 parent.chmod(unsafe_mode)
@@ -585,7 +585,7 @@ class CrossPlatformParityTests(unittest.TestCase):
 
     def test_output_parent_must_be_owned_by_effective_uid(self):
         parity_io = load_module("native_profile_parity_io_parent_owner", PARITY_IO_MODULE)
-        with tempfile.TemporaryDirectory(prefix="pine-profile-parity-parent-owner-") as directory:
+        with tempfile.TemporaryDirectory(prefix="kumi-profile-parity-parent-owner-") as directory:
             parent = pathlib.Path(directory)
             parent_metadata = parent.stat()
             original_fstat = parity_io.os.fstat
@@ -638,7 +638,7 @@ class CrossPlatformParityTests(unittest.TestCase):
     @unittest.skipUnless(platform.system() == "Darwin", "Darwin ACL contract test")
     def test_cleanup_threat_model_explicitly_excludes_acl_writers(self):
         parity_io = load_module("native_profile_parity_io_acl_threat_model", PARITY_IO_MODULE)
-        with tempfile.TemporaryDirectory(prefix="pine-profile-parity-acl-") as directory:
+        with tempfile.TemporaryDirectory(prefix="kumi-profile-parity-acl-") as directory:
             parent = pathlib.Path(directory)
             parent.chmod(0o700)
             acl = subprocess.run(
@@ -674,7 +674,7 @@ class CrossPlatformParityTests(unittest.TestCase):
         parity_io = load_module("native_profile_parity_io_default_permissions", PARITY_IO_MODULE)
         for unsafe_mode in (0o720, 0o702):
             with self.subTest(mode=oct(unsafe_mode)), tempfile.TemporaryDirectory(
-                prefix="pine-profile-parity-default-permissions-"
+                prefix="kumi-profile-parity-default-permissions-"
             ) as directory:
                 target = pathlib.Path(directory) / "output"
                 original_contents = self._write_owned_parity_directory(
@@ -702,7 +702,7 @@ class CrossPlatformParityTests(unittest.TestCase):
 
     def test_default_output_must_be_owned_by_effective_uid(self):
         parity_io = load_module("native_profile_parity_io_default_owner", PARITY_IO_MODULE)
-        with tempfile.TemporaryDirectory(prefix="pine-profile-parity-default-owner-") as directory:
+        with tempfile.TemporaryDirectory(prefix="kumi-profile-parity-default-owner-") as directory:
             target = pathlib.Path(directory) / "output"
             original_contents = self._write_owned_parity_directory(target, parity_io, "original")
             target_metadata = target.stat()
@@ -734,7 +734,7 @@ class CrossPlatformParityTests(unittest.TestCase):
 
     def test_publish_rejects_symlink_race_without_touching_external_sentinel(self):
         parity_io = load_module("native_profile_parity_io", PARITY_IO_MODULE)
-        with tempfile.TemporaryDirectory(prefix="pine-profile-parity-race-") as directory:
+        with tempfile.TemporaryDirectory(prefix="kumi-profile-parity-race-") as directory:
             parent = pathlib.Path(directory)
             target = parent / "output"
             outside = parent / "outside"
@@ -754,7 +754,7 @@ class CrossPlatformParityTests(unittest.TestCase):
 
     def test_atomic_publish_rejects_symlink_created_after_final_precheck(self):
         parity_io = load_module("native_profile_parity_io_atomic_race", PARITY_IO_MODULE)
-        with tempfile.TemporaryDirectory(prefix="pine-profile-parity-atomic-race-") as directory:
+        with tempfile.TemporaryDirectory(prefix="kumi-profile-parity-atomic-race-") as directory:
             parent = pathlib.Path(directory)
             target = parent / "output"
             outside = parent / "outside"
@@ -797,7 +797,7 @@ class CrossPlatformParityTests(unittest.TestCase):
 
     def test_publish_never_exposes_payload_replaced_immediately_before_rename(self):
         parity_io = load_module("native_profile_parity_io_source_swap", PARITY_IO_MODULE)
-        with tempfile.TemporaryDirectory(prefix="pine-profile-parity-source-swap-") as directory:
+        with tempfile.TemporaryDirectory(prefix="kumi-profile-parity-source-swap-") as directory:
             parent = pathlib.Path(directory)
             target = parent / "output"
             workspace = parity_io.ParityWorkspace.open(target, ROOT, explicit=True)
@@ -865,7 +865,7 @@ class CrossPlatformParityTests(unittest.TestCase):
 
     def test_ancestor_symlink_race_publishes_only_in_captured_parent_directory(self):
         parity_io = load_module("native_profile_parity_io_ancestor_race", PARITY_IO_MODULE)
-        with tempfile.TemporaryDirectory(prefix="pine-profile-parity-ancestor-race-") as directory:
+        with tempfile.TemporaryDirectory(prefix="kumi-profile-parity-ancestor-race-") as directory:
             root = pathlib.Path(directory)
             first = root / "first"
             second = root / "second"
@@ -926,7 +926,7 @@ class CrossPlatformParityTests(unittest.TestCase):
 
     def test_cleanup_rejects_payload_replaced_after_creation(self):
         parity_io = load_module("native_profile_parity_io_cleanup_inode_race", PARITY_IO_MODULE)
-        with tempfile.TemporaryDirectory(prefix="pine-profile-parity-cleanup-race-") as directory:
+        with tempfile.TemporaryDirectory(prefix="kumi-profile-parity-cleanup-race-") as directory:
             parent = pathlib.Path(directory)
             target = parent / "output"
             workspace = parity_io.ParityWorkspace.open(target, ROOT, explicit=True)
@@ -967,7 +967,7 @@ class CrossPlatformParityTests(unittest.TestCase):
 
     def test_wrapper_quarantine_identity_check_rejects_replacement(self):
         parity_io = load_module("native_profile_parity_io_wrapper_rmdir_race", PARITY_IO_MODULE)
-        with tempfile.TemporaryDirectory(prefix="pine-profile-wrapper-rmdir-race-") as directory:
+        with tempfile.TemporaryDirectory(prefix="kumi-profile-wrapper-rmdir-race-") as directory:
             parent = pathlib.Path(directory)
             target = parent / "output"
             workspace = parity_io.ParityWorkspace.open(target, ROOT, explicit=True)
@@ -1006,7 +1006,7 @@ class CrossPlatformParityTests(unittest.TestCase):
 
     def test_payload_quarantine_identity_check_rejects_replacement(self):
         parity_io = load_module("native_profile_parity_io_payload_rmdir_race", PARITY_IO_MODULE)
-        with tempfile.TemporaryDirectory(prefix="pine-profile-payload-rmdir-race-") as directory:
+        with tempfile.TemporaryDirectory(prefix="kumi-profile-payload-rmdir-race-") as directory:
             parent = pathlib.Path(directory)
             target = parent / "output"
             workspace = parity_io.ParityWorkspace.open(target, ROOT, explicit=True)
@@ -1050,7 +1050,7 @@ class CrossPlatformParityTests(unittest.TestCase):
 
     def test_default_quarantine_identity_check_rejects_replacement(self):
         parity_io = load_module("native_profile_parity_io_default_rmdir_race", PARITY_IO_MODULE)
-        with tempfile.TemporaryDirectory(prefix="pine-profile-default-rmdir-race-") as directory:
+        with tempfile.TemporaryDirectory(prefix="kumi-profile-default-rmdir-race-") as directory:
             parent = pathlib.Path(directory)
             target = parent / "output"
             self._write_owned_parity_directory(target, parity_io, "original")
@@ -1092,7 +1092,7 @@ class CrossPlatformParityTests(unittest.TestCase):
 
     def test_default_cleanup_rejects_concurrent_directory_replacement(self):
         parity_io = load_module("native_profile_parity_io_default_inode_race", PARITY_IO_MODULE)
-        with tempfile.TemporaryDirectory(prefix="pine-profile-parity-default-race-") as directory:
+        with tempfile.TemporaryDirectory(prefix="kumi-profile-parity-default-race-") as directory:
             parent = pathlib.Path(directory)
             target = parent / "output"
             original_contents = self._write_owned_parity_directory(target, parity_io, "original")
@@ -1133,7 +1133,7 @@ class CrossPlatformParityTests(unittest.TestCase):
 
     def test_default_target_rejects_unlisted_file_without_deleting_it(self):
         parity_io = load_module("native_profile_parity_io_default_reject", PARITY_IO_MODULE)
-        with tempfile.TemporaryDirectory(prefix="pine-profile-parity-default-reject-") as directory:
+        with tempfile.TemporaryDirectory(prefix="kumi-profile-parity-default-reject-") as directory:
             target = pathlib.Path(directory) / "output"
             target.mkdir()
             sentinel = target / "sentinel"
@@ -1144,7 +1144,7 @@ class CrossPlatformParityTests(unittest.TestCase):
 
     def test_default_target_removes_only_owned_manifest_files(self):
         parity_io = load_module("native_profile_parity_io_default_owned", PARITY_IO_MODULE)
-        with tempfile.TemporaryDirectory(prefix="pine-profile-parity-default-owned-") as directory:
+        with tempfile.TemporaryDirectory(prefix="kumi-profile-parity-default-owned-") as directory:
             target = pathlib.Path(directory) / "output"
             target.mkdir()
             for name in parity_io.GENERATED_FILES:
@@ -1166,17 +1166,17 @@ class CrossPlatformParityTests(unittest.TestCase):
         swift_path = ROOT / "examples/native/profile/tests/swift/NativeProfileParityHost.swift"
         self.assertTrue(swift_path.is_file())
         swift = swift_path.read_text()
-        self.assertIn("PineNativeProfileJSON.createValidated(", kotlin)
-        self.assertIn("PineNativeProfileAtomicWriter.writeAtomically(", kotlin)
+        self.assertIn("KumiNativeProfileJSON.createValidated(", kotlin)
+        self.assertIn("KumiNativeProfileAtomicWriter.writeAtomically(", kotlin)
         self.assertNotIn("decodeAndValidate", kotlin)
         self.assertNotIn("passing-scroll.json", kotlin)
-        self.assertIn("PineNativeProfileResult()", swift)
-        self.assertIn("PineNativeProfileResultWriter.write(", swift)
+        self.assertIn("KumiNativeProfileResult()", swift)
+        self.assertIn("KumiNativeProfileResultWriter.write(", swift)
         self.assertNotIn("passing-scroll.json", swift)
 
     def test_factory_measurement_note_mutation_breaks_parity(self):
         source = ROOT / "examples/native/profile/tests/kotlin/NativeProfileParityHost.kt"
-        with tempfile.TemporaryDirectory(prefix="pine-profile-parity-mutation-") as directory:
+        with tempfile.TemporaryDirectory(prefix="kumi-profile-parity-mutation-") as directory:
             mutated = pathlib.Path(directory) / source.name
             text = source.read_text(encoding="utf-8")
             anchor = '"probe overhead is not subtracted"'
@@ -1192,7 +1192,7 @@ class CrossPlatformParityTests(unittest.TestCase):
             self._assert_no_private_wrappers(directory)
 
     def test_optimized_python_keeps_parity_and_mutation_checks_active(self):
-        with tempfile.TemporaryDirectory(prefix="pine-profile-parity-optimize-") as directory:
+        with tempfile.TemporaryDirectory(prefix="kumi-profile-parity-optimize-") as directory:
             parent = pathlib.Path(directory)
             env = os.environ | {"PYTHONOPTIMIZE": "1"}
             passing = self.run_parity("--output-dir", parent / "passing", env=env)

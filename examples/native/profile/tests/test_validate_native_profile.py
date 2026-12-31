@@ -146,11 +146,11 @@ class NativeProfileValidatorTests(unittest.TestCase):
                     self.validator.load_json(pathlib.Path(stream.name))
 
     def test_native_fixture_helpers_have_the_checked_in_digest(self):
-        swift_source = (ROOT / "examples/native/ios/PineNativeRendererSample.swift").read_text()
+        swift_source = (ROOT / "examples/native/ios/KumiNativeRendererSample.swift").read_text()
         for flavor in ("standard", "profile"):
             kotlin_source = (
                 ROOT
-                / f"examples/native/android/app/src/{flavor}/java/dev/pine/sample/PineNativeRendererSample.kt"
+                / f"examples/native/android/app/src/{flavor}/java/dev/kumi/sample/KumiNativeRendererSample.kt"
             ).read_text()
             with self.subTest(flavor=flavor):
                 ios_bytes, android_bytes = self.validator.native_fixture_bytes_from_sources(
@@ -160,11 +160,11 @@ class NativeProfileValidatorTests(unittest.TestCase):
                 self.assertEqual(hashlib.sha256(ios_bytes).hexdigest(), self.fixture_sha)
 
     def test_native_fixture_helper_source_mutations_are_rejected(self):
-        swift_source = (ROOT / "examples/native/ios/PineNativeRendererSample.swift").read_text()
+        swift_source = (ROOT / "examples/native/ios/KumiNativeRendererSample.swift").read_text()
         for flavor in ("standard", "profile"):
             kotlin_source = (
                 ROOT
-                / f"examples/native/android/app/src/{flavor}/java/dev/pine/sample/PineNativeRendererSample.kt"
+                / f"examples/native/android/app/src/{flavor}/java/dev/kumi/sample/KumiNativeRendererSample.kt"
             ).read_text()
             mutations = (
                 (

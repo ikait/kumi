@@ -1,4 +1,4 @@
-//! 入力欄の文章を、pine-core が読む XHTML に変換する。
+//! 入力欄の文章を、kumi-core が読む XHTML に変換する。
 
 use serde::Deserialize;
 
@@ -118,7 +118,7 @@ fn plain(out: &mut Out, text: &str, vertical: bool) {
         let (run, next) = rest.split_at(end);
         let together = vertical && word && upright_together(run);
         if together {
-            out.push_str("<span data-pine-tcy=\"true\">");
+            out.push_str("<span data-kumi-tcy=\"true\">");
         }
         out.escape(run);
         if together {
@@ -198,7 +198,7 @@ fn wrapped<'a>(text: &'a str, notation: Notation) -> Option<Wrapped<'a>> {
     };
     if let Some((inner, rest)) = enclosed("**", "**") {
         return Some(Wrapped {
-            open: "<span data-pine-style=\"font-weight:bold\">".into(),
+            open: "<span data-kumi-style=\"font-weight:bold\">".into(),
             close: "</span>",
             inner,
             rest,
@@ -215,7 +215,7 @@ fn wrapped<'a>(text: &'a str, notation: Notation) -> Option<Wrapped<'a>> {
     let (inner, rest) = enclosed("[", "]{")?;
     let (name, rest) = rest.split_once('}')?;
     Some(Wrapped {
-        open: format!("<span data-pine-style=\"color:{}\">", notation.color(name)?),
+        open: format!("<span data-kumi-style=\"color:{}\">", notation.color(name)?),
         close: "</span>",
         inner,
         rest,
@@ -305,7 +305,7 @@ pub enum Inset {
 
 /// `body` の中で、表と画像の場所を示す要素。原稿の `<` は変換するので、原稿からは書けない。
 pub fn inset_mark(index: usize) -> String {
-    format!("<pine-inset index=\"{index}\"/>")
+    format!("<kumi-inset index=\"{index}\"/>")
 }
 
 /// 表の一つのセル。`\|` を `|` に直した文字と、バイトごとの元の範囲を持つ。
@@ -1083,8 +1083,8 @@ mod tests {
 
     #[test]
     fn weight_and_color_can_be_nested() {
-        let bold = |text: &str| format!("<span data-pine-style=\"font-weight:bold\">{text}</span>");
-        let red = |text: &str| format!("<span data-pine-style=\"color:#c00000\">{text}</span>");
+        let bold = |text: &str| format!("<span data-kumi-style=\"font-weight:bold\">{text}</span>");
+        let red = |text: &str| format!("<span data-kumi-style=\"color:#c00000\">{text}</span>");
         assert_eq!(
             body("前**重要[な漢字《かんじ》]{赤}**後"),
             format!(
@@ -1099,7 +1099,7 @@ mod tests {
             body("[**a**]{red}"),
             format!(
                 "<p>{}</p>",
-                red(&bold("<span data-pine-tcy=\"true\">a</span>"))
+                red(&bold("<span data-kumi-tcy=\"true\">a</span>"))
             )
         );
         // 閉じていない記号と、知らない色はそのまま残す。
@@ -1133,7 +1133,7 @@ mod tests {
             Inset::Table(Table {
                 header: Some(row(["<ruby>品<rt>しな</rt></ruby>", "数", "　"])),
                 rows: vec![
-                    row(["a|b", "<span data-pine-tcy=\"true\">12</span>", "余り"]),
+                    row(["a|b", "<span data-kumi-tcy=\"true\">12</span>", "余り"]),
                     row(["&lt;", "　", "　"]),
                 ],
                 align: vec![Align::Start, Align::End, Align::Start],
@@ -1204,7 +1204,7 @@ mod tests {
         assert_eq!(super::literal("Résumé", true), "Résumé");
         assert_eq!(
             body("12月3.5度2026年"),
-            "<p><span data-pine-tcy=\"true\">12</span>月3.5度2026年</p>"
+            "<p><span data-kumi-tcy=\"true\">12</span>月3.5度2026年</p>"
         );
         assert_eq!(parse("12月", false, true, 30.).body, "<p>12月</p>");
     }

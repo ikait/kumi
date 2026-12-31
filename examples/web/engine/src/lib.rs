@@ -239,17 +239,17 @@ mod wasm {
     }
 
     #[no_mangle]
-    pub extern "C" fn pine_alloc(length: usize) -> *mut u8 {
+    pub extern "C" fn kumi_alloc(length: usize) -> *mut u8 {
         Box::into_raw(vec![0u8; length].into_boxed_slice()).cast()
     }
 
     /// # Safety
-    /// `pointer` と `length` は `pine_alloc` に対応し、一度だけ渡す。
+    /// `pointer` と `length` は `kumi_alloc` に対応し、一度だけ渡す。
     unsafe fn take(pointer: *mut u8, length: usize) -> Vec<u8> {
         Box::from_raw(std::ptr::slice_from_raw_parts_mut(pointer, length)).into_vec()
     }
 
-    /// 成功なら 1、失敗なら 0 を返す。結果または失敗の理由は `pine_output` で読む。
+    /// 成功なら 1、失敗なら 0 を返す。結果または失敗の理由は `kumi_output` で読む。
     fn finish(result: Result<Vec<u8>, String>) -> u32 {
         let ok = result.is_ok();
         let bytes = result.unwrap_or_else(String::into_bytes);
@@ -258,19 +258,19 @@ mod wasm {
     }
 
     #[no_mangle]
-    pub extern "C" fn pine_output() -> *const u8 {
+    pub extern "C" fn kumi_output() -> *const u8 {
         OUTPUT.with(|output| output.borrow().as_ptr())
     }
 
     #[no_mangle]
-    pub extern "C" fn pine_output_length() -> usize {
+    pub extern "C" fn kumi_output_length() -> usize {
         OUTPUT.with(|output| output.borrow().len())
     }
 
     /// # Safety
     /// `take` と同じ。
     #[no_mangle]
-    pub unsafe extern "C" fn pine_add_font(
+    pub unsafe extern "C" fn kumi_add_font(
         slot: usize,
         index: u32,
         weight: f32,
@@ -288,14 +288,14 @@ mod wasm {
     /// # Safety
     /// `take` と同じ。
     #[no_mangle]
-    pub unsafe extern "C" fn pine_read_font(pointer: *mut u8, length: usize) -> u32 {
+    pub unsafe extern "C" fn kumi_read_font(pointer: *mut u8, length: usize) -> u32 {
         finish(crate::font::read(&take(pointer, length)).map(String::into_bytes))
     }
 
     /// # Safety
     /// `take` と同じ。
     #[no_mangle]
-    pub unsafe extern "C" fn pine_compose(pointer: *mut u8, length: usize) -> u32 {
+    pub unsafe extern "C" fn kumi_compose(pointer: *mut u8, length: usize) -> u32 {
         let bytes = take(pointer, length);
         let options = String::from_utf8_lossy(&bytes);
         ENGINE.with(|engine| {
@@ -311,7 +311,7 @@ mod wasm {
     /// # Safety
     /// `take` と同じ。
     #[no_mangle]
-    pub unsafe extern "C" fn pine_add_image(
+    pub unsafe extern "C" fn kumi_add_image(
         key: *mut u8,
         key_length: usize,
         pointer: *mut u8,
@@ -326,7 +326,7 @@ mod wasm {
     /// # Safety
     /// `take` と同じ。
     #[no_mangle]
-    pub unsafe extern "C" fn pine_remove_image(key: *mut u8, length: usize) {
+    pub unsafe extern "C" fn kumi_remove_image(key: *mut u8, length: usize) {
         let key = take(key, length);
         ENGINE.with(|engine| {
             engine
@@ -336,20 +336,20 @@ mod wasm {
     }
 
     #[no_mangle]
-    pub extern "C" fn pine_pdf() -> u32 {
+    pub extern "C" fn kumi_pdf() -> u32 {
         ENGINE.with(|engine| finish(engine.borrow().pdf()))
     }
 
     /// 最後に組んだ紙面の検査結果を JSON で返す。
     #[cfg(feature = "agent")]
     #[no_mangle]
-    pub extern "C" fn pine_check() -> u32 {
+    pub extern "C" fn kumi_check() -> u32 {
         ENGINE.with(|engine| finish(engine.borrow().check().map(String::into_bytes)))
     }
 
     #[cfg(feature = "agent")]
     #[no_mangle]
-    pub extern "C" fn pine_png(page: usize, width: u32) -> u32 {
+    pub extern "C" fn kumi_png(page: usize, width: u32) -> u32 {
         ENGINE.with(|engine| finish(engine.borrow().png(page, width)))
     }
 }

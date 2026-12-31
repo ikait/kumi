@@ -1,4 +1,4 @@
-name: Pine
+name: Kumi
 on:
   pull_request:
   push:
@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: pine-${{ github.workflow }}-${{ github.ref }}
+  group: kumi-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -21,7 +21,7 @@ jobs:
       - run: rustup component add rustfmt clippy
       - run: cargo fmt --check
       - run: cargo test --locked --workspace
-      - run: cargo run --release --locked -p pine-core --example cache_soak
+      - run: cargo run --release --locked -p kumi-core --example cache_soak
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: scripts/check-ffi-header.sh
       - run: scripts/check-native-samples.sh
@@ -46,7 +46,7 @@ jobs:
           rustup update stable --no-self-update && rustup default stable
           rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
           device="$(scripts/boot-ios-simulator.sh)"
-          PINE_IOS_SIMULATOR_UDID="$device" scripts/check-sdk-ios.sh
+          KUMI_IOS_SIMULATOR_UDID="$device" scripts/check-sdk-ios.sh
 
   demo-ios:
     runs-on: macos-latest
@@ -60,11 +60,11 @@ jobs:
           rustup update stable --no-self-update && rustup default stable
           rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
           device="$(scripts/boot-ios-simulator.sh)"
-          echo "PINE_IOS_SIMULATOR_UDID=$device" >> "$GITHUB_ENV"
+          echo "KUMI_IOS_SIMULATOR_UDID=$device" >> "$GITHUB_ENV"
       - name: Compare drawing with baselines
         run: scripts/check-ios-native-goldens.sh
       - name: Check typography gallery
-        if: ${{ !cancelled() && env.PINE_IOS_SIMULATOR_UDID != '' }}
+        if: ${{ !cancelled() && env.KUMI_IOS_SIMULATOR_UDID != '' }}
         run: scripts/check-ios-gallery.sh
       # 手元に macOS がなくても、画面を確かめて基準画像を更新できるようにする。
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -93,7 +93,7 @@ jobs:
           "$GRADLE_BIN" -p sdk/tests/android assembleDebug
       - name: Exercise Android consumer in both directions
         timeout-minutes: 10
-        run: PINE_SDK_DIR="$PWD/dist/sdk" scripts/with-android-emulator.sh scripts/check-sdk-android.sh
+        run: KUMI_SDK_DIR="$PWD/dist/sdk" scripts/with-android-emulator.sh scripts/check-sdk-android.sh
 
   web:
     runs-on: ubuntu-latest
@@ -134,7 +134,7 @@ jobs:
         with:
           name: web-demo
           path: |
-            dist/pine-web-demo.html
-            dist/pine.mcpb
+            dist/kumi-web-demo.html
+            dist/kumi.mcpb
           if-no-files-found: warn
           retention-days: 14

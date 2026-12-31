@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.pine.aozora"
+    namespace = "dev.kumi.aozora"
     compileSdk = 35
     ndkVersion = "27.0.12077973"
     compileOptions {
@@ -17,7 +17,7 @@ android {
     sourceSets.getByName("androidTest").assets.srcDir("../tests")
     defaultConfig {
         minSdk = 24
-        applicationId = "dev.pine.aozora"
+        applicationId = "dev.kumi.aozora"
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -26,5 +26,5 @@ android {
 dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
-    implementation(files("../../../dist/sdk/Pine.aar"))
+    implementation(files("../../../dist/sdk/Kumi.aar"))
 }

@@ -3,12 +3,12 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use pine_core::display_list::DisplayItem;
-use pine_core::geometry::Rect;
-use pine_core::import::{DocumentAdapter, XhtmlAdapter};
-use pine_core::layout::{LayoutEngine, ViewportSpec};
-use pine_core::pagination::PaginatedChapter;
-use pine_core::style::{ResolvedStyle, WritingMode};
+use kumi_core::display_list::DisplayItem;
+use kumi_core::geometry::Rect;
+use kumi_core::import::{DocumentAdapter, XhtmlAdapter};
+use kumi_core::layout::{LayoutEngine, ViewportSpec};
+use kumi_core::pagination::PaginatedChapter;
+use kumi_core::style::{ResolvedStyle, WritingMode};
 use serde::Deserialize;
 
 use crate::block::Blocks;
@@ -20,7 +20,7 @@ use crate::place::{self, Origins, Spot};
 use crate::text::{Faces, Fonts, Role, Shaped};
 
 pub(crate) const POINTS_PER_MM: f32 = 72. / 25.4;
-/// pine-core の CSS は文字の大きさを 12〜32 に限る。印刷では小さい文字も使うので、
+/// kumi-core の CSS は文字の大きさを 12〜32 に限る。印刷では小さい文字も使うので、
 /// 本文を常にこの大きさで組み、紙面に置くときに拡大または縮小する。
 pub(crate) const BODY: f32 = 16.;
 /// 段と段の間。本文の文字の大きさに対する倍率。
@@ -785,7 +785,7 @@ pub(crate) fn cell_stylesheet(
         "<html><head><style>\
          body{{writing-mode:{mode};font-family:{family};font-size:{BODY}px;line-height:1.5;color:{color};\
          font-weight:{weight};text-align:{align};text-autospace:normal;word-break:keep-all;\
-         --pine-first-bracket:flush;--pine-wrap-bracket:flush}}\
+         --kumi-first-bracket:flush;--kumi-wrap-bracket:flush}}\
          </style></head><body><p>{body}</p></body></html>",
         mode = writing_mode(options),
         family = if role.heading { "heading" } else { "body" },
@@ -813,7 +813,7 @@ fn stylesheet(options: &Options, body: &str) -> String {
          body{{writing-mode:{mode};font-family:body;font-size:{BODY}px;line-height:{line};color:{text};\
          text-align:{align};text-indent:{indent}em;hanging-punctuation:{hanging};\
          text-autospace:normal;word-break:keep-all;\
-         --pine-first-bracket:{bracket};--pine-wrap-bracket:flush;\
+         --kumi-first-bracket:{bracket};--kumi-wrap-bracket:flush;\
          font-feature-settings:{features}}}\
          h1,h2,h3{{font-family:heading;font-weight:bold;color:{color};text-indent:0;text-align:start}}\
          h1{{font-size:1.7em;line-height:1.5;margin-block-start:1em;margin-block-end:1em}}\
@@ -987,7 +987,7 @@ pub fn compose(options: &Options, faces: &Faces, pictures: &Pictures) -> Result<
     }
     let fonts = &Fonts::new(faces, options);
     let scale = options.font_size / BODY;
-    // 段の一つずつを、pine-core には一ページとして組ませる。
+    // 段の一つずつを、kumi-core には一ページとして組ませる。
     let gap = COLUMN_GAP * BODY;
     let column = (along / scale - gap * (columns - 1.)) / columns;
     let document = markup::parse(
@@ -1122,7 +1122,7 @@ impl Flow<'_> {
             scale,
         } = self;
         let failed =
-            |error: pine_core::error::PineCoreError| format!("組版できませんでした（{error}）。");
+            |error: kumi_core::error::KumiCoreError| format!("組版できませんでした（{error}）。");
         let mut blocks = Blocks::new(&section.insets, fonts, options, pictures, viewport)?;
         let (chapter, html) = loop {
             let body = blocks.fill(&section.body.html);

@@ -4,8 +4,8 @@ set -euo pipefail
 PROFILE="${PROFILE:-release}"
 ANDROID_API_LEVEL="${ANDROID_API_LEVEL:-24}"
 DIST_DIR="${DIST_DIR:-dist/android}"
-CRATE="pine-ffi"
-HEADER="crates/pine-ffi/include/pine_ffi.h"
+CRATE="kumi-ffi"
+HEADER="crates/kumi-ffi/include/kumi_ffi.h"
 TARGETS=(
   "aarch64-linux-android"
   "armv7-linux-androideabi"
@@ -16,7 +16,7 @@ TARGETS=(
 "$(dirname "${BASH_SOURCE[0]}")/check-ffi-header.sh"
 
 # 配布物に、ビルドした環境のフォルダー名を残さない。
-export CARGO_ENCODED_RUSTFLAGS="${CARGO_ENCODED_RUSTFLAGS:+${CARGO_ENCODED_RUSTFLAGS}"$'\x1f'"}--remap-path-prefix=${CARGO_HOME:-${HOME}/.cargo}=/cargo"$'\x1f'"--remap-path-prefix=${PWD}=/pine"
+export CARGO_ENCODED_RUSTFLAGS="${CARGO_ENCODED_RUSTFLAGS:+${CARGO_ENCODED_RUSTFLAGS}"$'\x1f'"}--remap-path-prefix=${CARGO_HOME:-${HOME}/.cargo}=/cargo"$'\x1f'"--remap-path-prefix=${PWD}=/kumi"
 
 if [[ -n "${ANDROID_NDK_HOME:-}" ]]; then
   NDK_DIR="${ANDROID_NDK_HOME}"
@@ -54,15 +54,15 @@ else
 fi
 
 mkdir -p "${DIST_DIR}/include"
-cp "${HEADER}" "${DIST_DIR}/include/pine_ffi.h"
+cp "${HEADER}" "${DIST_DIR}/include/kumi_ffi.h"
 
 for target in "${TARGETS[@]}"; do
   if [[ "${PROFILE}" == "release" ]]; then
     cargo rustc -p "${CRATE}" --lib --target "${target}" --release -- \
-      -C link-arg=-Wl,-soname,libpine_ffi.so
+      -C link-arg=-Wl,-soname,libkumi_ffi.so
   else
     cargo rustc -p "${CRATE}" --lib --target "${target}" -- \
-      -C link-arg=-Wl,-soname,libpine_ffi.so
+      -C link-arg=-Wl,-soname,libkumi_ffi.so
   fi
   case "${target}" in
     aarch64-linux-android) abi="arm64-v8a" ;;
@@ -73,9 +73,9 @@ for target in "${TARGETS[@]}"; do
   esac
 
   mkdir -p "${DIST_DIR}/jniLibs/${abi}"
-  cp "target/${target}/${PROFILE_DIR}/libpine_ffi.so" "${DIST_DIR}/jniLibs/${abi}/libpine_ffi.so"
-  if ! "${TOOLCHAIN_BIN}/llvm-readelf" -d "${DIST_DIR}/jniLibs/${abi}/libpine_ffi.so" \
-    | grep -Fq 'Library soname: [libpine_ffi.so]'; then
+  cp "target/${target}/${PROFILE_DIR}/libkumi_ffi.so" "${DIST_DIR}/jniLibs/${abi}/libkumi_ffi.so"
+  if ! "${TOOLCHAIN_BIN}/llvm-readelf" -d "${DIST_DIR}/jniLibs/${abi}/libkumi_ffi.so" \
+    | grep -Fq 'Library soname: [libkumi_ffi.so]'; then
     printf 'Android FFI artifact is missing the expected SONAME: %s\n' "${abi}" >&2
     exit 1
   fi

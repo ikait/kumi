@@ -7,15 +7,15 @@ TMP_DIR="$(mktemp -d)"
 source "${ROOT_DIR}/scripts/native-profile-lock.sh"
 
 cleanup() {
-  pine_release_native_profile_lock "${PINE_NATIVE_PROFILE_LOCK_TOKEN:-}" || true
+  kumi_release_native_profile_lock "${KUMI_NATIVE_PROFILE_LOCK_TOKEN:-}" || true
   rm -rf "${TMP_DIR}"
 }
 trap cleanup EXIT
 
 assert_rejected() {
   local lock_file="$1"
-  if pine_acquire_native_profile_lock "${lock_file}" "test-token" "test-owner"; then
-    pine_release_native_profile_lock "test-token"
+  if kumi_acquire_native_profile_lock "${lock_file}" "test-token" "test-owner"; then
+    kumi_release_native_profile_lock "test-token"
     echo "unsafe lock path was accepted: ${lock_file}" >&2
     exit 1
   fi
@@ -63,7 +63,7 @@ else:
     raise SystemExit("no foreign-owned directory is available for the negative test")
 PY
 )"
-FOREIGN_LOCK="${FOREIGN_ROOT}/pine-native-profile-foreign-owner-$$.lock"
+FOREIGN_LOCK="${FOREIGN_ROOT}/kumi-native-profile-foreign-owner-$$.lock"
 assert_rejected "${FOREIGN_LOCK}"
 [[ ! -e "${FOREIGN_LOCK}" ]]
 
@@ -103,8 +103,8 @@ finally:
 PY
 
 VALID_LOCK="${PRIVATE_ROOT}/valid.lock"
-pine_acquire_native_profile_lock "${VALID_LOCK}" "valid-token" "test-owner"
-pine_release_native_profile_lock "valid-token"
+kumi_acquire_native_profile_lock "${VALID_LOCK}" "valid-token" "test-owner"
+kumi_release_native_profile_lock "valid-token"
 [[ -f "${VALID_LOCK}" && ! -s "${VALID_LOCK}" ]]
 python3 - "${VALID_LOCK}" <<'PY'
 import os
@@ -147,11 +147,11 @@ cleanup() {
   trap - EXIT INT TERM
   touch "${cleanup_started}"
   while [[ ! -e "${release}" ]]; do sleep 0.01; done
-  pine_release_native_profile_lock "group-token"
+  kumi_release_native_profile_lock "group-token"
   exit "${status}"
 }
 trap cleanup EXIT INT TERM
-pine_acquire_native_profile_lock "${lock_file}" "group-token" "group-owner"
+kumi_acquire_native_profile_lock "${lock_file}" "group-token" "group-owner"
 touch "${ready}"
 while true; do sleep 1; done
 '''
@@ -191,8 +191,8 @@ PY
   done
   [[ -f "${cleanup_started}" ]]
 
-  if pine_acquire_native_profile_lock "${lock_file}" "contender-token" "contender"; then
-    pine_release_native_profile_lock "contender-token"
+  if kumi_acquire_native_profile_lock "${lock_file}" "contender-token" "contender"; then
+    kumi_release_native_profile_lock "contender-token"
     touch "${release}"
     wait "${launcher_pid}" 2>/dev/null || true
     echo "SIG${signal_name}: lock released before cleanup barrier completed" >&2
@@ -202,22 +202,22 @@ PY
   touch "${release}"
   wait "${launcher_pid}"
   [[ -s "${runner_status_file}" ]]
-  pine_acquire_native_profile_lock "${lock_file}" "after-cleanup-token" "after-cleanup"
-  pine_release_native_profile_lock "after-cleanup-token"
+  kumi_acquire_native_profile_lock "${lock_file}" "after-cleanup-token" "after-cleanup"
+  kumi_release_native_profile_lock "after-cleanup-token"
 }
 
 assert_group_signal_keeps_lock_until_cleanup_release INT
 assert_group_signal_keeps_lock_until_cleanup_release TERM
 
-declare -F pine_assert_native_profile_lock_held >/dev/null
+declare -F kumi_assert_native_profile_lock_held >/dev/null
 KILLED_HOLDER_LOCK="${PRIVATE_ROOT}/killed-holder.lock"
-pine_acquire_native_profile_lock "${KILLED_HOLDER_LOCK}" "killed-token" "killed-owner"
-kill -9 "${PINE_NATIVE_PROFILE_LOCK_HOLDER_PID}"
-wait "${PINE_NATIVE_PROFILE_LOCK_HOLDER_PID}" 2>/dev/null || true
-if pine_assert_native_profile_lock_held; then
+kumi_acquire_native_profile_lock "${KILLED_HOLDER_LOCK}" "killed-token" "killed-owner"
+kill -9 "${KUMI_NATIVE_PROFILE_LOCK_HOLDER_PID}"
+wait "${KUMI_NATIVE_PROFILE_LOCK_HOLDER_PID}" 2>/dev/null || true
+if kumi_assert_native_profile_lock_held; then
   echo "killed holder was reported as live" >&2
   exit 1
 fi
-pine_release_native_profile_lock "killed-token"
+kumi_release_native_profile_lock "killed-token"
 
 echo "Native profile lock security tests passed"

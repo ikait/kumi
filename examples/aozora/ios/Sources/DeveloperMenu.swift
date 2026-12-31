@@ -1,4 +1,4 @@
-@_spi(PineDeveloper) import Pine
+@_spi(KumiDeveloper) import Kumi
 import UIKit
 
 final class DeveloperMenu: UITableViewController {
@@ -26,7 +26,7 @@ final class DeveloperMenu: UITableViewController {
         if !metal {
             engines.setEnabled(false, forSegmentAt: 1)
             Task { [weak self] in
-                let ready = await PineNativeTextView.prepareDemoMetal()
+                let ready = await KumiNativeTextView.prepareDemoMetal()
                 guard let self else { return }
                 engines.setEnabled(ready, forSegmentAt: 1)
                 compareButton?.isEnabled = canCompare && ready

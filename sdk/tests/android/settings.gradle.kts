@@ -8,9 +8,9 @@ pluginManagement {
 dependencyResolutionManagement {
     repositories {
         maven {
-            val sdk = System.getenv("PINE_SDK_DIR") ?: "../../../dist/sdk"
+            val sdk = System.getenv("KUMI_SDK_DIR") ?: "../../../dist/sdk"
             url = uri("$sdk/maven")
-            content { includeGroup("dev.pine") }
+            content { includeGroup("dev.kumi") }
         }
         google()
         mavenCentral()

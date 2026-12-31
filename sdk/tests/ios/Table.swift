@@ -1,9 +1,9 @@
 import UIKit
-import Pine
+import Kumi
 
 final class Row: UITableViewCell {
     static var created = 0
-    let label = PineLabel()
+    let label = KumiLabel()
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
