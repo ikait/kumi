@@ -686,6 +686,10 @@ test('書体と色を加え、ひな形として保存し、ほかの文章に�
   await expect(page.locator('#fonts li')).toHaveCount(2);
   await page.setInputFiles('#font-file', { name: '違う.ttf', mimeType: 'font/ttf', buffer: Buffer.from('text') });
   await expect(page.locator('#warning')).toContainText('「違う.ttf」を追加できませんでした');
+  // 組んでいる途中に起きたことも、次に組み直した後まで知らせる。
+  await page.evaluate(() => { refresh(); notice = '途中の知らせ'; changed(0); });
+  await settled(page);
+  await expect(page.locator('#warning')).toHaveText('途中の知らせ');
   await expect(page.locator('#fonts li')).toHaveText([/Noto Serif JP/, /松の検査/]);
   await page.selectOption('[name=family]', 'Noto Serif JP');
   await expect(page.locator('#font-note')).toContainText('「Noto Serif JP」の太字は、初めからある書体で組みます');
