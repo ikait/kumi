@@ -563,6 +563,28 @@ test('紙面の上で、一部の文字の大きさと書体を変え、リン�
   expect(problems).toEqual([]);
 });
 
+test('大きさの違う文字とリンクがあっても、一行をまたいで動ける', async ({ page }) => {
+  await ready(page);
+  const text = '上の行。\n前[大]{size=400%}中[案内](https://example.com/)後\n下の行。\n![左](a.png)![右](b.png)';
+  for (const preset of ['report', 'booklet']) {
+    await page.click(`[data-preset=${preset}]`);
+    await page.fill('#text', text);
+    await settled(page);
+    const found = await page.evaluate(() => {
+      const line = (at) => rows[spots.find(({ start }) => start === $('text').value.indexOf(at)).row].spots.map(({ start }) => $('text').value[start]).join('');
+      const after = (at, key, options = {}) => {
+        startEditing();
+        select($('text').value.indexOf(at));
+        $('typing').dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, ...options }));
+        return $('text').value.slice(0, $('text').selectionEnd).split('\n').length;
+      };
+      const [down, up] = sheet.vertical ? ['ArrowLeft', 'ArrowRight'] : ['ArrowDown', 'ArrowUp'];
+      return [line('前'), line('左'), after('上の', down), after('後', down), after('下の', up), after('前[', up)];
+    });
+    expect(found).toEqual(['前大中案内後', '左', 2, 3, 2, 1]);
+  }
+});
+
 test('原稿の書式は、紙面で直しても同じ見た目のまま残る', async ({ page }) => {
   await ready(page);
   const lines = await page.evaluate(() => {

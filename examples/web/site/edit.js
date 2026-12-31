@@ -485,7 +485,9 @@ function readSpots() {
     for (let i = 0; i < page.spots.length; i += 6) {
       const [start, end, x, y, width, height] = page.spots.slice(i, i + 6);
       const [along, length, across, size] = sheet.vertical ? [y, height, x + width / 2, width] : [x, width, y + height / 2, height];
-      list.push({ start, end, page: index, along, length, across, size });
+      // 同じ行の文字は、大きさが違っても、縦書きでは中央が、横書きでは下の線がそろう。
+      const level = sheet.vertical ? across : across + size * 0.38;
+      list.push({ start, end, page: index, along, length, across, size, level });
     }
     list.sort((a, b) => a.start - b.start);
     // 次のページで繰り返す表の見出しは、押せるように行には加え、カーソルの場所を引く並びには入れない。
@@ -493,8 +495,12 @@ function readSpots() {
     for (const spot of list) {
       const row = rows.at(-1);
       const last = row?.spots.at(-1);
-      if (last && last.page === index && Math.abs(last.across - spot.across) < spot.size * 0.6 && spot.along > last.along - 1 && row.repeated === repeated(spot) && !apart(last.end, spot.start, located)) row.spots.push(spot);
-      else rows.push({ page: index, across: spot.across, size: spot.size, repeated: repeated(spot), box: page.boxes.find(([start, end]) => start <= spot.start && spot.start <= end) ?? null, spots: [spot] });
+      if (last && last.page === index && Math.abs(last.level - spot.level) < spot.size * 0.6 && spot.along > last.along - 1 && row.repeated === repeated(spot) && !apart(last.end, spot.start, located)) {
+        row.spots.push(spot);
+        row.least = Math.min(row.least, spot.size);
+        // 押した行を探すときは、いちばん大きな文字の範囲を使う。
+        if (spot.size > row.size) [row.across, row.size] = [spot.across, spot.size];
+      } else rows.push({ page: index, across: spot.across, size: spot.size, least: spot.size, level: spot.level, repeated: repeated(spot), box: page.boxes.find(([start, end]) => start <= spot.start && spot.start <= end) ?? null, spots: [spot] });
       spot.row = rows.length - 1;
     }
     spots.push(...list.filter((spot) => !repeated(spot)));
@@ -508,7 +514,7 @@ function readSpots() {
 /** 間に段落かセルの境目がある。 */
 function apart(from, to, text = $('text').value) {
   const between = text.slice(from, to);
-  if (between.includes('\n') || between.includes('](')) return true;
+  if (between.includes('\n') || between.includes('![')) return true;
   // 表の外の「|」は、ルビの始まりを示す記号か、ただの文字。
   return /(^|[^\\])\|/.test(between) && isTableRow(lineAt(text, from).raw);
 }
@@ -631,8 +637,8 @@ function showSelection(reveal = false) {
     for (let i = spotAfter(from); i < spots.length && spots[i].start < to;) {
       const first = spots[i];
       let last = first;
-      // 間に枠があって行が分かれるところでは、塗る範囲も分ける。
-      while (++i < spots.length && spots[i].row === first.row && spots[i].start < to && spots[i].along - last.along - last.length < first.size * 2) last = spots[i];
+      // 間に枠があって行が分かれるところと、文字の大きさが変わるところでは、塗る範囲も分ける。
+      while (++i < spots.length && spots[i].row === first.row && spots[i].start < to && spots[i].size === first.size && spots[i].along - last.along - last.length < first.size * 2) last = spots[i];
       const length = Math.max(last.along + last.length - first.along, 1);
       overlay(first.page, kind, box(first, first.along, length, 1.3));
     }
@@ -1929,10 +1935,10 @@ function changeRow(direction, extend) {
   const along = goal ?? found.along;
   const current = rows[found.spot.row];
   // 縦書きの次の行は左にある。
-  const ahead = (row) => (row.across - found.spot.across) * direction * (sheet.vertical ? -1 : 1);
+  const ahead = (row) => (row.level - current.level) * direction * (sheet.vertical ? -1 : 1);
   let best = null;
   for (const row of rows) {
-    if (row.repeated || row.page !== found.spot.page || row.box !== current.box || ahead(row) < row.size * 0.6) continue;
+    if (row.repeated || row.page !== found.spot.page || row.box !== current.box || ahead(row) < row.least * 0.6) continue;
     // 横に並ぶ段やセルでは、今の位置を含むほうを選ぶ。
     const offset = along - row.spots[0].along;
     const distance = ahead(row) + (offset < 0 ? -offset * 0.1 : offset * 0.001);
@@ -1940,7 +1946,7 @@ function changeRow(direction, extend) {
   }
   // 段やページの端では、原稿の順で次の行に移る。
   const others = direction > 0 ? rows.slice(found.spot.row + 1) : rows.slice(0, found.spot.row).reverse();
-  const isNext = ({ repeated, page, across, size }) => !repeated && (page !== found.spot.page || Math.abs(across - found.spot.across) > size * 0.6);
+  const isNext = ({ repeated, page, level, least }) => !repeated && (page !== found.spot.page || Math.abs(level - current.level) > least * 0.6);
   // 本文では枠の中に入らず、囲みの中では、端まで来てから外に出る。
   const row = best?.row ?? others.find((row) => isNext(row) && (current.box ? row.box !== current.box : !row.box));
   if (!row) return;
