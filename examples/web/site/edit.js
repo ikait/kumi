@@ -471,6 +471,14 @@ function eraseToReplace() {
   past.replacing = true;
 }
 
+/** 段落を `index` 番目の文字の前で分け、書式の記号を両側で閉じる。 */
+function splitAt(chars, index) {
+  // ルビの親文字の途中で分けるときは、読みが二重にならないよう、前だけに残す。
+  const split = chars[index - 1]?.ruby;
+  const after = chars.slice(index).map((char) => (split && char.ruby === split ? { ...char, ruby: undefined } : char));
+  return [chars.slice(0, index), after].map((part) => writeInline(part));
+}
+
 function insert(string) {
   if (picked) return;
   eraseToReplace();
@@ -479,10 +487,18 @@ function insert(string) {
   const block = blockAt(text, at);
   if (!block) return applyEdit(at, at, string, at + string.length);
   if (!isPlain(block)) string = string.replace(/\n+$/, '').replace(/\s*\n\s*/g, ' ');
-  // 記法を打ったり貼り付けたりしたときは、そのまま原稿に入れる。
-  else if (/[\n*《》[|｜]/.test(string)) return applyEdit(at, at, string, at + string.length);
+  // 一文字ずつ打った記法は、そのまま原稿に入れる。
+  else if (/^[*《》[|｜]$/.test(string)) return applyEdit(at, at, string, at + 1);
   const chars = charsOf(text, block);
   const index = indexIn(chars, at);
+  if (isPlain(block) && /[\n*《》[|｜]/.test(string)) {
+    // 貼り付けた記法と段落も生かす。前後の書式とは混ざらないようにする。
+    const [head, tail] = splitAt(chars, index);
+    const alone = (at) => string.includes('\n') && lineAt(string, at).kind !== 'text';
+    const before = head.text + (head.text && alone(0) ? '\n' : '') + string;
+    const after = (tail.text && alone(string.length) ? '\n' : '') + tail.text;
+    return applyEdit(block.from, block.to, before + after, block.from + before.length);
+  }
   const style = styleAt(text, at, chars, index);
   const added = [...string].map((c) => ({ c, ...style }));
   pending = null;
@@ -490,14 +506,17 @@ function insert(string) {
 }
 
 function breakLine() {
+  // 表の中では、選んだ文字を残して下のセルに移る。
+  if (tableAt()) return moveCell(1, 'row');
+  const current = lineAt($('text').value, $('text').selectionEnd);
+  if (current.kind === 'image') return applyEdit(current.to, current.to, '\n', current.to + 1);
   eraseToReplace();
   const text = $('text').value;
   const at = $('text').selectionStart;
   const block = blockAt(text, at);
   if (!block) return applyEdit(at, at, '\n', at + 1);
   const { line } = block;
-  if (line.kind === 'table') return moveCell(1, 'row');
-  if (line.kind === 'image') return applyEdit(line.to, line.to, '\n', line.to + 1);
+  if (!isPlain(block)) return;
   const chars = charsOf(text, block);
   const index = indexIn(chars, at);
   const list = line.kind === 'bullet' || line.kind === 'number';
@@ -509,10 +528,7 @@ function breakLine() {
     return applyEdit(line.from, line.from, added, at + added.length);
   }
   const prefix = !list ? text.slice(line.from, block.from - line.prefix.length) : line.prefix.replace(/\d+/, (number) => Number(number) + 1);
-  // ルビの親文字の途中で分けるときは、読みが二重にならないよう、前の段落だけに残す。
-  const split = chars[index - 1]?.ruby;
-  const after = chars.slice(index).map((char) => (split && char.ruby === split ? { ...char, ruby: undefined } : char));
-  const [head, tail] = [chars.slice(0, index), after].map((part) => writeInline(part));
+  const [head, tail] = splitAt(chars, index);
   const next = block.from + head.text.length + 1 + prefix.length;
   applyEdit(block.from, block.to, `${head.text}\n${prefix}${tail.text}`, next + tail.at(0));
 }

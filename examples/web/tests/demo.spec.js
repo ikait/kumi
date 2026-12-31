@@ -419,6 +419,20 @@ test('紙面の上で、段落の種類、太字、色、表を変える', async
   await settled(page);
   await expect(page.locator('#warning')).toBeHidden();
 
+  // 選んだセルで Enter を押しても、中身は消えない。
+  await page.fill('#text', '| 甲 | 乙 |\n| 丙 | 丁 |\n**前後**');
+  await settled(page);
+  await page.mouse.click(...await spotOf(page, '甲'));
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  expect(await around(page)).toBe('| 丙 | 〔丁〕 |');
+  await expect(page.locator('#text')).toHaveValue(/乙/);
+
+  // 太字の途中に何行も貼り付けても、書式の記号は段落ごとに閉じる。
+  await page.mouse.click(...await spotOf(page, '後'));
+  await page.evaluate(() => insert('一行目\n[二]{赤}行目'));
+  await expect(page.locator('#text')).toHaveValue(/\n\*\*前\*\*一行目\n\[二\]\{赤\}行目\*\*後\*\*$/);
+
   // 二行目より後の「---」は、そろえ方ではなくセルの文字として扱う。
   await page.fill('#text', '| 項目 |\n|---|\n| --- |\n| 終了 |');
   await settled(page);
