@@ -335,14 +335,14 @@ function refresh() {
 }
 
 async function compose() {
-  const options = engineOptions(readForm());
+  const options = { ...engineOptions(readForm()), spots: true, caret: unfinishedAt() };
   try {
     if (!worker) await startEngine();
     await loadFonts(options);
     await loadImages(options);
     const result = await call('compose', { options });
     for (const [face, glyph, path] of result.outlines) outlines.set(`${face}/${glyph}`, new Path2D(path));
-    sheet = { ...result, vertical: options.vertical };
+    sheet = { ...result, vertical: options.vertical, text: options.text, held: options.caret === undefined ? undefined : lineAt(options.text, options.caret).from };
     showWarning([
       result.missing.length && `書体にない文字があります: ${result.missing.slice(0, 20).join(' ')}`,
       result.missingImages.length && `画像が見つかりません: ${result.missingImages.join('、')}`,
@@ -361,6 +361,7 @@ async function compose() {
       worker = null;
     }
   }
+  sheetChanged();
   $('save').disabled = $('print').disabled = !sheet;
 }
 
@@ -465,9 +466,17 @@ function showPages() {
   view.scrollTop = scrollTop;
 }
 
+/** 表示の大きさだけを変える。 */
+function resizePages() {
+  showPages();
+  showSelection();
+}
+
 // ---- 出力
 
 async function makePdf() {
+  // 書きかけの空の行を、PDF に残さない。
+  stopEditing();
   clearTimeout(timer);
   await refresh();
   if (!sheet) return null;
@@ -576,6 +585,8 @@ function changed(delay) {
   for (const [name, shown] of [['custom', paper.value === 'custom'], ['cover', cover.checked], ['contents', contents.checked]]) {
     for (const field of form.querySelectorAll(`[data-${name}]`)) field.hidden = !shown;
   }
+  keepHistory();
+  followText();
   remember();
   clearTimeout(timer);
   timer = setTimeout(refresh, delay);
@@ -598,14 +609,20 @@ for (const button of form.querySelectorAll('[data-preset]')) {
   button.addEventListener('click', () => choose(button.dataset.preset).catch((error) => showWarning(error.message)));
 }
 
-$('zoom').addEventListener('change', showPages);
+$('zoom').addEventListener('change', resizePages);
 let resizing;
 addEventListener('resize', () => {
   clearTimeout(resizing);
-  resizing = setTimeout(showPages, 100);
+  resizing = setTimeout(resizePages, 100);
 });
 
-(async () => {
+// edit.js も読み込んでから始める。
+addEventListener('DOMContentLoaded', () => start().catch((error) => {
+  $('status').textContent = '';
+  showWarning(error.message);
+}));
+
+async function start() {
   const saved = recall();
   try {
     const names = await imageStore('readonly', (store) => store.getAllKeys());
@@ -621,7 +638,4 @@ addEventListener('resize', () => {
   } else {
     await choose('booklet');
   }
-})().catch((error) => {
-  $('status').textContent = '';
-  showWarning(error.message);
-});
+}
