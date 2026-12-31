@@ -463,10 +463,17 @@ function styleAt(text, at, chars, index) {
   return { ...style, ...pending };
 }
 
+/** 選んだ文字を、これから入れる文字で置き換える。消すところと入れるところは、一回で取り消す。 */
+function eraseToReplace() {
+  const { start, end } = selection();
+  if (start === end) return;
+  erase();
+  past.replacing = true;
+}
+
 function insert(string) {
   if (picked) return;
-  const { start, end } = selection();
-  if (start !== end) erase();
+  eraseToReplace();
   const text = $('text').value;
   const at = $('text').selectionStart;
   const block = blockAt(text, at);
@@ -483,8 +490,7 @@ function insert(string) {
 }
 
 function breakLine() {
-  const { start, end } = selection();
-  if (start !== end) erase();
+  eraseToReplace();
   const text = $('text').value;
   const at = $('text').selectionStart;
   const block = blockAt(text, at);
@@ -630,7 +636,10 @@ function writeSelected({ chars, range }) {
 function setKind(kind) {
   const text = $('text').value;
   const { start, end } = selection();
-  const lines = lineRange(text, lineAt(text, start), lineAt(text, end)).filter(({ blocks, raw }) => blocks.length && isPlain(blocks[0]) && (raw.trim() || start === end));
+  const chosen = lineRange(text, lineAt(text, start), lineAt(text, end));
+  // 次の段落の先頭まで選んだときは、選んだ文字のない、その段落を含めない。
+  if (chosen.length > 1 && end <= (chosen.at(-1).blocks[0]?.from ?? end)) chosen.pop();
+  const lines = chosen.filter(({ blocks, raw }) => blocks.length && isPlain(blocks[0]) && (raw.trim() || start === end));
   if (!lines.length) return;
   let [out, at, number] = ['', lines[0].from, 0];
   let shift = 0;
@@ -975,7 +984,7 @@ resetTyping();
 
 typing.addEventListener('compositionstart', () => {
   if (picked) return;
-  if (selection().start !== selection().end) erase();
+  eraseToReplace();
   const text = $('text').value;
   const at = $('text').selectionStart;
   const block = blockAt(text, at);
@@ -1000,6 +1009,7 @@ function showComposing() {
 typing.addEventListener('compositionend', () => {
   if (composing) showComposing();
   composing = null;
+  past.replacing = false;
   resetTyping();
   showSelection();
 });
@@ -1150,7 +1160,7 @@ function unfinishedAt() {
 // ---- 取り消し。「文章」の欄と紙面で同じ履歴を使う。
 
 const HISTORY = 200;
-const past = { texts: [], now: -1, time: 0, kind: null, during: null };
+const past = { texts: [], now: -1, time: 0, kind: null, during: null, replacing: false };
 
 /** 続けて打った文字は、まとめて一回で取り消す。 */
 function keepHistory() {
@@ -1160,10 +1170,10 @@ function keepHistory() {
   const { from, to, grown } = difference(texts[now] ?? '', text);
   const line = text.slice(from, to + grown).includes('\n');
   const kind = Math.abs(grown) > 4 || line ? null : grown < 0 ? 'remove' : 'add';
-  const joins = now > 0 && now === texts.length - 1 && (composing ? composing === past.during : kind && kind === past.kind && Date.now() - past.time < 1000);
+  const joins = now > 0 && now === texts.length - 1 && (past.replacing || (composing ? composing === past.during : kind && kind === past.kind && Date.now() - past.time < 1000));
   texts.splice(joins ? now : now + 1, Infinity, text);
   if (texts.length > HISTORY) texts.shift();
-  Object.assign(past, { now: texts.length - 1, time: Date.now(), kind, during: composing });
+  Object.assign(past, { now: texts.length - 1, time: Date.now(), kind, during: composing, replacing: false });
 }
 
 function travel(step) {

@@ -381,6 +381,25 @@ test('紙面の上で、段落の種類、太字、色、表を変える', async
   await page.selectOption('#page-color', '赤');
   await page.selectOption('#page-kind', 'h2');
   await expect(page.locator('#text')).toHaveValue(/\n## \[\*\*終わり。\*\*\]\{赤\}$/);
+  // 選んだ文字の置き換えは、一回で取り消せる。次の段落の先頭まで選んでも、その段落は変えない。
+  await page.fill('#text', 'あいう\nえお');
+  await settled(page);
+  await page.mouse.click(...await spotOf(page, 'い'));
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.type('か');
+  await expect(page.locator('#text')).toHaveValue('あかう\nえお');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('#text')).toHaveValue('あいう\nえお');
+  await settled(page);
+  await page.mouse.click(...await spotOf(page, 'あ'));
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowRight');
+  await page.selectOption('#page-kind', 'h2');
+  await expect(page.locator('#text')).toHaveValue('## あいう\nえお');
+
+  await page.fill('#text', MANUSCRIPT.replace('終わり。', '## [**終わり。**]{赤}'));
+  await settled(page);
+  await page.waitForTimeout(600);
+  await page.mouse.click(...await spotOf(page, '終わ'), { clickCount: 3 });
   await page.selectOption('#page-color', '黒');
   await page.click('#page-bold');
   await expect(page.locator('#text')).toHaveValue(/\n## 終わり。$/);
