@@ -1,15 +1,20 @@
 //! 紙面に置いた字形を PDF に書き出す。
 
+use std::num::NonZeroU32;
+
+use krilla::annotation::{Annotation, LinkAnnotation, Target};
 use krilla::color::rgb;
+use krilla::destination::XyzDestination;
 use krilla::geom::{PathBuilder, Point, Rect, Transform};
 use krilla::metadata::Metadata;
-use krilla::page::PageSettings;
+use krilla::outline::{Outline, OutlineNode};
+use krilla::page::{NumberingStyle, PageLabel, PageSettings};
 use krilla::paint::Fill;
 use krilla::surface::Surface;
 use krilla::text::{Font, GlyphId, KrillaGlyph};
 use krilla::{Data, Document};
 
-use crate::compose::{Composed, Placed};
+use crate::compose::{Composed, Landmark, Placed};
 use crate::picture::Pictures;
 use crate::text::{Faces, FACES};
 
@@ -84,6 +89,27 @@ fn draw(surface: &mut Surface<'_>, glyphs: &[Placed], font: &Font, vertical: boo
     }
 }
 
+fn destination(heading: &Landmark) -> XyzDestination {
+    XyzDestination::new(heading.page, Point::from_xy(0., heading.top))
+}
+
+/// 見出しから、PDF の画面の横に出るしおりを作る。
+fn outline(headings: &[Landmark]) -> Outline {
+    fn children(headings: &[Landmark], push: &mut dyn FnMut(OutlineNode)) {
+        let mut rest = headings;
+        while let Some((first, tail)) = rest.split_first() {
+            let inside = tail.iter().take_while(|h| h.depth > first.depth).count();
+            let mut node = OutlineNode::new(first.text.clone(), destination(first));
+            children(&tail[..inside], &mut |child| node.push_child(child));
+            push(node);
+            rest = &tail[inside..];
+        }
+    }
+    let mut outline = Outline::new();
+    children(headings, &mut |node| outline.push_child(node));
+    outline
+}
+
 pub fn write(
     composed: &Composed,
     faces: &Faces,
@@ -99,7 +125,15 @@ pub fn write(
     document.set_metadata(metadata);
     for content in &composed.pages {
         let settings = PageSettings::from_wh(composed.width, composed.height)
-            .ok_or("用紙の寸法が正しくありません。")?;
+            .ok_or("用紙の寸法が正しくありません。")?
+            .with_page_label(match content.number {
+                Some(number) => PageLabel::new(
+                    Some(NumberingStyle::Arabic),
+                    None,
+                    u32::try_from(number).ok().and_then(NonZeroU32::new),
+                ),
+                None => PageLabel::new(None, Some("表紙".into()), None),
+            });
         let mut page = document.start_page_with(settings);
         let mut surface = page.surface();
         for image in &content.images {
@@ -107,7 +141,11 @@ pub fn write(
                 picture.write(&mut surface, image.rect);
             }
         }
-        for &[x, y, width, height] in &content.rules {
+        for &([x, y, width, height], [red, green, blue]) in &content.rules {
+            surface.set_fill(Some(Fill {
+                paint: rgb::Color::new(red, green, blue).into(),
+                ..Fill::default()
+            }));
             if let Some(rect) = Rect::from_xywh(x, y, width, height) {
                 let mut path = PathBuilder::new();
                 path.push_rect(rect);
@@ -138,8 +176,17 @@ pub fn write(
             rest = next;
         }
         surface.finish();
+        for &([x, y, width, height], heading) in &content.links {
+            let target = composed.headings.get(heading).map(destination);
+            let rect = Rect::from_xywh(x, y, width, height);
+            if let (Some(rect), Some(target)) = (rect, target) {
+                let link = LinkAnnotation::new(rect, Target::Destination(target.into()));
+                page.add_annotation(Annotation::new_link(link, None));
+            }
+        }
         page.finish();
     }
+    document.set_outline(outline(&composed.headings));
     document
         .finish()
         .map_err(|error| format!("PDF を作れませんでした（{error:?}）。"))

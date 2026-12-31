@@ -35,8 +35,9 @@
         </select>
         <button data-list="bullet" type="button">箇条書き</button>
         <button data-list="number" type="button">番号付き</button>
-        <button id="add-image" type="button">画像を入れる</button>
-        <button id="add-table" type="button">表を入れる</button>
+        <button id="add-image" type="button">画像</button>
+        <button id="add-table" type="button">表</button>
+        <button id="add-break" type="button">改ページ</button>
         <input id="image-file" type="file" accept="image/*" multiple hidden>
       </div>
       <ul id="images" aria-label="画像"></ul>
@@ -54,6 +55,7 @@
           <dt><code>| 品名 | 数 |</code></dt><dd>表の行。二行目を <code>|---|--:|</code> にすると、一行目が見出しになる。<code>--:</code> は右ぞろえ、<code>:-:</code> は中央ぞろえ</dd>
           <dt><code>![説明](写真.jpg)</code></dt><dd>画像。<code>{width=60%}</code> を続けると、本文の幅に対する大きさを決める。一行に並べて書くと、横に並ぶ</dd>
           <dt><code>---</code></dt><dd>区切りの線</dd>
+          <dt><code>===</code></dt><dd>改ページ</dd>
         </dl>
         <p>改行ごとに一つの段落になり、空の行は無視します。縦書きでは、1〜2桁の半角数字を縦中横にします。</p>
       </details>
@@ -86,7 +88,37 @@
         <label>下の余白（mm）<input type="number" name="marginBottom" min="0" max="200" step="1"></label>
         <label>左右の余白（mm）<input type="number" name="marginSide" min="0" max="200" step="1"></label>
       </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>表紙と目次</legend>
+      <label class="check"><input type="checkbox" name="cover"> 表紙を付ける</label>
+      <div class="grid">
+        <label class="wide">題名<textarea name="title" rows="2" placeholder="空なら、文章の最初の見出し" aria-describedby="title-note"></textarea></label>
+        <label class="wide" data-cover hidden>副題<input type="text" name="subtitle"></label>
+        <label data-cover hidden>作成者<input type="text" name="author"></label>
+        <label data-cover hidden>日付<input type="text" name="date" placeholder="2027年1月15日"></label>
+      </div>
+      <p class="note" id="title-note">題名は、表紙、柱、PDF の名前に使います。改行は表紙にだけ出ます。</p>
+      <label class="check"><input type="checkbox" name="contents"> 目次を付ける</label>
+      <div class="grid" data-contents hidden>
+        <label>目次に載せる見出し
+          <select name="contentsDepth"><option value="1">章だけ</option><option value="2" selected>章と節</option><option value="3">すべて</option></select>
+        </label>
+      </div>
+      <label class="check"><input type="checkbox" name="chapterBreaks"> 章ごとに改ページする</label>
+    </fieldset>
+
+    <fieldset>
+      <legend>柱とページ番号</legend>
+      <div class="grid">
+        <label>柱（上の余白に入れる文字）
+          <select name="runningHead"><option value="none">なし</option><option value="title">題名</option><option value="chapter">章の見出し</option><option value="both">題名と章の見出し</option></select>
+        </label>
+        <label>とじしろ（mm）<input type="number" name="gutter" value="0" min="0" max="50" step="1"></label>
+      </div>
       <label class="check"><input type="checkbox" name="pageNumbers"> ページ番号を付ける</label>
+      <label class="check"><input type="checkbox" name="facing"> 見開きにする（両面印刷の冊子）</label>
     </fieldset>
 
     <fieldset>

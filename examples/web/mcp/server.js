@@ -19,7 +19,7 @@ const NOTATION = `原稿の記法:
 - 「- 項目」は箇条書き、「1. 項目」は番号付き。行の先頭に半角の空白を2つずつ加えると入れ子になる
 - 「漢字《かんじ》」はルビ。「｜ABC《エービーシー》」は ｜ から後ろにルビを付ける
 - 「《《強調》》」は傍点
-- 「---」だけの行は区切りの線
+- 「---」だけの行は区切りの線。「===」だけの行は改ページ
 - 「| 品名 | 数 |」のように両端を | で囲んだ行が続くと表。二行目を「|---|--:|」にすると一行目が見出しになる。--: は右ぞろえ、:-: は中央ぞろえ。数の列は右ぞろえにする。セルの中のルビには全角の ｜ を使う
 - 「![説明](画像の名前)」だけの行は画像。説明は画像の下に出る。「{width=60%}」を続けると、本文の幅に対する大きさを決める。一行に並べて書くと、横に並ぶ。画像は先に add_image で加え、返った名前を書く
 - リンク、引用、HTML、文の途中の画像は使えない`;
@@ -28,7 +28,8 @@ const INSTRUCTIONS = `日本語の縦書きと横書きの紙面を組み、PDF 
 1. list_templates でひな形を選び、create_document に原稿を渡す。
 2. 結果の issues を見て、update_document で直す。
 3. render_preview で紙面の画像を見て、見出し、余白、ページの終わり方を確かめる。気になる点を直し、もう一度見る。
-4. export_pdf で PDF を保存し、場所を伝える。
+4. 何ページもある資料では、設定の cover、contents、runningHead、chapterBreaks で表紙、目次、柱、章ごとの改ページを付ける。目次や表紙を原稿に手で書かない。作成者や日付は、利用者が伝えたものだけを入れる。
+5. export_pdf で PDF を保存し、場所を伝える。
 利用者が渡した原稿は、頼まれないかぎり言い換えたり削ったりせず、設定で整えてください。
 
 ${NOTATION}`;
@@ -36,6 +37,7 @@ ${NOTATION}`;
 const Layout = z.object({
   pages: z.number().describe('ページ数'),
   lastPageFill: z.number().describe('最後のページが埋まっている割合。0 から 1'),
+  headings: z.array(z.object({ text: z.string(), depth: z.number(), page: z.number() })).describe('題名を除いた見出しと、そのページ。depth は章を 0 とした深さ。page は render_preview に渡す番号で、紙面に出る番号とは表紙の分だけ違う'),
   issues: z.array(z.object({ kind: z.string(), page: z.number().optional(), text: z.string().optional(), message: z.string() })).describe('直すべき点。空なら問題は見つかっていない'),
 });
 

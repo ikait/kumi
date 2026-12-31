@@ -64,7 +64,8 @@ fn draw(
         }
     }
     let mut paint = Paint::default();
-    for &[x, y, width, height] in &content.rules {
+    for &([x, y, width, height], [red, green, blue]) in &content.rules {
+        paint.set_color_rgba8(red, green, blue, 255);
         if let Some(rect) = Rect::from_xywh(x, y, width, height) {
             image.fill_rect(rect, &paint, Transform::from_scale(scale, scale), None);
         }
@@ -97,6 +98,18 @@ fn issues(composed: &Composed, pictures: &Pictures) -> Vec<Value> {
         issues.push(json!({
             "kind": "missing_glyph", "text": text,
             "message": "書体に字形がなく、紙面に出ない文字です。別の文字に替えてください。",
+        }));
+    }
+    if composed.untitled_cover {
+        issues.push(json!({
+            "kind": "untitled_cover", "page": 1,
+            "message": "表紙に題名がありません。設定の title に題名を入れるか、原稿の最初に「# 題名」を書いてください。",
+        }));
+    }
+    if composed.empty_contents {
+        issues.push(json!({
+            "kind": "empty_contents",
+            "message": "見出しがないので、目次を付けていません。原稿に見出しを加えるか、目次の設定を外してください。",
         }));
     }
     for (index, page) in composed.pages.iter().enumerate() {
@@ -161,6 +174,9 @@ impl Engine {
         Ok(json!({
             "pages": composed.pages.len(),
             "lastPageFill": composed.pages.last().map(|page| (f64::from(page.fill) * 100.).round() / 100.),
+            "headings": composed.headings.iter().map(|heading| json!({
+                "text": heading.text, "depth": heading.depth, "page": heading.page + 1,
+            })).collect::<Vec<_>>(),
             "issues": issues(composed, &self.pictures),
         })
         .to_string())

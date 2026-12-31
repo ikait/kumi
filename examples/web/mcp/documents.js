@@ -27,13 +27,27 @@ const settingShape = {
   indent: z.boolean().describe('段落の先頭を一字下げる'),
   proportional: z.boolean().describe('かなの間を詰める'),
   hanging: z.boolean().describe('句読点を行末にぶら下げる'),
-  pageNumbers: z.boolean().describe('ページ番号を付ける'),
+  pageNumbers: z.boolean().describe('ページ番号を付ける。表紙には付かず、その次のページを 1 とする'),
+  title: z.string().max(200).describe('文書の題名。表紙、柱、PDF の題名になる。改行は表紙にだけ出る。空なら、原稿の最初の見出しを使う'),
+  cover: z.boolean().describe('表紙を付ける。原稿の最初の大見出しが題名と同じか、題名が空のときは、その見出しを本文から表紙に移す'),
+  subtitle: z.string().max(200).describe('表紙に置く副題'),
+  author: z.string().max(200).describe('表紙に置く作成者'),
+  date: z.string().max(100).describe('表紙に置く日付。書いたまま出る'),
+  contents: z.boolean().describe('目次を付ける。見出しから自動で作り、PDF では行を押すとそのページに移る'),
+  contentsDepth: z.int().min(1).max(3).describe('目次に載せる見出しの段階の数。1 は章だけ、2 は章と節'),
+  chapterBreaks: z.boolean().describe('章を新しいページから始める。章は、題名を除いていちばん大きい見出し'),
+  runningHead: z.enum(['none', 'title', 'chapter', 'both']).describe('柱（上の余白に繰り返す文字）。title は題名、chapter は章の見出し、both は両方'),
+  facing: z.boolean().describe('見開きにする。両面に印刷してとじる冊子に使う。柱とページ番号を外側に、とじしろを内側に置き、表紙の裏に白いページを入れる'),
+  gutter: z.number().min(0).max(50).describe('とじる側の余白に加える幅（mm）'),
 };
 export const Settings = z.strictObject(settingShape);
 /** 一部だけを変えるときの設定。 */
 export const SomeSettings = Settings.partial();
 
-const COMMON = { headingColor: '#000000', columns: 1, lineHeight: 1.75, justify: true, indent: true, proportional: false, hanging: false, pageNumbers: true };
+const PARTS = {
+  title: '', cover: false, subtitle: '', author: '', date: '', contents: false, contentsDepth: 2, chapterBreaks: false, runningHead: 'none', facing: false, gutter: 0,
+};
+const COMMON = { ...PARTS, headingColor: '#000000', columns: 1, lineHeight: 1.75, justify: true, indent: true, proportional: false, hanging: false, pageNumbers: true };
 export const TEMPLATES = {
   report: {
     title: '横書きの報告書（A4）',
@@ -58,7 +72,7 @@ export const Name = z.string().trim().min(1).max(60)
   .describe('文書の名前。保存するファイルの名前にもなる');
 
 // 後から加えた設定は、それより前に保存した文書では初めの値にする。
-const StoredSettings = z.preprocess((settings) => ({ headingColor: COMMON.headingColor, ...settings }), Settings);
+const StoredSettings = z.preprocess((settings) => ({ ...PARTS, headingColor: COMMON.headingColor, ...settings }), Settings);
 const Stored = z.object({ format: z.literal('pine-document'), version: z.literal(1), settings: StoredSettings, text: z.string(), pdfHash: z.string().nullable().default(null) });
 
 /** エンジンに渡す形にする。 */
