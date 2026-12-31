@@ -14,6 +14,7 @@
   <div class="actions">
       <!-- Firefox が、再読み込みの前の押せる状態を復元しないようにする。 -->
     <button autocomplete="off" id="print" type="button" disabled>印刷</button>
+    <button autocomplete="off" id="press-open" type="button" disabled>入稿用 PDF</button>
     <button autocomplete="off" id="save" type="button" class="primary" disabled>PDF を保存</button>
   </div>
 </header>
@@ -257,19 +258,41 @@
   <div id="chart-grid" role="group" aria-label="グラフの数値"></div>
   <p class="note">表計算ソフトで選んだ範囲を、そのまま貼り付けられます。</p>
   <p id="chart-note" role="status" hidden></p>
-  <div class="chart-foot">
+  <div class="dialog-foot">
     <button data-grow="row" type="button">項目を足す</button>
     <button data-grow="column" type="button">系列を足す</button>
     <button id="chart-close" type="button" class="primary">閉じる</button>
   </div>
 </dialog>
+<dialog id="press" aria-labelledby="press-title">
+  <h2 id="press-title">入稿用の PDF</h2>
+  <p class="note">印刷所に渡す PDF を、PDF/X-4 の形式で作ります。色は CMYK に変わるので、画面より少しくすんで見えます。</p>
+  <label>紙と印刷の条件
+    <select id="press-profile"></select>
+  </label>
+  <input id="press-file" type="file" accept=".icc,.icm" aria-label="色の定義ファイル" hidden>
+  <div class="press-row">
+    <label class="check"><input id="press-marks" type="checkbox"> トンボを付ける</label>
+    <label>塗り足し <input id="press-bleed" type="number" min="0" max="20" step="0.5"> mm</label>
+  </div>
+  <p class="note">端に届く写真と色は、塗り足しの分だけ自動で外側に広げます。印刷所の指定があれば、それに合わせてください。</p>
+  <p id="press-size"></p>
+  <ul id="press-issues" aria-label="入稿の前に確かめること"></ul>
+  <p id="press-note" role="alert" hidden></p>
+  <div class="dialog-foot">
+    <button id="press-close" type="button">閉じる</button>
+    <button id="press-save" type="button" class="primary">入稿用の PDF を保存</button>
+  </div>
+</dialog>
 <!-- 値を data: の URL に替えると、一つの HTML ファイルとして配れる。 -->
 <script type="application/json" id="assets">
 {"worker": "worker.js", "engine": "engine.wasm", "booklet": "samples/booklet.txt", "report": "samples/report.txt",
+ "profile": "JapanColor2011Coated.icc",
  "fonts": ["fonts/NotoSerifJP-Regular.otf", "fonts/NotoSerifJP-Bold.otf", "fonts/NotoSansJP-Regular.otf", "fonts/NotoSansJP-Bold.otf"]}
 </script>
 <script src="look.js"></script>
 <script src="app.js"></script>
 <script src="edit.js"></script>
+<script src="press.js"></script>
 </body>
 </html>

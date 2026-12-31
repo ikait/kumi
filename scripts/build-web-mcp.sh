@@ -19,8 +19,9 @@ RUSTFLAGS="--remap-path-prefix=$PWD=/kumi --remap-path-prefix=${CARGO_HOME:-$HOM
 rm -rf "$out" dist/kumi.mcpb
 mkdir -p "$out/fonts"
 cp "$cache"/*.otf "$out/fonts/"
-cp "$cache/OFL.txt" "$source/manifest.json" "$out/"
+cp "$cache/OFL.txt" "$source/manifest.json" examples/web/profiles/JapanColor2011Coated.icc "$out/"
 cp "target/web/$target/release/kumi_web_engine.wasm" "$out/engine.wasm"
 python3 examples/web/notices.py "$target" --features agent > "$out/NOTICE.txt"
+cat examples/web/profiles/NOTICE.txt >> "$out/NOTICE.txt"
 node "$source/bundle.js" "$out"
 "$source/node_modules/.bin/mcpb" pack "$out" dist/kumi.mcpb

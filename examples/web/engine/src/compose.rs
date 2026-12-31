@@ -260,7 +260,7 @@ impl Shape {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Page {
     pub glyphs: Vec<Placed>,
     /// 塗りつぶす線。左、上、幅、高さと、色。

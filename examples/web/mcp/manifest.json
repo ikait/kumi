@@ -25,7 +25,8 @@
     { "name": "update_document", "description": "原稿か設定を直す" },
     { "name": "add_image", "description": "文書に画像を加える" },
     { "name": "render_preview", "description": "紙面を画像で見る" },
-    { "name": "export_pdf", "description": "PDF を保存する" }
+    { "name": "export_pdf", "description": "PDF を保存する" },
+    { "name": "export_press_pdf", "description": "印刷所に渡す入稿用の PDF を保存する" }
   ],
   "compatibility": { "platforms": ["darwin", "win32", "linux"], "runtimes": { "node": ">=20" } },
   "user_config": {

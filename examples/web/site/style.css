@@ -157,8 +157,8 @@ textarea.dropping { outline: 2px dashed var(--accent); outline-offset: -4px; }
   body:has(#page-tools.active) header { position: static; }
   #page-tools input, #page-tools select { font-size: 16px; }
 }
-#chart { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 18px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); }
-#chart::backdrop { background: #0003; }
+dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 18px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); }
+dialog::backdrop { background: #0003; }
 .chart-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; }
 .chart-head select, .chart-head input { display: block; width: 100%; height: 40px; margin-top: 2px; padding: 0 10px; font-size: 15px; }
 #chart-grid { max-height: 46dvh; margin-top: 14px; overflow: auto; }
@@ -171,8 +171,8 @@ textarea.dropping { outline: 2px dashed var(--accent); outline-offset: -4px; }
 #chart-grid button { min-height: 32px; padding: 0 9px; border: 0; background: none; color: var(--quiet); }
 #chart .note { margin: 10px 0 0; }
 #chart-note { margin: 10px 0 0; color: var(--warn); font-size: 13px; white-space: pre-line; }
-.chart-foot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-.chart-foot .primary { margin-left: auto; }
+.dialog-foot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.dialog-foot .primary { margin-left: auto; }
 #chart-width { width: 64px; }
 @media (min-width: 1100px) {
   #chart { width: 384px; margin-left: 8px; box-shadow: 0 8px 32px #0004; }
@@ -182,4 +182,18 @@ textarea.dropping { outline: 2px dashed var(--accent); outline-offset: -4px; }
   #chart input, #chart select { font-size: 16px; }
   #chart { margin-top: auto; margin-bottom: 12px; }
   #chart::backdrop { background: none; }
+}
+#press h2 { margin: 0; font-size: 17px; }
+#press .note { margin: 6px 0 12px; }
+#press-profile { display: block; width: 100%; height: 40px; margin-top: 2px; padding: 0 10px; font-size: 15px; }
+.press-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; margin-top: 12px; }
+.press-row label { font-size: 14px; }
+#press-bleed { width: 72px; height: 36px; padding: 0 8px; text-align: right; }
+#press-size { margin: 0; font-size: 14px; }
+#press-issues { max-height: 30dvh; margin: 8px 0 0; padding: 0; overflow: auto; list-style: none; font-size: 13px; }
+#press-issues li { display: flex; gap: 10px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--line); }
+#press-issues button { flex: none; min-height: 28px; padding: 0 8px; font-size: 12px; }
+#press-note { margin: 10px 0 0; color: var(--warn); font-size: 13px; }
+@media (max-width: 800px) {
+  #press input, #press select { font-size: 16px; }
 }
