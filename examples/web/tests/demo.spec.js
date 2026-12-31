@@ -1044,6 +1044,8 @@ test('入稿用の PDF を、塗り足しとトンボを付けて CMYK で保存
   const problems = await ready(page);
   const [name, buffer] = ['photo.png', await picture(page, 'image/png')];
   await page.setInputFiles('#image-file', { name, mimeType: 'image/png', buffer });
+  // 画像の読み込みは後で終わる。原稿に入るのを待ってから、文章を入れ替える。
+  await expect(page.locator('#text')).toHaveValue(/photo\.png/);
   await page.fill('#text', `![](${name}){全面 page=1}\n${'===\n本文\n'.repeat(5)}`);
   await settled(page);
   const saved = async () => {
