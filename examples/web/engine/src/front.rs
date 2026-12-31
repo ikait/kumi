@@ -74,6 +74,65 @@ fn colored(html: &str, [red, green, blue]: [u8; 3]) -> String {
     format!("{open}{html}</span>")
 }
 
+/// 仮名から漢字やカタカナに変わるところと、空白や読点の後を言葉の切れ目とみなし、
+/// 長さのそろう `lines` 行に分ける。`room` は一行の文字の数。書式や読みのある題名は分けない。
+fn phrases(text: &str, lines: usize, room: f32) -> Option<String> {
+    let chars: Vec<char> = text.chars().collect();
+    if text.contains(['<', '&']) || chars.len() > 200 {
+        return None;
+    }
+    let kana = |c: char| matches!(c, 'ぁ'..='ゖ');
+    let after = |c: char| matches!(c, '、' | '。' | '　' | ' ' | '：' | '・' | '」' | '）');
+    let mut breaks = vec![0];
+    breaks.extend((1..chars.len()).filter(|&at| {
+        let (before, next) = (chars[at - 1], chars[at]);
+        !kana(next)
+            && !after(next)
+            && !matches!(next, 'ー' | '？' | '！' | '々')
+            && (kana(before) && !matches!(before, 'お' | 'ご') || after(before))
+    }));
+    breaks.push(chars.len());
+    let width = |from: usize, to: usize| -> f32 {
+        let widths = chars[from..to]
+            .iter()
+            .map(|c| if c.is_ascii() { 0.6 } else { 1. });
+        widths.sum()
+    };
+    // `best[i]` は、`breaks[i]` までを決まった行数に分けたときの、行の長さの二乗の和と、行の始まり。
+    let mut best: Vec<Option<(f32, Vec<usize>)>> = vec![None; breaks.len()];
+    best[0] = Some((0., vec![]));
+    for _ in 0..lines {
+        let mut next = vec![None; breaks.len()];
+        for end in 1..breaks.len() {
+            for start in 0..end {
+                let Some((cost, starts)) = &best[start] else {
+                    continue;
+                };
+                let length = width(breaks[start], breaks[end]);
+                let cost = cost + length * length;
+                let better = next[end]
+                    .as_ref()
+                    .is_none_or(|(known, _): &(f32, Vec<usize>)| cost < *known);
+                if length <= room && better {
+                    let mut starts = starts.clone();
+                    starts.push(breaks[start]);
+                    next[end] = Some((cost, starts));
+                }
+            }
+        }
+        best = next;
+    }
+    let (_, starts) = best.pop()??;
+    let ends = starts.iter().skip(1).copied().chain([chars.len()]);
+    let lines: Vec<String> = starts
+        .iter()
+        .zip(ends)
+        .map(|(&start, end)| chars[start..end].iter().collect::<String>())
+        .collect();
+    let lines: Vec<_> = lines.iter().map(|line| line.trim()).collect();
+    Some(lines.join("</p><p>"))
+}
+
 /// 題名を紙面に合う大きさで組む。二行以上になるときは、行の長さをそろえる。
 fn cover_title(
     html: &str,
@@ -87,7 +146,11 @@ fn cover_title(
         align: Align::Start,
     };
     let mut size = (length / 15.).clamp(16., 48.);
-    let set = |along: f32| piece(html, look, along, options, faces);
+    let color = accent(options);
+    let set = |along: f32| {
+        let html = colored(html, color);
+        piece(&html, look, along, options, faces)
+    };
     let mut title = set(length * BODY / size)?;
     while title.across * size / BODY > room && size > 8. {
         size *= 0.9;
@@ -95,6 +158,12 @@ fn cover_title(
     }
     let lines = title.across / (LINE * BODY);
     if lines > 1.5 && !html.contains("</p><p>") {
+        // 言葉の切れ目で分けられるときは、分ける。
+        if let Some(html) = phrases(html, lines.round() as usize, length / size) {
+            let html = colored(&html, color);
+            let along = length * BODY / size;
+            return Ok((piece(&html, look, along, options, faces)?, size / BODY));
+        }
         let (mut low, mut high) = (0., length * BODY / size);
         for _ in 0..8 {
             let middle = (low + high) / 2.;
@@ -132,7 +201,7 @@ pub(crate) fn cover(
         paper.top + paper.inner_height * 0.24
     };
     if !title.is_empty() {
-        let (piece, scale) = cover_title(&colored(title, color), length, room, options, faces)?;
+        let (piece, scale) = cover_title(title, length, room, options, faces)?;
         let em = BODY * scale;
         let bar = if vertical {
             [at + em * 0.7, paper.top, 3., em * 2.]
@@ -434,27 +503,27 @@ impl Sheet<'_> {
     }
 }
 
-/// `page` に出る章。そのページで始まる章がなければ、前から続く章とする。二つ目の値は、そのページで始まるか。
-pub(crate) fn chapter(headings: &[Landmark], page: usize) -> Option<(&str, bool)> {
+/// `page` の最初の行が属する章。章がページの最初から始まるときは、すぐ下に見出しがあるので None とする。
+pub(crate) fn chapter(headings: &[Landmark], page: usize) -> Option<&str> {
     let mut chapters = headings.iter().filter(|heading| heading.depth == 0);
-    let starts = chapters.clone().find(|heading| heading.page == page);
-    if let Some(heading) = starts {
-        return Some((&heading.text, true));
+    if chapters
+        .clone()
+        .any(|heading| heading.page == page && heading.leads)
+    {
+        return None;
     }
     let before = chapters.rfind(|heading| heading.page < page)?;
-    Some((&before.text, false))
+    Some(&before.text)
 }
 
 pub(crate) fn running_head(
     sheet: &mut Sheet,
     title: Option<&str>,
-    chapter: Option<(&str, bool)>,
+    chapter: Option<&str>,
     number: usize,
     options: &Options,
     paper: &Paper,
 ) {
-    // 章が始まるページでは、すぐ下に見出しがあるので繰り返さない。
-    let chapter = chapter.filter(|(_, starts)| !starts).map(|(text, _)| text);
     let outside_right = paper.bound_left(number);
     let right_page = outside_right;
     let (at_left, at_right) = match (options.running_head, options.facing) {
@@ -514,4 +583,27 @@ pub(crate) fn page_number(sheet: &mut Sheet, number: usize, options: &Options, p
     };
     let y = paper.height - options.margin_bottom * POINTS_PER_MM / 2. + BASELINE * size;
     sheet.label(face, &text, x, y, size, [0; 3]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn titles_break_between_words() {
+        let split = |text: &str, lines, room| {
+            phrases(text, lines, room).map(|text| text.replace("</p><p>", "/"))
+        };
+        assert_eq!(
+            split("市民図書館の夜間開館に関する提案", 2, 15.).as_deref(),
+            Some("市民図書館の/夜間開館に関する提案")
+        );
+        assert_eq!(
+            split("2026年度　来館者のアンケートの結果", 2, 15.).as_deref(),
+            Some("2026年度　来館者の/アンケートの結果")
+        );
+        // 切れ目がないか、行に収まらないときは分けない。
+        assert_eq!(split("市民図書館夜間開館計画書案", 2, 10.), None);
+        assert_eq!(split("市民図書館の夜間開館に関する提案", 2, 8.), None);
+    }
 }

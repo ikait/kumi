@@ -501,3 +501,22 @@ fn pdf_has_bookmarks_and_links() {
         assert!(has(mark), "{}", String::from_utf8_lossy(mark));
     }
 }
+
+/// 柱の章は、ページの最初の行が属する章にする。
+#[test]
+fn running_heads_follow_the_first_line() {
+    let lines = |count: usize| "本文。\n".repeat(count);
+    let text = format!("# 甲\n{}# 乙\n{}", lines(40), lines(40));
+    let composed = pages_with(
+        &text,
+        json!({ "vertical": false, "runningHead": "chapter", "title": "題" }),
+    );
+    let page = composed.headings[1].page;
+    assert!(page > 0 && !composed.headings[1].leads && composed.pages.len() > page + 1);
+    let head = |index: usize| -> String {
+        let glyphs = composed.pages[index].glyphs.iter();
+        let heads = glyphs.filter(|glyph| glyph.y < 40.);
+        heads.map(|glyph| glyph.text.as_str()).collect()
+    };
+    assert_eq!([head(0), head(page), head(page + 1)], ["", "甲", "乙"]);
+}

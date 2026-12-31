@@ -172,6 +172,8 @@ pub struct Landmark {
     /// 0 から数えたページと、紙面の上から見出しまでの距離。
     pub page: usize,
     pub top: f32,
+    /// ページの最初にある。
+    pub leads: bool,
 }
 
 #[derive(Debug)]
@@ -875,13 +877,14 @@ pub fn compose(options: &Options, faces: &Faces, pictures: &Pictures) -> Result<
     for section in &document.sections {
         let first = before + body.len() + 1;
         let (pages, places) = flow.section(section, first, &mut missing)?;
-        for (heading, (page, top)) in section.headings.iter().zip(places) {
+        for (heading, (page, top, leads)) in section.headings.iter().zip(places) {
             if let Some(depth) = heading.depth {
                 found.push(Landmark {
                     text: heading.text.clone(),
                     depth,
                     page: unnumbered + first - 1 + page,
                     top,
+                    leads,
                 });
             }
         }
@@ -924,7 +927,7 @@ pub fn compose(options: &Options, faces: &Faces, pictures: &Pictures) -> Result<
 }
 
 impl Flow<'_> {
-    /// 一つの区切りを組み、ページと、見出しごとのページと上からの距離を返す。
+    /// 一つの区切りを組み、ページと、見出しごとのページ、上からの距離、ページの最初にあるかを返す。
     /// `first` は、最初のページの番号。
     #[allow(clippy::type_complexity)]
     fn section(
@@ -932,7 +935,7 @@ impl Flow<'_> {
         section: &Section,
         first: usize,
         missing: &mut std::collections::BTreeSet<char>,
-    ) -> Result<(Vec<Page>, Vec<(usize, f32)>), String> {
+    ) -> Result<(Vec<Page>, Vec<(usize, f32, bool)>), String> {
         let &Self {
             options,
             faces,
@@ -994,7 +997,7 @@ impl Flow<'_> {
                 .is_some_and(|range| range.contains(&at))
                 .then_some(next)
         };
-        let mut places: Vec<Option<(usize, f32)>> = vec![None; titles.len()];
+        let mut places: Vec<Option<(usize, f32, bool)>> = vec![None; titles.len()];
         let mut pages = vec![];
         for (number, columns_of_page) in chapter.pages.chunks(options.columns).enumerate() {
             let left = paper.left(first + number);
@@ -1060,7 +1063,11 @@ impl Flow<'_> {
                         let title = title_of(item);
                         if let Some(place) = title.and_then(|title| places.get_mut(title)) {
                             let top = sheet.origin.1 + rect.origin.y * scale;
-                            place.get_or_insert((number, (top - options.font_size).max(0.)));
+                            let page = &sheet.page;
+                            let leads = page.glyphs.is_empty()
+                                && page.images.is_empty()
+                                && page.rules.is_empty();
+                            place.get_or_insert((number, (top - options.font_size).max(0.), leads));
                         }
                         heading = title.map(|_| heading.unwrap_or_default() + text);
                     }
