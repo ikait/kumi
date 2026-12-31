@@ -3,9 +3,9 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ANDROID_DIR="${ROOT_DIR}/examples/native/android"
-PACKAGE="dev.pine.sample"
-ACTIVITY="dev.pine.sample/.PineNativeDemoActivity"
-FIXED_RESULT="files/pine-profile-result.json"
+PACKAGE="dev.kumi.sample"
+ACTIVITY="dev.kumi.sample/.KumiNativeDemoActivity"
+FIXED_RESULT="files/kumi-profile-result.json"
 PROFILE=""
 WARMUP_MS="2000"
 MEASURE_MS="10000"
@@ -13,7 +13,7 @@ SCROLL_SPEED="600"
 ACCESSIBILITY_CADENCE_MS="250"
 SERIAL="${ANDROID_SERIAL:-}"
 HARNESS_VERSION="1"
-ADB_TIMEOUT_SECONDS="${PINE_ADB_TIMEOUT_SECONDS:-10}"
+ADB_TIMEOUT_SECONDS="${KUMI_ADB_TIMEOUT_SECONDS:-10}"
 LOGCAT_PID=""
 LOCK_FILE=""
 LOCK_TOKEN=""
@@ -71,8 +71,8 @@ PY
 cleanup() {
   local status=$?
   trap - EXIT INT TERM
-  if [[ "${PINE_NATIVE_PROFILE_LOCK_HELD}" -eq 1 ]] && \
-      ! pine_assert_native_profile_lock_held; then
+  if [[ "${KUMI_NATIVE_PROFILE_LOCK_HELD}" -eq 1 ]] && \
+      ! kumi_assert_native_profile_lock_held; then
     [[ ${status} -ne 0 ]] || status=1
   fi
   if [[ -n "${LOGCAT_PID}" ]]; then
@@ -86,7 +86,7 @@ cleanup() {
   if [[ -n "${RESULT_PATH}" ]]; then
     rm -f "${RESULT_PATH}.partial" "${RESULT_PATH}.log.partial" "${RESULT_PATH}.pidof.partial"
   fi
-  [[ -z "${LOCK_TOKEN}" ]] || pine_release_native_profile_lock "${LOCK_TOKEN}"
+  [[ -z "${LOCK_TOKEN}" ]] || kumi_release_native_profile_lock "${LOCK_TOKEN}"
   exit "${status}"
 }
 
@@ -144,10 +144,10 @@ fi
 }
 ADB=(adb -s "${SERIAL}")
 LOCK_KEY="$(printf '%s-%s' "${SERIAL}" "${PACKAGE}" | tr -c 'A-Za-z0-9_.-' '_')"
-LOCK_ROOT="${PINE_NATIVE_PROFILE_LOCK_ROOT:-${TMPDIR:-/tmp}/pine-native-profile-locks-${EUID}}"
+LOCK_ROOT="${KUMI_NATIVE_PROFILE_LOCK_ROOT:-${TMPDIR:-/tmp}/kumi-native-profile-locks-${EUID}}"
 LOCK_FILE="${LOCK_ROOT}/android-${LOCK_KEY}.lock"
 LOCK_TOKEN="$$-$(python3 -c 'import uuid; print(uuid.uuid4())')"
-if pine_acquire_native_profile_lock \
+if kumi_acquire_native_profile_lock \
     "${LOCK_FILE}" "${LOCK_TOKEN}" "${SERIAL}/${PACKAGE}"; then
   :
 else
@@ -217,35 +217,35 @@ rm -f "${RESULT_PATH}" "${RESULT_PATH}.partial" "${RESULT_PATH}.log.partial"
 "${GRADLE_BIN}" \
   -p "${ANDROID_DIR}" \
   :app:assembleProfileDebug \
-  "-PpineFfiLibDir=${ROOT_DIR}/dist/android/jniLibs" \
-  "-PpineGitRevision=${GIT_REVISION}" \
-  "-PpineGitTreeState=${GIT_TREE_STATE}" \
-  "-PpineFixtureSha256=${FIXTURE_SHA}" \
-  "-PpineProfileHarnessVersion=${HARNESS_VERSION}"
+  "-PkumiFfiLibDir=${ROOT_DIR}/dist/android/jniLibs" \
+  "-PkumiGitRevision=${GIT_REVISION}" \
+  "-PkumiGitTreeState=${GIT_TREE_STATE}" \
+  "-PkumiFixtureSha256=${FIXTURE_SHA}" \
+  "-PkumiProfileHarnessVersion=${HARNESS_VERSION}"
 
 verify_build_provenance
 
 APK="${ANDROID_DIR}/app/build/outputs/apk/profile/debug/app-profile-debug.apk"
 [[ -f "${APK}" ]] || { echo "profile APK was not produced" >&2; exit 1; }
 verify_build_provenance
-pine_assert_native_profile_lock_held
+kumi_assert_native_profile_lock_held
 APP_OWNED=1
 run_bounded "${ADB_TIMEOUT_SECONDS}" "${ADB[@]}" shell am force-stop "${PACKAGE}"
 run_bounded "${ADB_TIMEOUT_SECONDS}" "${ADB[@]}" install -r "${APK}" >/dev/null
 run_bounded "${ADB_TIMEOUT_SECONDS}" "${ADB[@]}" logcat -c
 run_bounded "${ADB_TIMEOUT_SECONDS}" "${ADB[@]}" shell run-as "${PACKAGE}" rm -f "${FIXED_RESULT}"
-pine_assert_native_profile_lock_held
+kumi_assert_native_profile_lock_held
 run_bounded "${ADB_TIMEOUT_SECONDS}" "${ADB[@]}" shell am start -W -n "${ACTIVITY}" \
-  --es dev.pine.sample.PROFILE "${PROFILE}" \
-  --es dev.pine.sample.RUN_ID "${RUN_ID}" \
-  --es dev.pine.sample.WARMUP_MS "${WARMUP_MS}" \
-  --es dev.pine.sample.MEASURE_MS "${MEASURE_MS}" \
-  --es dev.pine.sample.SCROLL_SPEED "${SCROLL_SPEED}" \
-  --es dev.pine.sample.ACCESSIBILITY_CADENCE_MS "${ACCESSIBILITY_CADENCE_MS}" >/dev/null
+  --es dev.kumi.sample.PROFILE "${PROFILE}" \
+  --es dev.kumi.sample.RUN_ID "${RUN_ID}" \
+  --es dev.kumi.sample.WARMUP_MS "${WARMUP_MS}" \
+  --es dev.kumi.sample.MEASURE_MS "${MEASURE_MS}" \
+  --es dev.kumi.sample.SCROLL_SPEED "${SCROLL_SPEED}" \
+  --es dev.kumi.sample.ACCESSIBILITY_CADENCE_MS "${ACCESSIBILITY_CADENCE_MS}" >/dev/null
 
-pine_assert_native_profile_lock_held
+kumi_assert_native_profile_lock_held
 COLLECTION_TIMEOUT_SECONDS=$(( (WARMUP_MS + MEASURE_MS) / 1000 + 20 ))
-run_bounded "${COLLECTION_TIMEOUT_SECONDS}" "${ADB[@]}" logcat -v raw -s PineNativeProfile:I \
+run_bounded "${COLLECTION_TIMEOUT_SECONDS}" "${ADB[@]}" logcat -v raw -s KumiNativeProfile:I \
   >"${RESULT_PATH}.log.partial" 2>/dev/null &
 LOGCAT_PID=$!
 
@@ -256,7 +256,7 @@ PROCESS_CHECK_FAILED=0
 PROCESS_CHECK_STATUS=0
 DEADLINE=$(( $(date +%s) + COLLECTION_TIMEOUT_SECONDS ))
 while [[ $(date +%s) -lt ${DEADLINE} ]]; do
-  MARKER="$(grep -E '^PINE_PROFILE_RESULT runId=[^ ]+ profile=[^ ]+ status=(passed|failed) errorStage=[^ ]+ path=[^ ]+$' \
+  MARKER="$(grep -E '^KUMI_PROFILE_RESULT runId=[^ ]+ profile=[^ ]+ status=(passed|failed) errorStage=[^ ]+ path=[^ ]+$' \
       "${RESULT_PATH}.log.partial" 2>/dev/null \
     | tail -1 || true)"
   [[ -n "${MARKER}" ]] && break
@@ -331,7 +331,7 @@ COPY_SUCCEEDED=1
 [[ ${COPY_FAILED} -ne 0 ]] && COPY_SUCCEEDED=0
 if [[ ${COPY_SUCCEEDED} -eq 1 && -f "${RESULT_PATH}" ]]; then
   read -r FAILURE FAILURE_EXIT _ < <(
-    PINE_NATIVE_PROFILE_PROCESS_EXIT_STATUS="${COLLECTED_PROCESS_EXIT_STATUS}" resolve_collector_outcome \
+    KUMI_NATIVE_PROFILE_PROCESS_EXIT_STATUS="${COLLECTED_PROCESS_EXIT_STATUS}" resolve_collector_outcome \
       --timed-out "${TIMED_OUT}" \
       --marker-present "${MARKER_PRESENT}" \
       --marker-status "${MARKER_STATUS:-missing}" \
@@ -351,11 +351,11 @@ if [[ ${COPY_SUCCEEDED} -eq 1 && -f "${RESULT_PATH}" ]]; then
       --marker-profile "${MARKER_PROFILE}" \
       --marker-error-stage "${MARKER_STAGE}" \
       --marker-path "${MARKER_PATH}" \
-      --expected-marker-path pine-profile-result.json
+      --expected-marker-path kumi-profile-result.json
   )
 else
   read -r FAILURE FAILURE_EXIT _ < <(
-    PINE_NATIVE_PROFILE_PROCESS_EXIT_STATUS="${COLLECTED_PROCESS_EXIT_STATUS}" resolve_collector_outcome \
+    KUMI_NATIVE_PROFILE_PROCESS_EXIT_STATUS="${COLLECTED_PROCESS_EXIT_STATUS}" resolve_collector_outcome \
       --timed-out "${TIMED_OUT}" \
       --marker-present "${MARKER_PRESENT}" \
       --marker-status "${MARKER_STATUS:-missing}" \
@@ -368,5 +368,5 @@ if [[ "${FAILURE}" != "success" ]]; then
   exit "${FAILURE_EXIT}"
 fi
 
-pine_assert_native_profile_lock_held
+kumi_assert_native_profile_lock_held
 printf 'RESULT_PATH=%s\n' "${RESULT_PATH}"

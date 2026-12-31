@@ -5,9 +5,9 @@
         </shape>
     </background>
     <foreground>
-        <inset android:drawable="@drawable/ic_pine_art" android:inset="16.67%"/>
+        <inset android:drawable="@drawable/ic_kumi_art" android:inset="16.67%"/>
     </foreground>
     <monochrome>
-        <inset android:drawable="@drawable/ic_pine_mono" android:inset="16.67%"/>
+        <inset android:drawable="@drawable/ic_kumi_mono" android:inset="16.67%"/>
     </monochrome>
 </adaptive-icon>

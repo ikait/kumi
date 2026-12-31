@@ -1,5 +1,5 @@
 {
-  "format": "pine-template",
+  "format": "kumi-template",
   "version": 1,
   "name": "会社の報告書",
   "settings": {
@@ -22,7 +22,7 @@
     "facing": false,
     "bodyFont": "Noto Serif JP",
     "headingFont": "gothic",
-    "latinFont": "松の検査",
+    "latinFont": "組みの検査",
     "fontSize": 10.5,
     "lineHeight": 1.75,
     "justify": true,

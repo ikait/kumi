@@ -1,4 +1,4 @@
-import Pine
+import Kumi
 import UIKit
 
 typealias StyleValues = [String: String]
@@ -60,11 +60,11 @@ struct ReadingStyle: Decodable {
     func fontSize(_ values: StyleValues, traits: UITraitCollection = .current) -> CGFloat {
         let values = normalized(values)
         let size = Double(values["font-size"]!)!
-        let scale = values["system-text-size"] == "on" ? PineTextStyle.systemTextScale(fontSize: size, for: traits) : 1
+        let scale = values["system-text-size"] == "on" ? KumiTextStyle.systemTextScale(fontSize: size, for: traits) : 1
         return CGFloat(size * scale)
     }
 
-    func style(_ values: StyleValues, extent: Double, traits: UITraitCollection = .current) -> PineTextStyle {
+    func style(_ values: StyleValues, extent: Double, traits: UITraitCollection = .current) -> KumiTextStyle {
         var css = normalized(values)
         func number(_ key: String) -> Double { Double(css[key]!)! }
         let weight = number("font-weight")
@@ -73,13 +73,13 @@ struct ReadingStyle: Decodable {
         case "sans-serif": css["font-family"] = "HiraginoSans-W" + (weight >= 700 ? "6" : weight < 400 ? "2" : "3")
         default: css.removeValue(forKey: "font-family")
         }
-        var style = PineTextStyle()
+        var style = KumiTextStyle()
         style.followsSystemTextSize = css.removeValue(forKey: "system-text-size") == "on"
         // 行送りは画面に整数行入る値に寄せ、ルビが本文と重ならない幅を残す。
         let size = Double(fontSize(values, traits: traits))
         // 別スレッドで測るページの寸法と表示を一致させるため、ここで倍率を決める。
         style = style.resolvingSystemTextSize(for: traits)
-        let minimum = max(1.5, 1 + number("--pine-ruby-scale") + number("--pine-ruby-gap") + 1 / 16)
+        let minimum = max(1.5, 1 + number("--kumi-ruby-scale") + number("--kumi-ruby-gap") + 1 / 16)
         let lines = max(1, (extent / size / max(minimum, number("line-height"))).rounded())
         let pitch = min(2.5, max(minimum, extent / lines / size))
         style.lineHeight = pitch

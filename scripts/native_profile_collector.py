@@ -60,7 +60,7 @@ class ResultExpectations(NamedTuple):
 
 def _load_validator():
     path = pathlib.Path(__file__).with_name("validate-native-profile.py")
-    spec = importlib.util.spec_from_file_location("pine_native_profile_validator", path)
+    spec = importlib.util.spec_from_file_location("kumi_native_profile_validator", path)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"could not load native profile validator: {path}")
     module = importlib.util.module_from_spec(spec)
@@ -233,7 +233,7 @@ def _result_expectations(args):
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    process_status = os.environ.get("PINE_NATIVE_PROFILE_PROCESS_EXIT_STATUS")
+    process_status = os.environ.get("KUMI_NATIVE_PROFILE_PROCESS_EXIT_STATUS")
     parser.add_argument(
         "--process-exit-status",
         type=int,

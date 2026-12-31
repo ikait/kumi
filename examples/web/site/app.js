@@ -3,7 +3,7 @@
 const $ = (id) => document.getElementById(id);
 const form = $('settings');
 const assets = JSON.parse($('assets').textContent);
-const STORE = 'pine-web-demo';
+const STORE = 'kumi-web-demo';
 const CSS_PIXELS_PER_POINT = 96 / 72;
 
 const COMMON = { headingColor: '#000000', textColor: '#000000', accentColor: '#000000', filledHeader: false, latin: 'same', columns: '1', headings: 'same', lineHeight: '1.75', justify: true, indent: true, proportional: false, hanging: false, pageNumbers: true, width: '148', height: '210' };
@@ -341,7 +341,7 @@ async function openTemplate(file) {
   try {
     template = JSON.parse(await file.text());
   } catch {}
-  if (template?.format !== 'pine-template' || template.version !== 1 || typeof template.settings !== 'object' || !template.settings) {
+  if (template?.format !== 'kumi-template' || template.version !== 1 || typeof template.settings !== 'object' || !template.settings) {
     return showWarning(`「${file.name}」は、ひな形のファイルではありません。`);
   }
   const base = typeof template.name === 'string' && TEMPLATE_NAME.test(template.name) ? template.name : 'ひな形';

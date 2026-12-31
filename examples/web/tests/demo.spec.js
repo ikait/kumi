@@ -665,7 +665,7 @@ test('グラフを加えて数値を直し、紙面の上でも選んで変え�
   expect(problems).toEqual([]);
 });
 
-const LATIN_FONT = path.join(root, 'examples/web/engine/tests/fonts/PineTest.ttf');
+const LATIN_FONT = path.join(root, 'examples/web/engine/tests/fonts/KumiTest.ttf');
 const SERIF_FONT = path.join(root, 'dist/web/fonts/NotoSerifJP-Regular.otf');
 
 /** 紙面の文字ごとの、書体の番号と色。 */
@@ -690,11 +690,11 @@ test('書体と色を加え、ひな形として保存し、ほかの文章に�
   await page.evaluate(() => { refresh(); notice = '途中の知らせ'; changed(0); });
   await settled(page);
   await expect(page.locator('#warning')).toHaveText('途中の知らせ');
-  await expect(page.locator('#fonts li')).toHaveText([/Noto Serif JP/, /松の検査/]);
+  await expect(page.locator('#fonts li')).toHaveText([/Noto Serif JP/, /組みの検査/]);
   await page.selectOption('[name=family]', 'Noto Serif JP');
   await expect(page.locator('#font-note')).toContainText('「Noto Serif JP」の太字は、初めからある書体で組みます');
   await page.selectOption('[name=headings]', 'gothic');
-  await page.selectOption('[name=latin]', '松の検査');
+  await page.selectOption('[name=latin]', '組みの検査');
   await page.fill('[name=headingColor]', '#003a70');
   await page.fill('[name=textColor]', '#222222');
   await page.fill('[name=accentColor]', '#003a70');
@@ -784,7 +784,7 @@ test('ひな形を使うと、定型の用紙も、保存したときの設定�
     await expect(page.locator('#save')).toBeEnabled();
   }
   // 選択肢にない値は使わず、今の設定を残す。
-  const broken = { format: 'pine-template', version: 1, name: 5, settings: { paper: 'A0', direction: '斜め', columns: 9, fontSize: '大', runningHead: 1, colors: [null, 1, { name: 2, value: '#000000' }, { name: '[', value: '#000000' }, { name: '色', value: 3 }] } };
+  const broken = { format: 'kumi-template', version: 1, name: 5, settings: { paper: 'A0', direction: '斜め', columns: 9, fontSize: '大', runningHead: 1, colors: [null, 1, { name: 2, value: '#000000' }, { name: '[', value: '#000000' }, { name: '色', value: 3 }] } };
   const before = await page.evaluate(() => readForm());
   await page.setInputFiles('#template-file', { name: '壊れた.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(broken)) });
   await settled(page);
@@ -836,7 +836,7 @@ test('スマートフォンの幅で横にはみ出さない', async ({ page }) 
 });
 
 test('一つの HTML にまとめた版は、ファイルを開くだけで動く', async ({ page }, info) => {
-  const problems = await ready(page, pathToFileURL(path.join(root, 'dist/pine-web-demo.html')).href);
+  const problems = await ready(page, pathToFileURL(path.join(root, 'dist/kumi-web-demo.html')).href);
   const { file } = await savePdf(page, info);
   expect(fs.readFileSync(file).subarray(0, 5).toString()).toBe('%PDF-');
   expect(problems).toEqual([]);

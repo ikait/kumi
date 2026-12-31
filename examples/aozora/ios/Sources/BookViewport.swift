@@ -1,4 +1,4 @@
-@_spi(PineDeveloper) import Pine
+@_spi(KumiDeveloper) import Kumi
 import UIKit
 
 /// 読み始めからの距離で管理し、縦書きの画面座標への変換は表示時だけ行う。
@@ -74,7 +74,7 @@ final class BookViewport: UIScrollView, UIScrollViewDelegate {
     struct Format: Equatable {
         let size: CGSize
         let vertical, paged: Bool
-        var style: PineTextStyle
+        var style: KumiTextStyle
         var sideInset: CGFloat = 0
         var columns = 1
         var gutter: CGFloat = 0
@@ -125,7 +125,7 @@ final class BookViewport: UIScrollView, UIScrollViewDelegate {
     private var sections = [String]()
     private var headings: [Heading] = []
     private var destinations = [Int: CGFloat]()
-    private var visible = [Int: PineTextView]()
+    private var visible = [Int: KumiTextView]()
     // 印の矩形は書式が変わるまで同じなので、同じ区間の隣のページでは測り直さない。
     private var markRects = [BookRange: [CGRect]]()
     /// 検索で見つけた箇所。原文の範囲で持ち、書式を変えたあとも同じ言葉に付ける。
@@ -142,7 +142,7 @@ final class BookViewport: UIScrollView, UIScrollViewDelegate {
         didSet { if markers != oldValue { drawMarks() } }
     }
     /// 選択メニューに加える操作。
-    var selectionActions = [PineSelectionAction]() {
+    var selectionActions = [KumiSelectionAction]() {
         didSet { selection?.actions = selectionActions }
     }
     var selectedRanges: [BookRange] {
@@ -156,7 +156,7 @@ final class BookViewport: UIScrollView, UIScrollViewDelegate {
     private var curlFrom: Int?
     private var scrubOrigin: Int?
     private var lastPreview = -Double.infinity
-    private var selection: PineSelectionView?
+    private var selection: KumiSelectionView?
     private var extending = false
     private var plates: IllustrationPlates?
     private var turned = -Double.infinity
@@ -182,7 +182,7 @@ final class BookViewport: UIScrollView, UIScrollViewDelegate {
     private var distance: CGFloat = 0
     // 復元や移動で指定された本文の位置。見開きの後のページにあるとき、画面の先頭を読書位置に
     // すると、回転や開閉で組み直すたびに前のページへ戻ってしまう。
-    private var focus: (distance: CGFloat, position: PinePosition)?
+    private var focus: (distance: CGFloat, position: KumiPosition)?
     private(set) var usesMetal = false
     var onMetalFailure: (() -> Void)?
     var onDraw: ((Double) -> Void)? {
@@ -241,13 +241,13 @@ final class BookViewport: UIScrollView, UIScrollViewDelegate {
     var pageCount: Int { layout?.pageCount ?? 0 }
 
     /// 画面の先頭にある文字の位置。本文の位置を指定して移動した後は、動かすまでその位置。
-    var position: PinePosition? {
+    var position: KumiPosition? {
         if let focus, focus.distance == distance { return focus.position }
         return roughPosition.map(firstCharacter)
     }
 
     // 文字参照を含む段落や、ページをまたぐルビでは、SDK の表示位置に前のページの文字が返る。画面の先頭にある文字まで進める。
-    private func firstCharacter(from rough: PinePosition) -> PinePosition {
+    private func firstCharacter(from rough: KumiPosition) -> KumiPosition {
         guard let section = Int(rough.chapter), sections.indices.contains(section) else { return rough }
         let end = UInt32(sections[section].unicodeScalars.count)
         // タグやルビの読みには表示位置がないので、次に位置の分かる文字で比べる。
@@ -268,7 +268,7 @@ final class BookViewport: UIScrollView, UIScrollViewDelegate {
         for offset in low..<end {
             let start = source[index...].starts(with: "<img".unicodeScalars) ? imageStart(in: section, at: offset)
                 : self.start(of: BookRange(section: section, start: offset, end: offset + 1))
-            if let start, !self.isBeforePage(start) { return PinePosition(chapter: rough.chapter, offset: offset) }
+            if let start, !self.isBeforePage(start) { return KumiPosition(chapter: rough.chapter, offset: offset) }
             index = source.index(after: index)
         }
         return rough
@@ -287,9 +287,9 @@ final class BookViewport: UIScrollView, UIScrollViewDelegate {
         return layout.starts[section] + (format.vertical ? text.scrollView.contentSize.width - point.x : point.y)
     }
 
-    private var roughPosition: PinePosition? {
+    private var roughPosition: KumiPosition? {
         guard let layout else { return nil }
-        if distance == 0 { return PinePosition(chapter: "0", offset: 0) }
+        if distance == 0 { return KumiPosition(chapter: "0", offset: 0) }
         let index = layout.section(at: distance)
         if layout.paged {
             guard let text = visible[layout.page(at: distance)] else { return nil }
@@ -339,7 +339,7 @@ final class BookViewport: UIScrollView, UIScrollViewDelegate {
         return layout.page(at: layout.starts[section])
     }
 
-    private func rects(of range: BookRange, in text: PineTextView) -> [CGRect] {
+    private func rects(of range: BookRange, in text: KumiTextView) -> [CGRect] {
         if let rects = markRects[range] { return rects }
         let rects = text.textRects(in: range.start..<range.end)
         markRects[range] = rects
@@ -350,7 +350,7 @@ final class BookViewport: UIScrollView, UIScrollViewDelegate {
         for (key, text) in visible { drawMarks(in: text, section: section(of: key)) }
     }
 
-    private func drawMarks(in text: PineTextView, section: Int) {
+    private func drawMarks(in text: KumiTextView, section: Int) {
         for case let mark as MarkView in text.scrollView.subviews { mark.removeFromSuperview() }
         var marks = [MarkView]()
         let markers = markers.filter { $0.range.section == section }
@@ -428,12 +428,12 @@ final class BookViewport: UIScrollView, UIScrollViewDelegate {
             guard let target = imageStart(of: range) ?? (boxes.isEmpty ? nil : extent(of: range)?.lowerBound) else { return }
             try go(to: target - (format.paged || !context ? 0 : format.extent / 4))
             if format.paged {
-                focus = (distance, PinePosition(chapter: String(range.section), offset: range.start))
+                focus = (distance, KumiPosition(chapter: String(range.section), offset: range.start))
             }
         } catch { onError?(error) }
     }
 
-    private func distance(of anchor: PinePosition?, in text: PineTextView, section: Int) -> CGFloat {
+    private func distance(of anchor: KumiPosition?, in text: KumiTextView, section: Int) -> CGFloat {
         guard let layout, let format else { return 0 }
         let local = anchor.flatMap { anchor -> CGFloat? in
             guard anchor.offset > 0 else { return nil }
@@ -450,7 +450,7 @@ final class BookViewport: UIScrollView, UIScrollViewDelegate {
         return layout.starts[section] + max(0, local ?? 0)
     }
 
-    func install(_ sections: [String], format: Format, layout: BookLayout, at anchor: PinePosition?,
+    func install(_ sections: [String], format: Format, layout: BookLayout, at anchor: KumiPosition?,
                  headings: [Heading] = [], plates: IllustrationPlates? = nil) throws {
         cancelEffects()
         self.plates = plates
@@ -489,7 +489,7 @@ final class BookViewport: UIScrollView, UIScrollViewDelegate {
         }
         try go(to: target)
         if let anchor, Int(anchor.chapter) == index { focus = (distance, anchor) }
-        let overlay = PineSelectionView(paged: format.paged, surfaces: { [weak self] in
+        let overlay = KumiSelectionView(paged: format.paged, surfaces: { [weak self] in
             guard let self else { return [] }
             if format.paged {
                 return layout.pages(in: self.currentStop).compactMap { page in
@@ -518,25 +518,25 @@ final class BookViewport: UIScrollView, UIScrollViewDelegate {
         if !curl.captureBack(in: self, drawText: { draw(texts) }) { cancelEffects() }
     }
 
-    private func copies(of stop: Int) -> [(page: Int, source: PineTextView, text: PineTextView)]? {
+    private func copies(of stop: Int) -> [(page: Int, source: KumiTextView, text: KumiTextView)]? {
         guard let layout, let format else { return nil }
-        var texts = [(page: Int, source: PineTextView, text: PineTextView)]()
+        var texts = [(page: Int, source: KumiTextView, text: KumiTextView)]()
         for page in layout.pages(in: stop) {
             guard let source = visible[page] else { return nil }
             guard usesMetal else { texts.append((page, source, source)); continue }
             // GPU の表示面は UIKit の画像に含まれない。紙に写すページだけ同じ組版で描き出す。
-            let copy = PineTextView(frame: source.bounds)
+            let copy = KumiTextView(frame: source.bounds)
             copy.style = format.style
             copy.renderer.imageProvider = plates?.provider(section(of: page))
             let section = section(of: page)
-            do { try copy.show(sections[section], format: .xhtml, at: PinePosition(chapter: String(section), offset: 0)) } catch { return nil }
+            do { try copy.show(sections[section], format: .xhtml, at: KumiPosition(chapter: String(section), offset: 0)) } catch { return nil }
             copy.scrollView.contentOffset = source.scrollView.contentOffset
             texts.append((page, source, copy))
         }
         return texts
     }
 
-    private func draw(_ texts: [(page: Int, source: PineTextView, text: PineTextView)]) {
+    private func draw(_ texts: [(page: Int, source: KumiTextView, text: KumiTextView)]) {
         guard let format, let context = UIGraphicsGetCurrentContext() else { return }
         for (page, source, text) in texts {
             text.layoutIfNeeded()
@@ -697,11 +697,11 @@ final class BookViewport: UIScrollView, UIScrollViewDelegate {
         onProgress?(currentStop, layout.lastStop + 1)
     }
 
-    private func surface(_ index: Int, offset: UInt32 = 0, page: Int? = nil) throws -> PineTextView {
+    private func surface(_ index: Int, offset: UInt32 = 0, page: Int? = nil) throws -> KumiTextView {
         let key = page ?? index
         if let text = visible[key] { return text }
         guard let format else { throw CocoaError(.coderInvalidValue) }
-        let text = PineTextView(frame: CGRect(origin: .zero, size: format.textSize))
+        let text = KumiTextView(frame: CGRect(origin: .zero, size: format.textSize))
         text.isSelectable = false
         text.scrollView.isScrollEnabled = false
         text.scrollView.showsHorizontalScrollIndicator = false
@@ -712,7 +712,7 @@ final class BookViewport: UIScrollView, UIScrollViewDelegate {
         text.renderer.isOpaque = false
         text.renderer.imageProvider = plates?.provider(index)
         text.style = format.style
-        try text.show(sections[index], format: .xhtml, at: PinePosition(chapter: String(index), offset: offset))
+        try text.show(sections[index], format: .xhtml, at: KumiPosition(chapter: String(index), offset: offset))
         if let layout {
             for i in headings.indices where headings[i].section == index && destinations[i] == nil {
                 guard let point = text.readingPoint(at: headings[i].offset) else { continue }

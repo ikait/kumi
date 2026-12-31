@@ -1,5 +1,5 @@
 import ImageIO
-import Pine
+import Kumi
 import UIKit
 
 /// 挿絵の取得と、端末のキャッシュ。
@@ -196,7 +196,7 @@ final class IllustrationStore {
 /// 組版済みの本文に渡す画像。取得中や失敗時の表示も同じ枠の画像にして、本文の配置を変えない。
 @MainActor
 final class IllustrationPlates {
-    private final class Provider: NSObject, PineNativeImageProvider {
+    private final class Provider: NSObject, KumiNativeImageProvider {
         weak var plates: IllustrationPlates?
         let section: Int
         init(_ plates: IllustrationPlates, _ section: Int) { self.plates = plates; self.section = section }
@@ -234,7 +234,7 @@ final class IllustrationPlates {
     }
 
     // SDK は画像の提供元を弱く参照するので、ここで保持する。
-    func provider(_ section: Int) -> PineNativeImageProvider? {
+    func provider(_ section: Int) -> KumiNativeImageProvider? {
         guard items.indices.contains(section), !items[section].isEmpty else { return nil }
         if let known = providers[section] { return known }
         let provider = Provider(self, section)

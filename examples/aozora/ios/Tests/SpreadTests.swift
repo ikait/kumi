@@ -1,6 +1,6 @@
-import Pine
+import Kumi
 import XCTest
-@testable import PineLibrary
+@testable import KumiLibrary
 
 final class SpreadTests: XCTestCase {
     private let size = CGSize(width: 1180, height: 700)
@@ -8,7 +8,7 @@ final class SpreadTests: XCTestCase {
     private func format(vertical: Bool, columns: Int) -> BookViewport.Format {
         var values = ReadingStyle.shared.presets[0].values
         values["writing-mode"] = vertical ? "vertical-rl" : "horizontal-tb"
-        var format = BookViewport.Format(size: size, vertical: vertical, paged: true, style: PineTextStyle(), sideInset: 32)
+        var format = BookViewport.Format(size: size, vertical: vertical, paged: true, style: KumiTextStyle(), sideInset: 32)
         format.columns = columns
         format.gutter = 64
         format.style = ReadingStyle.shared.style(values, extent: format.extent)
@@ -17,8 +17,8 @@ final class SpreadTests: XCTestCase {
     }
 
     @MainActor
-    private func pages(in view: BookViewport) -> [PineTextView] {
-        view.subviews.compactMap { $0 as? PineTextView }.filter { view.bounds.intersects($0.frame) }
+    private func pages(in view: BookViewport) -> [KumiTextView] {
+        view.subviews.compactMap { $0 as? KumiTextView }.filter { view.bounds.intersects($0.frame) }
             .sorted { $0.frame.minX < $1.frame.minX }
     }
 
@@ -69,10 +69,10 @@ final class SpreadTests: XCTestCase {
             XCTAssertEqual(view.bounds.maxX - shown[1].frame.maxX, 32, accuracy: 1)
             XCTAssertGreaterThanOrEqual(shown[1].frame.minX - shown[0].frame.maxX, 64)
             let first = try XCTUnwrap(shown[vertical ? 1 : 0].position), second = try XCTUnwrap(shown[vertical ? 0 : 1].position)
-            let book = try PineBook(PineDocument(chapters: sections.indices.map(String.init)) { sections[Int($0)!] },
+            let book = try KumiBook(KumiDocument(chapters: sections.indices.map(String.init)) { sections[Int($0)!] },
                                     style: format.style, size: format.textSize)
             XCTAssertEqual(book.pageCount, layout.pageCount)
-            XCTAssertEqual(book.spread(containing: 1), PineBook.Spread(left: vertical ? 1 : 0, right: vertical ? 0 : 1))
+            XCTAssertEqual(book.spread(containing: 1), KumiBook.Spread(left: vertical ? 1 : 0, right: vertical ? 0 : 1))
             XCTAssertEqual(first.offset, UInt32("<html><body><p>".count))
             XCTAssertGreaterThan(second.offset, first.offset)
             view.turn(1)
@@ -89,7 +89,7 @@ final class SpreadTests: XCTestCase {
             // めくる途中は前後の見開きを一組ずつ動かす。
             view.effect = .slide
             view.contentOffset.x += (vertical ? 1 : -1) * size.width * 0.3
-            XCTAssertEqual(view.subviews.filter { $0 is PineTextView }.count, 4)
+            XCTAssertEqual(view.subviews.filter { $0 is KumiTextView }.count, 4)
         }
     }
 
@@ -251,7 +251,7 @@ final class SpreadTests: XCTestCase {
                 let layout = try format.measure(sections)
                 let view = BookViewport(frame: CGRect(origin: .zero, size: size))
                 try view.install(sections, format: format, layout: layout, at: nil)
-                let overlay = try XCTUnwrap(view.subviews.compactMap { $0 as? PineSelectionView }.first)
+                let overlay = try XCTUnwrap(view.subviews.compactMap { $0 as? KumiSelectionView }.first)
                 let input = try XCTUnwrap(overlay.subviews.compactMap { $0 as? UITextInput }.first)
                 let start = CGPoint(x: vertical ? size.width - 40 : 40, y: 8)
                 let end = CGPoint(x: vertical ? 40 : size.width - 40, y: size.height - 8)

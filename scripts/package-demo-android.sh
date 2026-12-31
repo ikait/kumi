@@ -17,7 +17,7 @@ grep -q 'Apache License' "$notices/NOTICE.txt"
 
 scripts/build-android-ffi.sh
 "${GRADLE_BIN:-gradle}" -p examples/native/android :app:assembleStandardRelease \
-  "-PpineFfiLibDir=$PWD/dist/android/jniLibs" "-PpineNoticesDir=$notices"
+  "-PkumiFfiLibDir=$PWD/dist/android/jniLibs" "-PkumiNoticesDir=$notices"
 cp examples/native/android/app/build/outputs/apk/standard/release/app-standard-release-unsigned.apk \
-  "$out/Pine-$version-Demo-Android-unsigned.apk"
-echo "Android のデモ（署名前）: $out/Pine-$version-Demo-Android-unsigned.apk"
+  "$out/Kumi-$version-Demo-Android-unsigned.apk"
+echo "Android のデモ（署名前）: $out/Kumi-$version-Demo-Android-unsigned.apk"

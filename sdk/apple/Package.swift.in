@@ -2,11 +2,11 @@
 import PackageDescription
 
 let package = Package(
-    name: "Pine",
+    name: "Kumi",
     platforms: [.iOS(.v15)],
-    products: [.library(name: "Pine", targets: ["Pine"])],
+    products: [.library(name: "Kumi", targets: ["Kumi"])],
     targets: [
-        .binaryTarget(name: "PineFFI", path: "PineFFI.xcframework"),
-        .target(name: "Pine", dependencies: ["PineFFI"]),
+        .binaryTarget(name: "KumiFFI", path: "KumiFFI.xcframework"),
+        .target(name: "Kumi", dependencies: ["KumiFFI"]),
     ]
 )

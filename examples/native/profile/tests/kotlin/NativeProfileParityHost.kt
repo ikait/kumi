@@ -1,4 +1,4 @@
-package dev.pine.sample
+package dev.kumi.sample
 
 import java.io.File
 import java.io.FileOutputStream
@@ -14,7 +14,7 @@ private val measurementNotes = listOf(
     "probe overhead is not subtracted",
 )
 
-private val outputOperations = PineNativeProfileAtomicWriter.Operations(
+private val outputOperations = KumiNativeProfileAtomicWriter.Operations(
     createDirectories = { directory -> directory.isDirectory || directory.mkdirs() },
     writeAndSync = { file, bytes ->
         FileOutputStream(file).use { stream ->
@@ -28,15 +28,15 @@ private val outputOperations = PineNativeProfileAtomicWriter.Operations(
     delete = File::delete,
 )
 
-private fun configuration(): PineNativeProfileConfigurationObservation {
-    val validated = PineNativeProfileConfiguration.validated(
-        profile = PineNativeProfileKind.SCROLL,
+private fun configuration(): KumiNativeProfileConfigurationObservation {
+    val validated = KumiNativeProfileConfiguration.validated(
+        profile = KumiNativeProfileKind.SCROLL,
         warmupDurationNs = 2_000_000_000,
         measureDurationNs = 10_000_000_000,
         scrollSpeedLogicalPxPerSecond = 600.0,
         accessibilityCadenceNs = 250_000_000,
     )
-    return PineNativeProfileConfigurationObservation(
+    return KumiNativeProfileConfigurationObservation(
         validated.warmupDurationNs,
         validated.measureDurationNs,
         validated.scrollSpeedLogicalPxPerSecond,
@@ -45,14 +45,14 @@ private fun configuration(): PineNativeProfileConfigurationObservation {
     )
 }
 
-private fun platform() = PineNativeProfilePlatform(
-    PineNativeProfilePlatformName.ANDROID,
+private fun platform() = KumiNativeProfilePlatform(
+    KumiNativeProfilePlatformName.ANDROID,
     "16",
     "Android SDK built for arm64",
     false,
 )
 
-private fun build() = PineNativeProfileBuild(
+private fun build() = KumiNativeProfileBuild(
     REVISION,
     "clean",
     "1.0",
@@ -61,83 +61,83 @@ private fun build() = PineNativeProfileBuild(
     1,
 )
 
-private fun fixture() = PineNativeProfileFixture(
+private fun fixture() = KumiNativeProfileFixture(
     "long-xhtml-horizontal",
     64,
     FIXTURE_SHA,
 )
 
-private fun emptyDisplay() = PineNativeProfileDisplay(
+private fun emptyDisplay() = KumiNativeProfileDisplay(
     null, null, null,
-    PineNativeProfileRequestedFrameRateRangeHz(null, null, null),
+    KumiNativeProfileRequestedFrameRateRangeHz(null, null, null),
     null, null,
     emptyList(), emptyList(), emptyList(), emptyList(), emptyList(),
     null, null, null, null, null,
 )
 
-private fun emptyScroll() = PineNativeProfileScroll(
+private fun emptyScroll() = KumiNativeProfileScroll(
     null, null, null, null, null, null,
     emptyList(), emptyList(), null, null,
     emptyList(), emptyList(), null, null, emptyList(),
 )
 
-private fun emptyAccessibility() = PineNativeProfileAccessibility(
+private fun emptyAccessibility() = KumiNativeProfileAccessibility(
     null,
     emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(),
     null, null, null, null,
 )
 
-private fun emptyCounters() = PineNativeProfileCounters(null, null, null, null, null)
+private fun emptyCounters() = KumiNativeProfileCounters(null, null, null, null, null)
 
-private fun emptyInvariants() = PineNativeProfileReportedInvariants(
+private fun emptyInvariants() = KumiNativeProfileReportedInvariants(
     null, null, null, null, null, null, null, null, null, null, null,
 )
 
-private fun emptyEligibility() = PineNativeProfileBaselineEligibility(
+private fun emptyEligibility() = KumiNativeProfileBaselineEligibility(
     null, null, null, null, null, null,
 )
 
-private fun failedLayout(): PineNativeProfileResult = PineNativeProfileJSON.createValidated(
+private fun failedLayout(): KumiNativeProfileResult = KumiNativeProfileJSON.createValidated(
     runId = "22222222-2222-4222-8222-222222222222",
-    status = PineNativeProfileStatus.FAILED,
-    error = PineNativeProfileError(PineNativeProfileFailureStage.LAYOUT, "native layout failed"),
+    status = KumiNativeProfileStatus.FAILED,
+    error = KumiNativeProfileError(KumiNativeProfileFailureStage.LAYOUT, "native layout failed"),
     platform = platform(),
-    profile = PineNativeProfileKind.SCROLL,
+    profile = KumiNativeProfileKind.SCROLL,
     fixture = fixture(),
     build = build(),
     configuration = configuration(),
-    environment = PineNativeProfileEnvironmentObservation(null, null, null),
+    environment = KumiNativeProfileEnvironmentObservation(null, null, null),
     display = emptyDisplay(),
     scroll = emptyScroll(),
     accessibility = emptyAccessibility(),
-    footprint = PineNativeProfileFootprint("unavailable", null, null, null),
+    footprint = KumiNativeProfileFootprint("unavailable", null, null, null),
     counters = emptyCounters(),
     invariants = emptyInvariants(),
     baselineEligibility = emptyEligibility(),
     measurementNotes = measurementNotes,
 )
 
-private fun passingScroll(): PineNativeProfileResult {
-    val displaySummary = PineNativeProfileStatistics.summaryMilliseconds(longArrayOf(8_333_000))
-    val drawSummary = PineNativeProfileStatistics.summaryMilliseconds(
+private fun passingScroll(): KumiNativeProfileResult {
+    val displaySummary = KumiNativeProfileStatistics.summaryMilliseconds(longArrayOf(8_333_000))
+    val drawSummary = KumiNativeProfileStatistics.summaryMilliseconds(
         longArrayOf(2_000_000, 2_000_000, 2_000_000, 2_000_000),
     )
-    val lookupSummary = PineNativeProfileStatistics.summaryMilliseconds(longArrayOf(20_000))
-    return PineNativeProfileJSON.createValidated(
+    val lookupSummary = KumiNativeProfileStatistics.summaryMilliseconds(longArrayOf(20_000))
+    return KumiNativeProfileJSON.createValidated(
         runId = "11111111-1111-4111-8111-111111111111",
-        status = PineNativeProfileStatus.PASSED,
+        status = KumiNativeProfileStatus.PASSED,
         error = null,
         platform = platform(),
-        profile = PineNativeProfileKind.SCROLL,
+        profile = KumiNativeProfileKind.SCROLL,
         fixture = fixture(),
         build = build(),
         configuration = configuration(),
-        environment = PineNativeProfileEnvironmentObservation("nominal", false, "unknown"),
-        display = PineNativeProfileDisplay(
+        environment = KumiNativeProfileEnvironmentObservation("nominal", false, "unknown"),
+        display = KumiNativeProfileDisplay(
             maximumRefreshRateHz = 120.0,
             activeDisplayModeRefreshRateHz = 120.0,
             observedEffectiveRefreshRateHz = 120.0,
-            requestedFrameRateRangeHz = PineNativeProfileRequestedFrameRateRangeHz(80.0, 120.0, 120.0),
+            requestedFrameRateRangeHz = KumiNativeProfileRequestedFrameRateRangeHz(80.0, 120.0, 120.0),
             cadenceSource = "display_mode",
             nominalPeriodNs = 8_333_333,
             callbackStartOffsetNs = listOf(0, 8_333_000),
@@ -151,7 +151,7 @@ private fun passingScroll(): PineNativeProfileResult {
             estimatedMissedPeriods = 0,
             missedEstimateUnavailableReason = null,
         ),
-        scroll = PineNativeProfileScroll(
+        scroll = KumiNativeProfileScroll(
             viewportWidthLogicalPx = 390.0,
             viewportHeightLogicalPx = 844.0,
             contentHeightLogicalPx = 5_000.0,
@@ -168,17 +168,17 @@ private fun passingScroll(): PineNativeProfileResult {
             visibleLookupSummaryMs = lookupSummary,
             drawCountByQuarter = listOf(1, 1, 1, 1),
         ),
-        accessibility = PineNativeProfileAccessibility(
+        accessibility = KumiNativeProfileAccessibility(
             0,
             emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(),
             0, null, null, 0,
         ),
-        footprint = PineNativeProfileFootprint("pss", 100_000_000, 101_000_000, 1_000_000),
-        counters = PineNativeProfileCounters(0, 0, 0, 0, 1),
-        invariants = PineNativeProfileReportedInvariants(
+        footprint = KumiNativeProfileFootprint("pss", 100_000_000, 101_000_000, 1_000_000),
+        counters = KumiNativeProfileCounters(0, 0, 0, 0, 1),
+        invariants = KumiNativeProfileReportedInvariants(
             true, true, true, true, true, true, true, true, null, null, null,
         ),
-        baselineEligibility = PineNativeProfileBaselineEligibility(
+        baselineEligibility = KumiNativeProfileBaselineEligibility(
             true, true, true, true, true, true,
         ),
         measurementNotes = measurementNotes,
@@ -192,10 +192,10 @@ fun main(arguments: Array<String>) {
         "passing-scroll" to passingScroll(),
         "failed-layout" to failedLayout(),
     ).forEach { (name, result) ->
-        PineNativeProfileAtomicWriter.writeAtomically(
+        KumiNativeProfileAtomicWriter.writeAtomically(
             outputDirectory,
             "kotlin-$name.json",
-            PineNativeProfileJSON.encodeValidated(result),
+            KumiNativeProfileJSON.encodeValidated(result),
             outputOperations,
         )
     }

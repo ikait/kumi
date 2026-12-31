@@ -1,16 +1,16 @@
-# Pine Native Demo
+# Kumi Native Demo
 
-Pine の組版と描画を確かめるアプリ。縦書きと横書き、書式、長い文章、組版の見本、描画の負荷を、iOS と Android で比べられる。作品を選んで読むアプリは [Pine文庫](../aozora/README.md)にある。
+Kumi の組版と描画を確かめるアプリ。縦書きと横書き、書式、長い文章、組版の見本、描画の負荷を、iOS と Android で比べられる。作品を選んで読むアプリは [Kumi文庫](../aozora/README.md)にある。
 
 <a id="配布物を端末に入れる"></a>
 
 ## 配布物を端末に入れる
 
-ビルドしなくても、[GitHub Releases](https://github.com/ikait/pine/releases) にある配布物で試せる。
+ビルドしなくても、[GitHub Releases](https://github.com/ikait/kumi/releases) にある配布物で試せる。
 
-**Android**：`Pine-<版>-Demo-Android.apk` を端末で開くか、`adb install` で入れる。Android 7.0 以上に対応する。自分でビルドしたデモが入っている場合は、署名が異なるため、先に消す。
+**Android**：`Kumi-<版>-Demo-Android.apk` を端末で開くか、`adb install` で入れる。Android 7.0 以上に対応する。自分でビルドしたデモが入っている場合は、署名が異なるため、先に消す。
 
-**iOS**：`Pine-<版>-Demo-iOS-unsigned.ipa` には署名がない。自分の証明書とプロビジョニングプロファイルで署名してから、iOS 15 以上の端末に入れる。アプリの識別子 `dev.pine.sample.ios` は、自分の開発チームで使えるものに変える。
+**iOS**：`Kumi-<版>-Demo-iOS-unsigned.ipa` には署名がない。自分の証明書とプロビジョニングプロファイルで署名してから、iOS 15 以上の端末に入れる。アプリの識別子 `dev.kumi.sample.ios` は、自分の開発チームで使えるものに変える。
 
 ## Android で動かす
 
@@ -20,17 +20,17 @@ Pine の組版と描画を確かめるアプリ。縦書きと横書き、書式
 scripts/build-android-ffi.sh
 "$GRADLE_BIN" -p examples/native/android \
   :app:assembleStandardDebug \
-  -PpineFfiLibDir="$PWD/dist/android/jniLibs"
+  -PkumiFfiLibDir="$PWD/dist/android/jniLibs"
 adb -s emulator-5554 install -r \
   examples/native/android/app/build/outputs/apk/standard/debug/app-standard-debug.apk
-adb -s emulator-5554 shell am start -n dev.pine.sample/.PineNativeDemoActivity
+adb -s emulator-5554 shell am start -n dev.kumi.sample/.KumiNativeDemoActivity
 ```
 
-縦書きで開くには、最後の行に `--ez dev.pine.sample.VERTICAL_DEMO true` を加える。
+縦書きで開くには、最後の行に `--ez dev.kumi.sample.VERTICAL_DEMO true` を加える。
 
 Rust のコードを変えたら、`scripts/build-android-ffi.sh` から実行し直す。
 
-iOS のデモは `examples/native/ios/PineNativeDemo.xcodeproj` にある。ビルドには macOS と Xcode が要る。CI の `demo-ios` がビルドし、描画と組版見本を調べる。画面を見る方法と基準画像の更新は[開発の手引き](../../docs/development.md#ios-の画面)に示す。
+iOS のデモは `examples/native/ios/KumiNativeDemo.xcodeproj` にある。ビルドには macOS と Xcode が要る。CI の `demo-ios` がビルドし、描画と組版見本を調べる。画面を見る方法と基準画像の更新は[開発の手引き](../../docs/development.md#ios-の画面)に示す。
 
 ## 操作
 
@@ -67,13 +67,13 @@ iOS のデモは `examples/native/ios/PineNativeDemo.xcodeproj` にある。ビ�
 
 「前回の設定に戻す」は最後に適用した設定を呼び出し、「初期値に戻す」は最初の値に戻す。どちらも「適用」を押すまで保存しない。
 
-[選択肢とプリセットの定義](fixtures/reader-settings.json)は、両 OS と Pine文庫で共有する。
+[選択肢とプリセットの定義](fixtures/reader-settings.json)は、両 OS と Kumi文庫で共有する。
 
 ### 文章を選ぶ
 
 [短編「始発の傘」](fixtures/novel.xhtml)のほかに、[1,000字の章](fixtures/chapter.xhtml)を繰り返した1万、10万、100万字の文章を選べる。
 
-iOS では夏目漱石『坊っちゃん』の第一章も選べ、これが初期値になる。[収録した本文](fixtures/botchan.xhtml)は、[青空文庫の図書カード](https://www.aozora.gr.jp/cards/000148/card752.html)にある [XHTML 版](https://www.aozora.gr.jp/cards/000148/files/752_14964.html)から第一章の本文とルビを取り出し、Pine 用の XHTML に変換したもの。底本は筑摩書房『ちくま日本文学全集　夏目漱石』、入力は真先芳秋、校正は柳沢成雄による。
+iOS では夏目漱石『坊っちゃん』の第一章も選べ、これが初期値になる。[収録した本文](fixtures/botchan.xhtml)は、[青空文庫の図書カード](https://www.aozora.gr.jp/cards/000148/card752.html)にある [XHTML 版](https://www.aozora.gr.jp/cards/000148/files/752_14964.html)から第一章の本文とルビを取り出し、Kumi 用の XHTML に変換したもの。底本は筑摩書房『ちくま日本文学全集　夏目漱石』、入力は真先芳秋、校正は柳沢成雄による。
 
 ### 負荷を見る
 
@@ -83,7 +83,7 @@ iOS では夏目漱石『坊っちゃん』の第一章も選べ、これが初�
 
 ## 組版見本
 
-「設定」の「組版見本を見る」で、見出し、約物と行の調整、かなの詰め、割注、段組、表、脚注、リスト、画像の見本を開く。それぞれ縦書きと横書きに切り替えられる。見本は SDK の `PineTextView` で表示するので、アプリに組み込んだときと同じ結果になる。
+「設定」の「組版見本を見る」で、見出し、約物と行の調整、かなの詰め、割注、段組、表、脚注、リスト、画像の見本を開く。それぞれ縦書きと横書きに切り替えられる。見本は SDK の `KumiTextView` で表示するので、アプリに組み込んだときと同じ結果になる。
 
 見本は [`fixtures/gallery`](fixtures/gallery) にある。追加するときは次の二つを行う。アプリのコードは変えなくてよい。
 
@@ -93,7 +93,7 @@ iOS では夏目漱石『坊っちゃん』の第一章も選べ、これが初�
 追加した後は、はみ出しと重なりを調べる。
 
 ```sh
-cargo test --locked -p pine-core --test gallery_tests
+cargo test --locked -p kumi-core --test gallery_tests
 ```
 
 エミュレーターでは、全見本を縦横で表示し、画面を `.tmp/gallery/` に保存できる。
@@ -110,20 +110,20 @@ iOS では CI の `demo-ios` が同じ検査を行う。
 
 | 役割 | iOS | Android |
 |---|---|---|
-| C ABI の呼び出しと結果の保持 | `ios/PineNativeRendererSample.swift` | `PineNativeRendererSample.kt`、`pine_native_bridge_sample.cpp` |
-| 本文の描画 | `PineNativeTextView` | `PineNativeTextView` |
-| スクロール | `PineNativeScrollView` | `PineNativeScrollView` |
-| 画像 | `PineNativeImageProvider` | `PineNativeTextView.ImageProvider` |
-| 画面の起動 | `PineNativeDemoViewController` | `PineNativeDemoActivity` |
-| 描画の記録を調べるテスト | `PineNativeRecordingDrawSink` | `RecordingDrawSink` |
+| C ABI の呼び出しと結果の保持 | `ios/KumiNativeRendererSample.swift` | `KumiNativeRendererSample.kt`、`kumi_native_bridge_sample.cpp` |
+| 本文の描画 | `KumiNativeTextView` | `KumiNativeTextView` |
+| スクロール | `KumiNativeScrollView` | `KumiNativeScrollView` |
+| 画像 | `KumiNativeImageProvider` | `KumiNativeTextView.ImageProvider` |
+| 画面の起動 | `KumiNativeDemoViewController` | `KumiNativeDemoActivity` |
+| 描画の記録を調べるテスト | `KumiNativeRecordingDrawSink` | `RecordingDrawSink` |
 
 ### 描画の流れ
 
-1. `pine_layout_native_with_shaper` で一度だけ組版する。
-2. スクロールしたら `pine_visible_chunks_write_records` で見える範囲を調べる。
+1. `kumi_layout_native_with_shaper` で一度だけ組版する。
+2. スクロールしたら `kumi_visible_chunks_write_records` で見える範囲を調べる。
 3. 結果の `chunk_index` を使い、描く記録の範囲を取り出す。
 4. 本文、ルビ、縦中横、画像を描く。
-5. 表示を終えるか、組み直したら、古い結果を `pine_native_layout_free` で解放する。
+5. 表示を終えるか、組み直したら、古い結果を `kumi_native_layout_free` で解放する。
 
 描画とスクロールの処理では、組版、文字コードの変換、読み上げ用の情報の作成を行わない。
 
@@ -154,7 +154,7 @@ iOS では CI の `demo-ios` が同じ検査を行う。
 ANDROID_SERIAL=emulator-5554 "$GRADLE_BIN" \
   -p examples/native/android \
   :app:connectedStandardDebugAndroidTest \
-  -PpineFfiLibDir="$PWD/dist/android/jniLibs"
+  -PkumiFfiLibDir="$PWD/dist/android/jniLibs"
 ```
 
 次の検査では、390 × 844 で本文だけを描き、保存した基準画像と比べる。API 36 のエミュレーターを使う。

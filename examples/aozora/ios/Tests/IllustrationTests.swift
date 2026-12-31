@@ -1,8 +1,8 @@
 import ImageIO
-import Pine
+import Kumi
 import UniformTypeIdentifiers
 import XCTest
-@testable import PineLibrary
+@testable import KumiLibrary
 
 private let base = URL(string: "https://www.aozora.gr.jp/cards/000001/files/1_2.html")!
 
@@ -115,10 +115,10 @@ final class IllustrationTests: XCTestCase {
             let text = body.unicodeScalars.dropFirst(Int(item.start)).prefix(Int(item.length))
             XCTAssertTrue(String(text).hasPrefix("<img ") && String(text).hasSuffix("/>"))
         }
-        func position(_ word: String, _ content: BookContent) throws -> PinePosition {
+        func position(_ word: String, _ content: BookContent) throws -> KumiPosition {
             let text = content.sections[0]
             let range = try XCTUnwrap(text.range(of: word), word)
-            return PinePosition(chapter: "0", offset: UInt32(text.unicodeScalars.distance(from: text.startIndex, to: range.lowerBound)))
+            return KumiPosition(chapter: "0", offset: UInt32(text.unicodeScalars.distance(from: text.startIndex, to: range.lowerBound)))
         }
         for word in ["𠮷見出し", "前の段落", "説明", "値は", "と挘", "です。", "上の", "下の文", "梵", "外部終わり", "章飾り", "末尾"] {
             let saved = old.bookmark(try position(word, old)), current = try position(word, new)
@@ -126,7 +126,7 @@ final class IllustrationTests: XCTestCase {
             XCTAssertEqual(new.restore(saved), current, word)
         }
         for (item, alt) in zip(items, ["「図」&lt;一", "ｓの数式", "長い式"]) {
-            let current = PinePosition(chapter: "0", offset: item.start)
+            let current = KumiPosition(chapter: "0", offset: item.start)
             XCTAssertEqual(new.restore(old.bookmark(try position(alt, old))), current)
             XCTAssertEqual(new.restore(new.bookmark(current)), current)
         }
@@ -308,7 +308,7 @@ final class IllustrationTests: XCTestCase {
                 let view = BookViewport(frame: CGRect(origin: .zero, size: format.size))
                 let before = IllustratedText(content, format: format, shapes: IllustrationShapes())
                 let old = try format.measure(before.sections, widths: before.widths)
-                try view.install(before.sections, format: format, layout: old, at: PinePosition(chapter: "0", offset: mark))
+                try view.install(before.sections, format: format, layout: old, at: KumiPosition(chapter: "0", offset: mark))
                 func containsMark() throws -> Bool {
                     let first = try XCTUnwrap(view.position).offset
                     let start = view.currentStop
@@ -326,16 +326,16 @@ final class IllustrationTests: XCTestCase {
                 let plates = IllustrationPlates(after.items, store: store,
                                                 colors: .init(text: 0x192935ff, traits: view.traitCollection), scale: 2)
                 try view.install(after.sections, format: format, layout: layout,
-                                 at: PinePosition(chapter: "0", offset: mark), plates: plates)
+                                 at: KumiPosition(chapter: "0", offset: mark), plates: plates)
                 XCTAssertTrue(try containsMark(), "\(vertical) \(paged)")
                 // 測った長さと表示の長さが違うと、続く区間の位置がずれる。
-                let surface = try XCTUnwrap(view.subviews.compactMap { $0 as? PineTextView }.first)
+                let surface = try XCTUnwrap(view.subviews.compactMap { $0 as? KumiTextView }.first)
                 let shown = vertical ? surface.scrollView.contentSize.width : surface.scrollView.contentSize.height
                 XCTAssertEqual(shown, layout.starts[1] - layout.starts[0], accuracy: 1.01)
                 let figure = try XCTUnwrap(after.items[0].first)
                 view.jump(paged ? layout.stop(at: layout.lengths[0]) : 0)
                 try view.install(after.sections, format: format, layout: layout,
-                                 at: PinePosition(chapter: "0", offset: figure.illustration.start), plates: plates)
+                                 at: KumiPosition(chapter: "0", offset: figure.illustration.start), plates: plates)
                 func red() -> CGRect { Self.redArea(view) }
                 let deadline = Date().addingTimeInterval(5)
                 _ = red()
@@ -346,7 +346,7 @@ final class IllustrationTests: XCTestCase {
                 // 取得できない図の枠だけが再試行の対象になる。
                 let failed = after.items[0][2]
                 try view.install(after.sections, format: format, layout: layout,
-                                 at: PinePosition(chapter: "0", offset: failed.illustration.start), plates: plates)
+                                 at: KumiPosition(chapter: "0", offset: failed.illustration.start), plates: plates)
                 var hits = 0
                 for x in stride(from: 5.0, to: format.size.width, by: 20) {
                     for y in stride(from: 5.0, to: format.size.height, by: 20)
@@ -386,7 +386,7 @@ final class IllustrationTests: XCTestCase {
                     let plates = IllustrationPlates(text.items, store: store,
                                                     colors: .init(text: 0xff0000ff, traits: view.traitCollection), scale: 2)
                     try view.install(text.sections, format: format, layout: layout, at: nil, plates: plates)
-                    let surface = try XCTUnwrap(view.subviews.compactMap { $0 as? PineTextView }.first)
+                    let surface = try XCTUnwrap(view.subviews.compactMap { $0 as? KumiTextView }.first)
                     let rect = try XCTUnwrap(surface.textRects(in: next.start..<next.end).first)
                     let letter = vertical ? rect.height : rect.width
                     XCTAssertEqual(letter, format.fontSize, accuracy: 0.5, name)
@@ -428,7 +428,7 @@ final class IllustrationTests: XCTestCase {
                     var values = ReadingStyle.shared.presets[0].values
                     values["writing-mode"] = vertical ? "vertical-rl" : "horizontal-tb"
                     var format = BookViewport.Format(size: CGSize(width: 1180, height: 700), vertical: vertical, paged: true,
-                                                     style: PineTextStyle(), sideInset: 32)
+                                                     style: KumiTextStyle(), sideInset: 32)
                     format.columns = columns
                     format.gutter = 64
                     format.fontSize = ReadingStyle.shared.fontSize(values)
@@ -462,7 +462,7 @@ final class IllustrationTests: XCTestCase {
                 }
                 let source = content.sections[0]
                 let mark = UInt32(source[..<source.range(of: "目印")!.lowerBound].unicodeScalars.count)
-                try view.install(before.sections, format: double, layout: old, at: PinePosition(chapter: "0", offset: mark))
+                try view.install(before.sections, format: double, layout: old, at: KumiPosition(chapter: "0", offset: mark))
                 try view.install(after.sections, format: double, layout: layout, at: view.position, plates: plates(after))
                 XCTAssertEqual(view.position?.offset, mark, name)
                 view.found = BookRange(section: 0, start: mark, end: mark + 2)
@@ -470,7 +470,7 @@ final class IllustrationTests: XCTestCase {
                 view.found = nil
                 let figure = after.items[0][0].illustration.start
                 try view.install(after.sections, format: double, layout: layout,
-                                 at: PinePosition(chapter: "0", offset: figure), plates: plates(after))
+                                 at: KumiPosition(chapter: "0", offset: figure), plates: plates(after))
                 let stop = view.currentStop
                 let area = try await red()
                 shown.insert(try side(area.minX, area.maxX))
@@ -484,7 +484,7 @@ final class IllustrationTests: XCTestCase {
                 }
                 let failed = after.items[0][1]
                 try view.install(after.sections, format: double, layout: layout,
-                                 at: PinePosition(chapter: "0", offset: failed.illustration.start), plates: plates(after))
+                                 at: KumiPosition(chapter: "0", offset: failed.illustration.start), plates: plates(after))
                 var hits = [CGFloat]()
                 for x in stride(from: 5.0, to: double.size.width, by: 10) {
                     for y in stride(from: 5.0, to: double.size.height, by: 10)
@@ -533,7 +533,7 @@ final class IllustrationTests: XCTestCase {
                             view.found = range
                             view.jump(to: range)
                             XCTAssertTrue(view.showsFound, "\(name) \(query)")
-                            let surface = try XCTUnwrap(view.subviews.compactMap { $0 as? PineTextView }.first)
+                            let surface = try XCTUnwrap(view.subviews.compactMap { $0 as? KumiTextView }.first)
                             rects[query] = try XCTUnwrap(surface.textRects(in: range.start..<range.end).first)
                         }
                     }

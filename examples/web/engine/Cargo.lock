@@ -329,6 +329,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "kumi-core"
+version = "0.1.0"
+dependencies = [
+ "icu_properties",
+ "miniz_oxide 0.9.1",
+ "roxmltree",
+ "serde",
+ "thiserror",
+ "unicode-segmentation",
+]
+
+[[package]]
+name = "kumi-web-engine"
+version = "0.0.0"
+dependencies = [
+ "harfrust",
+ "krilla",
+ "kumi-core",
+ "serde",
+ "serde_json",
+ "skrifa",
+ "tiny-skia",
+ "zune-jpeg",
+]
+
+[[package]]
 name = "kurbo"
 version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -403,32 +429,6 @@ dependencies = [
  "itoa",
  "memchr",
  "ryu",
-]
-
-[[package]]
-name = "pine-core"
-version = "0.1.0"
-dependencies = [
- "icu_properties",
- "miniz_oxide 0.9.1",
- "roxmltree",
- "serde",
- "thiserror",
- "unicode-segmentation",
-]
-
-[[package]]
-name = "pine-web-engine"
-version = "0.0.0"
-dependencies = [
- "harfrust",
- "krilla",
- "pine-core",
- "serde",
- "serde_json",
- "skrifa",
- "tiny-skia",
- "zune-jpeg",
 ]
 
 [[package]]

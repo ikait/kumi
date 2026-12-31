@@ -5,12 +5,12 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose") version "2.1.20"
 }
 
-group = "dev.pine"
+group = "dev.kumi"
 version = rootProject.file("../VERSION").readText().trim()
 
 android {
     publishing { singleVariant("release") { withSourcesJar() } }
-    namespace = "dev.pine.compose"
+    namespace = "dev.kumi.compose"
     compileSdk = 35
     defaultConfig { minSdk = 24 }
     buildFeatures { compose = true }
@@ -28,7 +28,7 @@ dependencies {
 publishing {
     publications {
         register<MavenPublication>("release") {
-            artifactId = "pine-compose"
+            artifactId = "kumi-compose"
             afterEvaluate { from(components["release"]) }
             pom {
                 licenses { license { name.set("MIT"); url.set("https://opensource.org/license/mit") } }

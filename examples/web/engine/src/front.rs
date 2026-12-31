@@ -2,10 +2,10 @@
 
 use std::collections::BTreeSet;
 
-use pine_core::display_list::DisplayItem;
-use pine_core::import::{DocumentAdapter, XhtmlAdapter};
-use pine_core::layout::LayoutEngine;
-use pine_core::pagination::PaginatedChapter;
+use kumi_core::display_list::DisplayItem;
+use kumi_core::import::{DocumentAdapter, XhtmlAdapter};
+use kumi_core::layout::LayoutEngine;
+use kumi_core::pagination::PaginatedChapter;
 
 use crate::block::{across, viewport, WIDE};
 use crate::compose::{
@@ -65,7 +65,7 @@ fn piece(
 }
 
 fn colored(html: &str, color: [u8; 3]) -> String {
-    let open = format!("<span data-pine-style=\"color:{}\">", hex(color));
+    let open = format!("<span data-kumi-style=\"color:{}\">", hex(color));
     // 段落をまたぐ書式はないので、段落ごとに付ける。
     let html = html.replace("</p><p>", &format!("</span></p><p>{open}"));
     format!("{open}{html}</span>")

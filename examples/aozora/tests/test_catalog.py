@@ -21,7 +21,7 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(len(fields), len(styles["fields"]))
         self.assertEqual({f["group"] for f in fields.values()}, {"文字", "段落", "組版"})
         self.assertFalse({"panes", "copies", "speed"}.intersection(fields))
-        for key in ("--pine-first-bracket", "--pine-wrap-bracket"):
+        for key in ("--kumi-first-bracket", "--kumi-wrap-bracket"):
             self.assertIn("flush", fields[key]["choices"])
         for preset in styles["presets"]:
             for key, value in preset["values"].items():

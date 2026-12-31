@@ -6,13 +6,13 @@ private final class LibraryStrips: MetalBook {
     let size: CGSize
     let vertical: Bool
     let pitch: CGFloat
-    private var strips: [[PineNativeDrawEvent]]
+    private var strips: [[KumiNativeDrawEvent]]
     var totalLines: Int { strips.count }
     var lineCount: Int { strips.count }
     func hasInk(_ index: Int) -> Bool { !strips[index].isEmpty }
-    func events(_ index: Int) -> [PineNativeDrawEvent] { strips[index] }
+    func events(_ index: Int) -> [KumiNativeDrawEvent] { strips[index] }
 
-    init(size: CGSize, vertical: Bool, length: CGFloat, events: [PineNativeDrawEvent]) throws {
+    init(size: CGSize, vertical: Bool, length: CGFloat, events: [KumiNativeDrawEvent]) throws {
         self.size = size
         self.vertical = vertical
         pitch = 96
@@ -47,11 +47,11 @@ private final class LibraryStrips: MetalBook {
 
 @MainActor
 final class LibraryMetalSource: MetalSource {
-    weak var text: PineNativeTextView?
+    weak var text: KumiNativeTextView?
     private var strips: LibraryStrips
     private var generation: UInt64
     private let paged: Bool
-    private(set) var view: PineMetalRenderer?
+    private(set) var view: KumiMetalRenderer?
     var bounds: CGRect { text?.bounds ?? .zero }
     var metalBook: MetalBook? { strips }
     var currentStop: Int { 0 }
@@ -64,13 +64,13 @@ final class LibraryMetalSource: MetalSource {
         return strips.vertical ? -text.viewportOrigin.x : text.viewportOrigin.y
     }
 
-    private static func makeStrips(_ text: PineNativeTextView, vertical: Bool) throws -> LibraryStrips {
+    private static func makeStrips(_ text: KumiNativeTextView, vertical: Bool) throws -> LibraryStrips {
         let region = text.visibleViewportRect.size
         let length = vertical ? region.width + text.demoOverflow : max(region.height, text.contentHeight)
         return try LibraryStrips(size: region, vertical: vertical, length: length, events: text.demoEvents())
     }
 
-    init(_ text: PineNativeTextView, vertical: Bool, paged: Bool, sharing other: LibraryMetalSource?) throws {
+    init(_ text: KumiNativeTextView, vertical: Bool, paged: Bool, sharing other: LibraryMetalSource?) throws {
         self.text = text
         self.paged = paged
         generation = text.layoutGenerationValue
@@ -80,7 +80,7 @@ final class LibraryMetalSource: MetalSource {
         } else {
             strips = try Self.makeStrips(text, vertical: vertical)
         }
-        guard let surface = PineMetalRenderer.make(reader: self, sharing: other?.view) else {
+        guard let surface = KumiMetalRenderer.make(reader: self, sharing: other?.view) else {
             throw CocoaError(.featureUnsupported)
         }
         surface.isOpaque = false
@@ -153,16 +153,16 @@ final class LibraryMetalSource: MetalSource {
         return Array((max(0, visible.lowerBound - count)..<visible.lowerBound).reversed())
     }
 
-    func metalFailed(_ surface: PineMetalRenderer) {
+    func metalFailed(_ surface: KumiMetalRenderer) {
         guard let text, text.librarySurface === self, view === surface else { return }
         text.clearDemoMetal()
         text.onDemoMetalFailure?()
     }
 }
 
-extension PineNativeTextView {
-    @_spi(PineDeveloper) public static func prepareDemoMetal() async -> Bool {
-        await PineMetalRenderer.prepare()
+extension KumiNativeTextView {
+    @_spi(KumiDeveloper) public static func prepareDemoMetal() async -> Bool {
+        await KumiMetalRenderer.prepare()
     }
 
     func clearDemoMetal() {
@@ -171,8 +171,8 @@ extension PineNativeTextView {
         setNeedsDisplay()
     }
 
-    @_spi(PineDeveloper) public func setDemoMetal(_ enabled: Bool, vertical: Bool, paged: Bool,
-                                                   sharingSection other: PineNativeTextView? = nil) throws {
+    @_spi(KumiDeveloper) public func setDemoMetal(_ enabled: Bool, vertical: Bool, paged: Bool,
+                                                   sharingSection other: KumiNativeTextView? = nil) throws {
         guard enabled != (librarySurface != nil) else { return }
         if enabled {
             librarySurface = try LibraryMetalSource(self, vertical: vertical, paged: paged, sharing: other?.librarySurface)

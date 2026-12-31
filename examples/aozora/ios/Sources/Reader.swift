@@ -1,4 +1,4 @@
-import Pine
+import Kumi
 import UIKit
 
 final class Reader: UIViewController, UIGestureRecognizerDelegate {
@@ -26,7 +26,7 @@ final class Reader: UIViewController, UIGestureRecognizerDelegate {
     private var request: Task<Void, Never>?
     private var layoutTask: Task<Void, Never>?
     private var format: BookViewport.Format?
-    private var settled: (anchor: PinePosition, shown: PinePosition)?
+    private var settled: (anchor: KumiPosition, shown: KumiPosition)?
     private var illustrations: IllustrationStore?
     private let retryIllustrations = UIButton(type: .system)
     /// 表示中の本文。挿絵の大きさが分かったときに、変わった区間だけを測り直すために残す。
@@ -100,8 +100,8 @@ final class Reader: UIViewController, UIGestureRecognizerDelegate {
         updateChapter()
         contentsButton.accessibilityLabel = "目次、しおり、メモ"
         body.selectionActions = [
-            PineSelectionAction(title: "マーカー") { [weak self] in self?.mark(withNote: false) },
-            PineSelectionAction(title: "メモ") { [weak self] in self?.mark(withNote: true) },
+            KumiSelectionAction(title: "マーカー") { [weak self] in self?.mark(withNote: false) },
+            KumiSelectionAction(title: "メモ") { [weak self] in self?.mark(withNote: true) },
         ]
         bookmark.accessibilityLabel = "しおり"
         bookmark.accessibilityIdentifier = "bookmark"
@@ -547,7 +547,7 @@ final class Reader: UIViewController, UIGestureRecognizerDelegate {
         UIAccessibility.post(notification: .screenChanged, argument: searchBar)
     }
 
-    private func lead(of position: PinePosition, in index: SearchIndex) -> (range: Range<Int>, images: Int)? {
+    private func lead(of position: KumiPosition, in index: SearchIndex) -> (range: Range<Int>, images: Int)? {
         guard let section = Int(position.chapter), sections.indices.contains(section) else { return nil }
         return index.lead(section: section, offset: position.offset)
     }
@@ -567,7 +567,7 @@ final class Reader: UIViewController, UIGestureRecognizerDelegate {
         if paged || !unchanged { body.jump(to: finding.origin, context: false) }
         if !unchanged {
             // 文字の大きさを元に戻したときに、検索前と同じページへ戻れるようにする。
-            let origin = PinePosition(chapter: String(finding.origin.section), offset: finding.origin.start)
+            let origin = KumiPosition(chapter: String(finding.origin.section), offset: finding.origin.start)
             settled = body.position.map { (origin, $0) }
         }
     }
@@ -604,7 +604,7 @@ final class Reader: UIViewController, UIGestureRecognizerDelegate {
         let twoPages = paged && spread && BookViewport.Format.fitsSpread(view.bounds.size)
         let margin = (twoPages ? 32 : sideInset) + max(view.safeAreaInsets.left, view.safeAreaInsets.right)
         guard size.width > 2 * margin else { return }
-        var next = BookViewport.Format(size: size, vertical: vertical, paged: paged, style: PineTextStyle(), sideInset: margin)
+        var next = BookViewport.Format(size: size, vertical: vertical, paged: paged, style: KumiTextStyle(), sideInset: margin)
         if twoPages {
             next.columns = 2
             next.gutter = 64
@@ -620,7 +620,7 @@ final class Reader: UIViewController, UIGestureRecognizerDelegate {
         results = []
         developer.isEnabled = false
         format = next
-        let anchor = readingAnchor ?? content.restore(PinePosition.load(forKey: book.key))
+        let anchor = readingAnchor ?? content.restore(KumiPosition.load(forKey: book.key))
         // 見つけた箇所を表示中に書式を変えたときは、改ページの位置が動いても続けて見えるようにする。
         let found = body.showsFound ? body.found : nil
         body.alpha = 0
@@ -772,13 +772,13 @@ final class Reader: UIViewController, UIGestureRecognizerDelegate {
     }
 
     // ページの先頭に揃えるたびに少しずつ前へ戻らないよう、読み進めていなければ最初に開いた位置を使い続ける。
-    private var readingAnchor: PinePosition? {
+    private var readingAnchor: KumiPosition? {
         let shown = body.position
         return settled.flatMap { $0.shown == shown ? $0.anchor : nil } ?? shown
     }
 
     private func install(_ text: IllustratedText, _ layout: BookLayout, _ shapes: IllustrationShapes,
-                         at anchor: PinePosition?) throws {
+                         at anchor: KumiPosition?) throws {
         guard let format else { return }
         let plates = illustrations.map { store in
             IllustrationPlates(text.items, store: store,

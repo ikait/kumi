@@ -7,8 +7,8 @@ private let measurementNotes = [
     "probe overhead is not subtracted",
 ]
 
-private func platform() -> PineNativeProfilePlatform {
-    var value = PineNativeProfilePlatform()
+private func platform() -> KumiNativeProfilePlatform {
+    var value = KumiNativeProfilePlatform()
     value.name = .ios
     value.osVersion = "26.5"
     value.deviceModel = "iPhone"
@@ -16,8 +16,8 @@ private func platform() -> PineNativeProfilePlatform {
     return value
 }
 
-private func build() -> PineNativeProfileBuild {
-    var value = PineNativeProfileBuild()
+private func build() -> KumiNativeProfileBuild {
+    var value = KumiNativeProfileBuild()
     value.gitRevision = revision
     value.gitTreeState = "clean"
     value.appVersion = "1.0"
@@ -27,16 +27,16 @@ private func build() -> PineNativeProfileBuild {
     return value
 }
 
-private func fixture() -> PineNativeProfileFixture {
-    var value = PineNativeProfileFixture()
+private func fixture() -> KumiNativeProfileFixture {
+    var value = KumiNativeProfileFixture()
     value.name = "long-xhtml-horizontal"
     value.repetitions = 64
     value.utf8Sha256 = fixtureSHA
     return value
 }
 
-private func configuration() throws -> PineNativeProfileConfiguration {
-    try PineNativeProfileConfiguration.validated(
+private func configuration() throws -> KumiNativeProfileConfiguration {
+    try KumiNativeProfileConfiguration.validated(
         profile: .scroll,
         warmupDurationNs: 2_000_000_000,
         measureDurationNs: 10_000_000_000,
@@ -45,11 +45,11 @@ private func configuration() throws -> PineNativeProfileConfiguration {
     )
 }
 
-private func failedLayout() throws -> PineNativeProfileResult {
-    var result = PineNativeProfileResult()
+private func failedLayout() throws -> KumiNativeProfileResult {
+    var result = KumiNativeProfileResult()
     result.runId = "22222222-2222-4222-8222-222222222222"
     result.status = .failed
-    result.error = PineNativeProfileError(stage: .layout, message: "native layout failed")
+    result.error = KumiNativeProfileError(stage: .layout, message: "native layout failed")
     result.platform = platform()
     result.profile = .scroll
     result.fixture = fixture()
@@ -59,8 +59,8 @@ private func failedLayout() throws -> PineNativeProfileResult {
     return result
 }
 
-private func passingScroll() throws -> PineNativeProfileResult {
-    var result = PineNativeProfileResult()
+private func passingScroll() throws -> KumiNativeProfileResult {
+    var result = KumiNativeProfileResult()
     result.runId = "11111111-1111-4111-8111-111111111111"
     result.status = .passed
     result.error = nil
@@ -85,7 +85,7 @@ private func passingScroll() throws -> PineNativeProfileResult {
     result.display.scheduledPeriodNs = [8_333_333, 8_333_333]
     result.display.displayModeChangeCount = 0
     result.display.sampleOverflowCount = 0
-    result.display.summaryMs = try PineNativeProfileStatistics.summaryMilliseconds([8_333_000] as [UInt64])
+    result.display.summaryMs = try KumiNativeProfileStatistics.summaryMilliseconds([8_333_000] as [UInt64])
     result.display.estimatedMissedPeriods = 0
 
     result.scroll.viewportWidthLogicalPx = 390
@@ -97,11 +97,11 @@ private func passingScroll() throws -> PineNativeProfileResult {
     result.scroll.drawStartOffsetNs = [1_000, 2_500_001_000, 5_000_001_000, 7_500_001_000]
     result.scroll.drawDurationNs = [2_000_000, 2_000_000, 2_000_000, 2_000_000]
     result.scroll.drawSampleOverflowCount = 0
-    result.scroll.drawSummaryMs = try PineNativeProfileStatistics.summaryMilliseconds(result.scroll.drawDurationNs)
+    result.scroll.drawSummaryMs = try KumiNativeProfileStatistics.summaryMilliseconds(result.scroll.drawDurationNs)
     result.scroll.visibleLookupStartOffsetNs = [1_100]
     result.scroll.visibleLookupDurationNs = [20_000]
     result.scroll.visibleLookupSampleOverflowCount = 0
-    result.scroll.visibleLookupSummaryMs = try PineNativeProfileStatistics.summaryMilliseconds(
+    result.scroll.visibleLookupSummaryMs = try KumiNativeProfileStatistics.summaryMilliseconds(
         result.scroll.visibleLookupDurationNs
     )
     result.scroll.drawCountByQuarter = [1, 1, 1, 1]
@@ -140,7 +140,7 @@ private func passingScroll() throws -> PineNativeProfileResult {
 private enum NativeProfileParityHost {
     static func main() throws {
         guard CommandLine.arguments.count == 2 else {
-            throw PineNativeProfileContractError.invalidConfiguration(
+            throw KumiNativeProfileContractError.invalidConfiguration(
                 "usage: NativeProfileParityHost OUTPUT_DIR"
             )
         }
@@ -149,7 +149,7 @@ private enum NativeProfileParityHost {
             ("passing-scroll", try passingScroll()),
             ("failed-layout", try failedLayout()),
         ] {
-            _ = try PineNativeProfileResultWriter.write(
+            _ = try KumiNativeProfileResultWriter.write(
                 result,
                 to: output.appendingPathComponent("swift-\(name).json"),
                 markerRelativePath: "swift-\(name).json"

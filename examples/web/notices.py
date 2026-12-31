@@ -22,7 +22,7 @@ def main(target):
     tree = cargo("tree", "--target", target, "--edges", "normal", "--prefix", "none",
                  "--no-dedupe", "--format", "{p}")
     used = {line.split(" (")[0] for line in tree.splitlines()}
-    print("Pine\n")
+    print("Kumi\n")
     print((ROOT / "LICENSE").read_text())
     for package in sorted(graph["packages"], key=lambda p: (p["name"], p["version"])):
         if not package["source"] or f"{package['name']} v{package['version']}" not in used:

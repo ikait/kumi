@@ -8,7 +8,7 @@ VIEWPORT_WIDTH="${VIEWPORT_WIDTH:-360}"
 VIEWPORT_HEIGHT="${VIEWPORT_HEIGHT:-720}"
 ADVANCE="${ADVANCE:-10}"
 
-cargo run -p pine-core --example visibility_benchmark --release -- \
+cargo run -p kumi-core --example visibility_benchmark --release -- \
   "${ITERATIONS}" \
   "${PARAGRAPHS}" \
   "${REPEAT_PER_PARAGRAPH}" \

@@ -1,6 +1,6 @@
-import Pine
+import Kumi
 import XCTest
-@testable import PineLibrary
+@testable import KumiLibrary
 
 /// 期待値は examples/aozora/tests/annotations.json にあり、Android のテストと共有する。
 private struct AnnotationFixture: Decodable {
@@ -152,7 +152,7 @@ final class AnnotationTests: XCTestCase {
                     XCTAssertFalse(view.showsStart(of: range), note)
                     view.jump(to: range, context: false)
                     XCTAssertTrue(view.showsStart(of: range), note)
-                    let marks = view.subviews.compactMap { $0 as? PineTextView }.flatMap { text in
+                    let marks = view.subviews.compactMap { $0 as? KumiTextView }.flatMap { text in
                         text.scrollView.subviews.compactMap { $0 as? MarkView }.map { $0.convert($0.bounds, to: view) }
                     }.filter { $0.intersects(view.bounds) }
                     let fills = marks.filter { min($0.width, $0.height) > 5 }
@@ -161,7 +161,7 @@ final class AnnotationTests: XCTestCase {
                     XCTAssertGreaterThan(marks.count, fills.count, note)
                     let first = try XCTUnwrap(fills.first)
                     // 印を付けた文字を選択し直すと、ルビや文字参照を含む段落でも同じ原文の範囲になる。
-                    let overlay = try XCTUnwrap(view.subviews.compactMap { $0 as? PineSelectionView }.first)
+                    let overlay = try XCTUnwrap(view.subviews.compactMap { $0 as? KumiSelectionView }.first)
                     let input = try XCTUnwrap(overlay.subviews.compactMap { $0 as? UITextInput }.first)
                     let last = try XCTUnwrap(fills.last)
                     func position(_ point: CGPoint) -> UITextPosition? {
@@ -211,8 +211,8 @@ final class AnnotationTests: XCTestCase {
                 XCTAssertEqual(newIndex.locate(saved.anchor, revision: "1").map(newIndex.ranges), [target], word)
                 // 読書位置で使う変換とも、範囲の両端が一致する。
                 for (from, to) in [(source.start, target.start), (source.end - 1, target.end - 1)] {
-                    let position = old.bookmark(PinePosition(chapter: String(source.section), offset: from))
-                    XCTAssertEqual(new.restore(position), PinePosition(chapter: String(target.section), offset: to), word)
+                    let position = old.bookmark(KumiPosition(chapter: String(source.section), offset: from))
+                    XCTAssertEqual(new.restore(position), KumiPosition(chapter: String(target.section), offset: to), word)
                 }
             }
         }
@@ -311,7 +311,7 @@ final class AnnotationTests: XCTestCase {
                         view.markers = [.init(id: "m", range: range, hasNote: false)]
                         view.jump(to: range, context: false)
                         XCTAssertTrue(view.showsStart(of: range), "\(note) \(word)")
-                        let surface = try XCTUnwrap(view.subviews.compactMap { $0 as? PineTextView }
+                        let surface = try XCTUnwrap(view.subviews.compactMap { $0 as? KumiTextView }
                             .first { Int($0.position?.chapter ?? "") == range.section })
                         let length = surface.textRects(in: range.start..<range.end).reduce(0) { $0 + (vertical ? $1.height : $1.width) }
                         XCTAssertEqual(length / 18, 4, accuracy: 0.3, "\(note) \(word)")

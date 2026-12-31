@@ -73,13 +73,13 @@ install -m 0644 .tmp/native-action.env docs/performance-baselines/native-action.
 ### メモリーとキャッシュ
 
 ```sh
-cargo run --release --locked -p pine-core --example cache_soak -- 100000
+cargo run --release --locked -p kumi-core --example cache_soak -- 100000
 ```
 
 縦書きと横書き、150通りの幅で文書を組み直し、古い結果が捨てられることを調べる。キャッシュが16件を超えるか、常駐メモリーが途中から32 MiB を超えて増えると失敗する。回数を省略すると1万回になり、CI ではこの回数で実行する。
 
 ```sh
-cargo run --release --locked -p pine-core --example book_memory -- \
+cargo run --release --locked -p kumi-core --example book_memory -- \
   examples/native/fixtures/botchan.xhtml 110
 ```
 
@@ -92,13 +92,13 @@ cargo run --release --locked -p pine-core --example book_memory -- \
 | 横書き | 110 | 1,650 | 33,835,180 B | 18,320 B |
 | 縦書き | 110 | 1,760 | 30,204,960 B | 19,200 B |
 
-値は64ビット環境の Rust のヒープだけで、文書の文字列、端末のフォント、画面に表示中の章は含まない。SDK の `PineBook` は、原文の範囲だけを残す方式を使う。
+値は64ビット環境の Rust のヒープだけで、文書の文字列、端末のフォント、画面に表示中の章は含まない。SDK の `KumiBook` は、原文の範囲だけを残す方式を使う。
 
 ## アプリの中の計測表示
 
 <a id="demo-meter"></a>
 
-### Pine Native Demo の「計測」
+### Kumi Native Demo の「計測」
 
 画面下部の「計測」は、約0.5秒ごとに値を更新する。操作しながら変化を見るためのもので、画面に実際に表示されたフレーム数を保証しない。
 
@@ -115,7 +115,7 @@ cargo run --release --locked -p pine-core --example book_memory -- \
 
 <a id="ios-metal"></a>
 
-### Pine Native Demo の描画方式の比較（iOS）
+### Kumi Native Demo の描画方式の比較（iOS）
 
 「計測」で、Core Graphics と Metal の描画を比べられる。「自動比較」は、二つの方式で同じ経路を同じ速さで進める。速さは毎秒1、5、15画面から選ぶ。
 
@@ -138,11 +138,11 @@ cargo run --release --locked -p pine-core --example book_memory -- \
 
 <a id="ios-library-metal"></a>
 
-### Pine文庫の描画方式の比較（iOS）
+### Kumi文庫の描画方式の比較（iOS）
 
-[開発者メニュー](../examples/aozora/README.md#ios-の開発者メニュー)の「自動比較を開始」で、開いている作品の現在位置から比較する。速さと集計の方法は Pine Native Demo と同じ。
+[開発者メニュー](../examples/aozora/README.md#ios-の開発者メニュー)の「自動比較を開始」で、開いている作品の現在位置から比較する。速さと集計の方法は Kumi Native Demo と同じ。
 
-処理時間には、新しいページの準備、区間の組版、最初の描画も含む。組み終えた章だけを描く Pine Native Demo の値とは比べられない。
+処理時間には、新しいページの準備、区間の組版、最初の描画も含む。組み終えた章だけを描く Kumi Native Demo の値とは比べられない。
 
 先に測った方式の後処理が、次の方式の結果に重なることがある。作品、位置、書式、速さをそろえ、順番を入れ替えて複数回測る。
 

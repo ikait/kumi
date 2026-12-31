@@ -4,20 +4,20 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 IOS_DIR="${ROOT_DIR}/examples/native/ios"
 BUILD_DIR="${ROOT_DIR}/.tmp/native-goldens/ios"
-APP_DIR="${BUILD_DIR}/PineNativeDemo.app"
+APP_DIR="${BUILD_DIR}/KumiNativeDemo.app"
 CAPTURE_DIR="${BUILD_DIR}/captures"
-BUNDLE_ID="dev.pine.sample.ios"
+BUNDLE_ID="dev.kumi.sample.ios"
 
 command -v xcrun >/dev/null
 command -v codesign >/dev/null
 
-if [[ -n "${PINE_IOS_SIMULATOR_UDID:-}" ]]; then
-  DEVICE="${PINE_IOS_SIMULATOR_UDID}"
+if [[ -n "${KUMI_IOS_SIMULATOR_UDID:-}" ]]; then
+  DEVICE="${KUMI_IOS_SIMULATOR_UDID}"
 else
   DEVICE="$(xcrun simctl list devices booted | awk -F '[()]' '/Booted/ { print $2 }')"
 fi
 if [[ -z "${DEVICE}" || "${DEVICE}" == *$'\n'* ]]; then
-  echo "Expected exactly one booted iOS simulator; set PINE_IOS_SIMULATOR_UDID" >&2
+  echo "Expected exactly one booted iOS simulator; set KUMI_IOS_SIMULATOR_UDID" >&2
   exit 1
 fi
 
@@ -49,7 +49,7 @@ if [[ "${HOST_ARCH}" != "arm64" && "${HOST_ARCH}" != "x86_64" ]]; then
   exit 1
 fi
 
-# Pine文庫用の Metal 描画は、SDK としてビルドするときだけ現れる入口に依存する。
+# Kumi文庫用の Metal 描画は、SDK としてビルドするときだけ現れる入口に依存する。
 SDK_SOURCES=()
 for source in "${ROOT_DIR}/sdk/apple/"*.swift; do
   [[ "${source##*/}" == LibraryMetal.swift ]] || SDK_SOURCES+=("${source}")
@@ -62,27 +62,27 @@ xcrun --sdk iphonesimulator swiftc \
   -I "${IOS_DIR}" \
   -Xcc "-fmodule-map-file=${IOS_DIR}/module.modulemap" \
   -L "${ROOT_DIR}/dist/ios/universal-apple-ios-sim" \
-  -lpine_ffi \
-  "${IOS_DIR}/PineNativeRendererSample.swift" \
-  "${IOS_DIR}/PineNativeRendererUsageSmoke.swift" \
+  -lkumi_ffi \
+  "${IOS_DIR}/KumiNativeRendererSample.swift" \
+  "${IOS_DIR}/KumiNativeRendererUsageSmoke.swift" \
   "${ROOT_DIR}/examples/shared/ios/ReaderInteraction.swift" \
-  "${IOS_DIR}/PineReader.swift" \
-  "${IOS_DIR}/PineMetalRenderer.swift" \
+  "${IOS_DIR}/KumiReader.swift" \
+  "${IOS_DIR}/KumiMetalRenderer.swift" \
   "${IOS_DIR}/ReaderComparison.swift" \
   "${SDK_SOURCES[@]}" \
   "${IOS_DIR}/TypographyGallery.swift" \
-  "${IOS_DIR}/PineNativeDemoViewController.swift" \
-  "${IOS_DIR}/PineNativeGoldenCapture.swift" \
-  "${IOS_DIR}/PineNativeDemoAppDelegate.swift" \
-  -o "${APP_DIR}/PineNativeDemo"
+  "${IOS_DIR}/KumiNativeDemoViewController.swift" \
+  "${IOS_DIR}/KumiNativeGoldenCapture.swift" \
+  "${IOS_DIR}/KumiNativeDemoAppDelegate.swift" \
+  -o "${APP_DIR}/KumiNativeDemo"
 
 cp "${ROOT_DIR}/examples/native/fixtures/"{novel.xhtml,chapter.xhtml,botchan.xhtml,reader-settings.json} "${APP_DIR}/"
 cp -R "${ROOT_DIR}/examples/native/fixtures/gallery" "${APP_DIR}/"
 cp "${IOS_DIR}/Info.plist" "${APP_DIR}/Info.plist"
-plutil -replace CFBundleExecutable -string PineNativeDemo "${APP_DIR}/Info.plist"
+plutil -replace CFBundleExecutable -string KumiNativeDemo "${APP_DIR}/Info.plist"
 plutil -replace CFBundleIdentifier -string "${BUNDLE_ID}" "${APP_DIR}/Info.plist"
-plutil -replace CFBundleName -string PineNativeDemo "${APP_DIR}/Info.plist"
-plutil -replace CFBundleDisplayName -string "Pine Native Demo" "${APP_DIR}/Info.plist"
+plutil -replace CFBundleName -string KumiNativeDemo "${APP_DIR}/Info.plist"
+plutil -replace CFBundleDisplayName -string "Kumi Native Demo" "${APP_DIR}/Info.plist"
 plutil -insert MinimumOSVersion -string 15.0 "${APP_DIR}/Info.plist" 2>/dev/null || \
   plutil -replace MinimumOSVersion -string 15.0 "${APP_DIR}/Info.plist"
 
@@ -103,7 +103,7 @@ FAILED=0
 for LANGUAGE in ja-JP en-US; do
   rm -rf "${DATA_DIR}/Documents/native-goldens"
   xcrun simctl launch --terminate-running-process "${DEVICE}" "${BUNDLE_ID}" \
-    --pine-capture-goldens -AppleLanguages "(${LANGUAGE})" >/dev/null
+    --kumi-capture-goldens -AppleLanguages "(${LANGUAGE})" >/dev/null
   for _ in $(seq 1 600); do
     [[ -f "${STATUS_FILE}" ]] && break
     sleep 0.1

@@ -5,12 +5,12 @@ cd "$(dirname "$0")/.."
 : "${ANDROID_SERIAL:?set ANDROID_SERIAL to a test emulator}"
 [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]] || exit 2
 apk="${1:?APK を指定する}"
-app=dev.pine.sample
+app=dev.kumi.sample
 out=.tmp/demo-android
 mkdir -p "$out"
 adb install -r "$apk"
 adb logcat -b crash -c
-adb shell am start -W -n "$app/.PineNativeDemoActivity"
+adb shell am start -W -n "$app/.KumiNativeDemoActivity"
 sleep 5
 adb exec-out screencap -p > "$out/screen.png"
 adb shell pidof "$app"

@@ -63,7 +63,7 @@ function bundledFonts(options) {
 /** 文書の設定から、ひな形のファイルの内容を作る。 */
 function makeTemplate(name, settings) {
   const kept = Object.entries(settings).filter(([key]) => !CONTENT_SETTINGS.includes(key));
-  return { format: 'pine-template', version: 1, name, settings: Object.fromEntries(kept) };
+  return { format: 'kumi-template', version: 1, name, settings: Object.fromEntries(kept) };
 }
 
 if (typeof module === 'object') module.exports = { PAPER_SIZES, CONTENT_SETTINGS, chooseFonts, bundledFonts, makeTemplate };

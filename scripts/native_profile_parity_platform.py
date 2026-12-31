@@ -15,7 +15,7 @@ class UnsupportedHostError(Exception):
 def swift_compile_command(system, machine, output, sources):
     common = [
         "-D",
-        "PINE_NATIVE_PROFILE",
+        "KUMI_NATIVE_PROFILE",
         "-parse-as-library",
         *(str(source) for source in sources),
         "-o",

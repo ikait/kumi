@@ -1,15 +1,15 @@
-//! 表と画像のように、pine-core の外で組んで本文に差し込むまとまり。
+//! 表と画像のように、kumi-core の外で組んで本文に差し込むまとまり。
 //!
-//! 本文の中では同じ大きさの画像として扱わせる。改ページの位置は pine-core が決め、
+//! 本文の中では同じ大きさの画像として扱わせる。改ページの位置は kumi-core が決め、
 //! 中身は決まった場所に後から描く。
 
 use std::rc::Rc;
 
-use pine_core::display_list::DisplayItem;
-use pine_core::geometry::Rect;
-use pine_core::import::{DocumentAdapter, XhtmlAdapter};
-use pine_core::layout::{LayoutEngine, ViewportSpec};
-use pine_core::pagination::PaginatedChapter;
+use kumi_core::display_list::DisplayItem;
+use kumi_core::geometry::Rect;
+use kumi_core::import::{DocumentAdapter, XhtmlAdapter};
+use kumi_core::layout::{LayoutEngine, ViewportSpec};
+use kumi_core::pagination::PaginatedChapter;
 
 use crate::chart::{self, Chart, Drawing, LABEL_SCALE};
 use crate::compose::{cell_stylesheet, Options, PlacedImage, Sheet, BODY};

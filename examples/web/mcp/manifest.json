@@ -1,19 +1,19 @@
 {
   "manifest_version": "0.3",
-  "name": "pine",
-  "display_name": "Pine 組版",
+  "name": "kumi",
+  "display_name": "Kumi 組版",
   "version": "0.1.0",
   "description": "日本語の縦書きと横書きの資料を組み、PDF を作ります。",
   "long_description": "原稿を渡すと、報告書、縦書きの冊子、一枚の案内などの紙面に組みます。AI が紙面を画像で確かめて直し、PDF を保存します。原稿と PDF は、選んだフォルダーの中に保存します。",
-  "author": { "name": "Pine contributors" },
-  "repository": { "type": "git", "url": "https://github.com/ikait/pine" },
+  "author": { "name": "Kumi contributors" },
+  "repository": { "type": "git", "url": "https://github.com/ikait/kumi" },
   "license": "MIT",
   "server": {
     "type": "node",
     "entry_point": "server.js",
     "mcp_config": {
       "command": "node",
-      "args": ["${__dirname}/server.js", "${user_config.folder}/Pine"]
+      "args": ["${__dirname}/server.js", "${user_config.folder}/Kumi"]
     }
   },
   "tools": [
@@ -32,7 +32,7 @@
     "folder": {
       "type": "directory",
       "title": "保存するフォルダー",
-      "description": "この中に Pine フォルダーを作り、文書と PDF を保存します。",
+      "description": "この中に Kumi フォルダーを作り、文書と PDF を保存します。",
       "required": true,
       "default": "${HOME}/Documents"
     }

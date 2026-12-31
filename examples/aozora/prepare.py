@@ -70,7 +70,7 @@ def reading_styles():
         if field["id"] == "text-indent":
             for key, title, initial in [("first", "段落先頭の括弧", "full-width"),
                                         ("wrap", "折り返し後の括弧", "flush")]:
-                fields.append(dict(group=group, id=f"--pine-{key}-bracket", title=title,
+                fields.append(dict(group=group, id=f"--kumi-{key}-bracket", title=title,
                                    choices=["full-width", "half-width", "flush"],
                                    labels=["全角", "半角", "詰める"], initial=initial))
     return dict(presets=data["presets"], fields=fields,
