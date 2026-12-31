@@ -392,22 +392,184 @@ fn list(lines: &[(usize, Option<u32>, &str)], base: f32, room: f32, vertical: bo
         .collect()
 }
 
-pub struct Document {
+/// 本文の中の見出し。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Heading {
+    /// 書式と読みを除いた文字。
+    pub text: String,
+    /// 章の見出しを 0 とした深さ。文書の題名は None とする。
+    pub depth: Option<usize>,
+}
+
+/// 新しいページから始まる、ひと続きの本文。
+#[derive(Debug, Default)]
+pub struct Section {
     pub body: String,
     pub insets: Vec<Inset>,
     pub items: Vec<Item>,
+    /// `body` にある見出し。出る順に並ぶ。
+    pub headings: Vec<Heading>,
+}
+
+#[derive(Debug, Default)]
+pub struct Document {
+    pub sections: Vec<Section>,
+    /// 書式と読みを除いた題名。
     pub title: Option<String>,
+    /// 表紙に置く題名の XHTML。
+    pub cover: String,
+}
+
+/// 原稿の読み方。
+#[derive(Default)]
+pub struct Reading<'a> {
+    pub vertical: bool,
+    /// 書式で段落の先頭を字下げする。
+    pub indented: bool,
+    /// 一行に入る文字の数。
+    pub room: f32,
+    /// 文書の題名。空なら、原稿の最初の見出しを使う。
+    pub title: &'a str,
+    /// 表紙を付ける。題名を本文の最初で繰り返さない。
+    pub cover: bool,
+    /// 章の見出しを新しいページから始める。
+    pub chapter_breaks: bool,
+}
+
+/// `# 見出し` の行を、段階と文章に分ける。
+fn heading_line(line: &str) -> Option<(usize, &str)> {
+    let level = line.bytes().take_while(|&b| b == b'#').count();
+    let content = (1..=3)
+        .contains(&level)
+        .then(|| line[level..].strip_prefix([' ', '　']))??;
+    Some((level, content.trim())).filter(|(_, content)| !content.is_empty())
+}
+
+fn page_break(line: &str) -> bool {
+    let line = line.trim();
+    (line.len() >= 3 && line.bytes().all(|b| b == b'=')) || line == "［＃改ページ］"
+}
+
+/// `<p>` と `</p>` の間に置く XHTML にする。改行した後は次の段落にする。
+pub fn inline(text: &str, vertical: bool) -> String {
+    let mut out = String::new();
+    for (index, line) in text.trim().lines().enumerate() {
+        if index > 0 {
+            out.push_str("</p><p>");
+        }
+        inlines(&mut out, line.trim(), vertical);
+    }
+    out
+}
+
+/// 書式と読みのない文字を、段落の中に置く XHTML にする。
+pub fn literal(text: &str, vertical: bool) -> String {
+    let mut out = String::new();
+    plain(&mut out, text, vertical);
+    out
+}
+
+/// 書式、読み、改行を除いた文字にする。
+pub fn bare(text: &str) -> String {
+    let mut out = String::new();
+    for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        let line = plain_text(&inline(line, false));
+        // 欧文の語がつながらないよう、英数字どうしの間だけに空白を入れる。
+        let word = |c: Option<char>| c.is_some_and(|c| c.is_ascii_graphic());
+        if word(out.chars().last()) && word(line.chars().next()) {
+            out.push(' ');
+        }
+        out.push_str(&line);
+    }
+    out
 }
 
 /// 一行を一段落にする。`#` で始まる行は見出し、`- ` や `1. ` で始まる行は箇条書き、
-/// `---` だけの行は区切りの線にする。両端が `|` の行が続くところは表にする。
-/// `room` は一行に入る文字の数。
-pub fn parse(text: &str, vertical: bool, indented: bool, room: f32) -> Document {
-    let (mut body, mut title) = (String::new(), None);
-    let (mut insets, mut items) = (vec![], vec![]);
+/// `---` だけの行は区切りの線、`===` だけの行は改ページにする。両端が `|` の行が続くところは表にする。
+pub fn parse(text: &str, reading: &Reading) -> Document {
+    let (vertical, indented) = (reading.vertical, reading.indented);
     let mut lines = text.lines().map(str::trim_end).peekable();
+    while lines.next_if(|line| line.trim().is_empty()).is_some() {}
+
+    let mut title = Some(bare(reading.title)).filter(|title| !title.is_empty());
+    let named = title.is_some();
+    let mut cover = inline(reading.title, vertical);
+    if reading.cover {
+        let first = lines.peek().and_then(|line| heading_line(line));
+        if let Some((1, content)) = first {
+            let text = bare(content);
+            if title.as_ref().is_none_or(|title| *title == text) {
+                if !named {
+                    cover = inline(content, vertical);
+                    title = Some(text);
+                }
+                lines.next();
+            }
+        }
+    }
+    let headings: Vec<_> = lines.clone().filter_map(heading_line).collect();
+    let mut title_at = None;
+    if let Some(&(level, content)) = headings.first() {
+        let text = bare(content);
+        let only = headings.iter().filter(|heading| heading.0 == 1).count() == 1;
+        if title.is_none() {
+            cover = inline(content, vertical);
+        }
+        let title = title.get_or_insert_with(|| text.clone());
+        // 題名の見出しは、章として数えない。
+        if level == 1 && *title == text && (named || only) {
+            title_at = Some(0);
+        }
+    }
+    let chapter = headings
+        .iter()
+        .skip(usize::from(title_at.is_some()))
+        .map(|heading| heading.0)
+        .min();
+
+    let mut sections = vec![Section::default()];
+    let mut seen = 0;
     while let Some(line) = lines.next() {
         if line.trim().is_empty() {
+            continue;
+        }
+        let heading = heading_line(line).map(|(level, content)| {
+            let depth = (title_at != Some(seen)).then(|| level - chapter.unwrap_or(level));
+            seen += 1;
+            (level, content, depth)
+        });
+        let section = &sections[sections.len() - 1];
+        // 題名だけのページを作らないよう、題名の直後の章は続けて置く。
+        let alone = section.headings.len() == 1
+            && section.headings[0].depth.is_none()
+            && section.body.ends_with("</h1>");
+        let chapter_break = reading.chapter_breaks
+            && !alone
+            && heading.is_some_and(|(_, _, depth)| depth == Some(0));
+        if page_break(line) || chapter_break {
+            if !section.body.is_empty() {
+                sections.push(Section::default());
+            }
+            if heading.is_none() {
+                continue;
+            }
+        }
+        let last = sections.len() - 1;
+        let Section {
+            body,
+            insets,
+            items,
+            headings,
+        } = &mut sections[last];
+        if let Some((level, content, depth)) = heading {
+            body.push_str(&format!(
+                "<h{level}>{}</h{level}>",
+                inline(content, vertical)
+            ));
+            headings.push(Heading {
+                text: bare(content),
+                depth,
+            });
             continue;
         }
         if let Some(first) = item_line(line) {
@@ -421,13 +583,15 @@ pub fn parse(text: &str, vertical: bool, indented: bool, room: f32) -> Document 
                 lines.next();
             }
             let base = f32::from(u8::from(indented));
-            for (item, (.., content)) in list(&found, base, room, vertical).into_iter().zip(&found)
+            for (item, (.., content)) in list(&found, base, reading.room, vertical)
+                .into_iter()
+                .zip(&found)
             {
                 body.push_str(&format!(
                     "{ITEM} style=\"margin-inline-start:{}em;text-indent:0\">",
                     item.indent
                 ));
-                inlines(&mut body, content, vertical);
+                inlines(body, content, vertical);
                 // 空の項目にも一行分の場所を取る。
                 body.push_str(if content.is_empty() {
                     "　</p>"
@@ -457,32 +621,20 @@ pub fn parse(text: &str, vertical: bool, indented: bool, room: f32) -> Document 
             insets.push(Inset::Figure(images));
             continue;
         }
-        let level = line.bytes().take_while(|&b| b == b'#').count();
-        let heading = (1..=3)
-            .contains(&level)
-            .then(|| line[level..].strip_prefix([' ', '　']))
-            .flatten();
-        let (tag, content) = match heading {
-            Some(content) => (format!("h{level}"), content.trim()),
-            // 書式で字下げするときは、原稿の字下げを重ねない。
-            None if indented => ("p".into(), line.strip_prefix('　').unwrap_or(line)),
-            None => ("p".into(), line),
+        // 書式で字下げするときは、原稿の字下げを重ねない。
+        let content = match indented {
+            true => line.strip_prefix('　').unwrap_or(line),
+            false => line,
         };
-        if content.is_empty() {
-            continue;
-        }
-        let mut inner = String::new();
-        inlines(&mut inner, content, vertical);
-        if heading.is_some() && title.is_none() {
-            title = Some(plain_text(&inner));
-        }
-        body.push_str(&format!("<{tag}>{inner}</{tag}>"));
+        body.push_str("<p>");
+        inlines(body, content, vertical);
+        body.push_str("</p>");
     }
+    sections.retain(|section| !section.body.is_empty());
     Document {
-        body,
-        insets,
-        items,
+        sections,
         title,
+        cover,
     }
 }
 
@@ -503,6 +655,85 @@ fn plain_text(html: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct One {
+        body: String,
+        insets: Vec<Inset>,
+        items: Vec<Item>,
+        title: Option<String>,
+    }
+
+    fn parse(text: &str, vertical: bool, indented: bool, room: f32) -> One {
+        let reading = Reading {
+            vertical,
+            indented,
+            room,
+            ..Reading::default()
+        };
+        let mut document = super::parse(text, &reading);
+        assert_eq!(document.sections.len(), 1);
+        let section = document.sections.remove(0);
+        One {
+            body: section.body,
+            insets: section.insets,
+            items: section.items,
+            title: document.title,
+        }
+    }
+
+    #[test]
+    fn titles_chapters_and_page_breaks() {
+        let shape = |text: &str, title: &str, cover: bool, chapter_breaks: bool| {
+            let reading = Reading {
+                title,
+                cover,
+                chapter_breaks,
+                ..Reading::default()
+            };
+            let document = super::parse(text, &reading);
+            let sections: Vec<Vec<_>> = document
+                .sections
+                .iter()
+                .map(|section| {
+                    let headings = section.headings.iter();
+                    headings.map(|h| (h.text.clone(), h.depth)).collect()
+                })
+                .collect();
+            (document.title.unwrap_or_default(), sections)
+        };
+        let head = |text: &str, depth| (text.to_owned(), depth);
+        let text = "# 題《だい》\n## 甲\n文\n### 子\n## 乙\n===\n===\n文";
+        // 題名は章に数えない。題名だけのページは作らない。
+        assert_eq!(
+            shape(text, "", false, true),
+            (
+                "題".into(),
+                vec![
+                    vec![head("題", None), head("甲", Some(0)), head("子", Some(1))],
+                    vec![head("乙", Some(0))],
+                    vec![],
+                ]
+            )
+        );
+        // 表紙に置いた題名は、本文から除く。
+        for title in ["", "**題**"] {
+            let (name, sections) = shape(text, title, true, false);
+            assert_eq!(name, "題");
+            assert_eq!(sections[0][0], head("甲", Some(0)));
+        }
+        // 別の題名を付けたときと、大見出しが二つ以上あるときは、大見出しを章とする。
+        assert_eq!(shape(text, "別", true, false).1[0][0], head("題", Some(0)));
+        let (name, sections) = shape("# 一\n文\n# 二\n## 三", "上\n下", false, true);
+        assert_eq!(name, "上下");
+        assert_eq!(
+            sections,
+            [
+                vec![head("一", Some(0))],
+                vec![head("二", Some(0)), head("三", Some(1))]
+            ]
+        );
+        assert_eq!(bare("Annual\nReport 2026\n年版"), "Annual Report 2026年版");
+    }
 
     fn body(text: &str) -> String {
         parse(text, true, true, 30.).body

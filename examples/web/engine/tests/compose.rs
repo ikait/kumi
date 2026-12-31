@@ -150,6 +150,8 @@ fn unusable_settings_are_explained() {
             json!({ "marginBottom": 0, "pageNumbers": true }),
             "ページ番号",
         ),
+        (json!({ "marginTop": 1, "runningHead": "title" }), "柱"),
+        (json!({ "gutter": 60 }), "とじしろ"),
     ] {
         let options = serde_json::from_value(options("本文", changes)).unwrap();
         let error = compose(&options, &faces, &Default::default())
@@ -344,5 +346,216 @@ fn images_are_placed_inside_the_text_area() {
             .unwrap()
             .windows(8)
             .any(|part| part == b"/Subtype"));
+    }
+}
+
+fn pages_with(text: &str, changes: Value) -> pine_web_engine::compose::Composed {
+    let options = serde_json::from_value(options(text, changes)).unwrap();
+    compose(&options, &faces(), &Default::default()).unwrap()
+}
+
+/// 目次の番号と行き先が、見出しのあるページと一致する。
+#[test]
+fn contents_point_to_the_headings() {
+    let text: String = "# 題名\n".to_owned()
+        + &(1..=130)
+            .map(|n| format!("## 章{n}\n本文。\n### 節{n}\n本文。\n#### 四\n"))
+            .collect::<String>();
+    for vertical in [true, false] {
+        for facing in [true, false] {
+            let composed = pages_with(
+                &text,
+                json!({ "vertical": vertical, "cover": true, "contents": true,
+                    "chapterBreaks": true, "facing": facing, "gutter": 5 }),
+            );
+            assert_eq!(composed.title.as_deref(), Some("題名"));
+            assert_eq!(composed.headings.len(), 260);
+            let front = if facing { 2 } else { 1 };
+            assert!(composed.pages[..front]
+                .iter()
+                .all(|page| page.number.is_none()));
+            let mut seen = 0;
+            for page in &composed.pages {
+                for (rect, heading) in &page.links {
+                    assert_eq!(*heading, seen);
+                    seen += 1;
+                    assert!(rect[0] > 0. && rect[0] + rect[2] < composed.width);
+                    assert!(rect[1] > 0. && rect[1] + rect[3] < composed.height);
+                    let target = &composed.headings[*heading];
+                    let number = composed.pages[target.page].number.unwrap();
+                    let inside = |x: f32, y: f32| {
+                        x > rect[0] - 1.
+                            && x < rect[0] + rect[2] + 1.
+                            && y > rect[1]
+                            && y < rect[1] + rect[3] + 1.
+                    };
+                    let row: String = page
+                        .glyphs
+                        .iter()
+                        .filter(|glyph| inside(glyph.x, glyph.y))
+                        .map(|glyph| glyph.text.as_str())
+                        .collect();
+                    assert_eq!(row, format!("{}{number}", target.text));
+                    let found: String = composed.pages[target.page]
+                        .glyphs
+                        .iter()
+                        .map(|glyph| glyph.text.as_str())
+                        .collect();
+                    assert!(found.contains(&target.text), "{}", target.text);
+                }
+            }
+            assert_eq!(seen, 260);
+        }
+    }
+}
+
+/// 見開きでは、とじしろを内側に、柱とページ番号を外側に置く。
+#[test]
+fn facing_pages_mirror_the_margins() {
+    let text = "# 一章\n".to_owned() + &"本文。\n".repeat(200) + "===\n## 節\n後";
+    for vertical in [true, false] {
+        let composed = pages_with(
+            &text,
+            json!({ "vertical": vertical, "facing": true, "gutter": 10, "title": "本の名前",
+                "runningHead": "both", "pageNumbers": true }),
+        );
+        let middle = composed.width / 2.;
+        for (index, page) in composed.pages.iter().enumerate().skip(1) {
+            let number = index + 1;
+            assert_eq!(page.number, Some(number));
+            let right = vertical == (number % 2 == 0);
+            let heads: Vec<_> = page.glyphs.iter().filter(|glyph| glyph.y < 40.).collect();
+            let head: String = heads.iter().map(|glyph| glyph.text.as_str()).collect();
+            assert_eq!(head, if right { "一章" } else { "本の名前" });
+            assert!(heads.iter().all(|glyph| (glyph.x > middle) == right));
+            let digits = page.glyphs.last().unwrap();
+            assert!(digits.y > composed.height - 40. && (digits.x > middle) == right);
+        }
+        // 最後のページは、改ページの後の二行だけになる。
+        assert!(composed.pages.last().unwrap().fill < 0.3);
+    }
+    // 長い柱は、左右が重ならないように縮める。
+    let long = "とても長い題名".repeat(20);
+    let composed = pages_with(
+        &format!("# 章{long}\n{}", "本文。\n".repeat(200)),
+        json!({ "runningHead": "both", "title": long }),
+    );
+    let heads: String = composed.pages[1]
+        .glyphs
+        .iter()
+        .filter(|glyph| glyph.y < 40.)
+        .map(|glyph| glyph.text.as_str())
+        .collect();
+    assert_eq!(heads.matches('…').count(), 2);
+}
+
+#[test]
+fn covers_fit_the_sheet() {
+    for vertical in [true, false] {
+        for title in [
+            "短い題",
+            "二行に\n分けた題名",
+            &"とても長い題名の資料".repeat(12),
+            "",
+        ] {
+            let composed = pages_with(
+                "本文",
+                json!({ "vertical": vertical, "cover": true, "contents": true, "title": title,
+                    "subtitle": "副題《ふくだい》", "author": "作成者", "date": "2026年12月" }),
+            );
+            assert_eq!(composed.pages.len(), 2);
+            assert!(composed.empty_contents);
+            assert_eq!(composed.untitled_cover, title.is_empty());
+            let page = &composed.pages[0];
+            let text: String = page
+                .glyphs
+                .iter()
+                .map(|glyph| glyph.text.as_str())
+                .collect();
+            assert!(text.starts_with(&title.replace('\n', "")), "{text}");
+            assert!(text.contains("作成者") && text.contains("副題"));
+            for glyph in &page.glyphs {
+                assert!(glyph.x > 40. && glyph.x < composed.width - 40., "{glyph:?}");
+                assert!(
+                    glyph.y > 50. && glyph.y < composed.height - 50.,
+                    "{glyph:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn pdf_has_bookmarks_and_links() {
+    let mut engine = Engine::default();
+    for (slot, name) in FONTS.iter().enumerate() {
+        engine.add_font(slot, font(name)).unwrap();
+    }
+    let changes = json!({ "cover": true, "contents": true });
+    let result = engine.compose(&options(REPORT, changes).to_string());
+    let result: Value = serde_json::from_str(&result.unwrap()).unwrap();
+    assert!(!result["pages"][1]["links"].as_array().unwrap().is_empty());
+    let pdf = engine.pdf().unwrap();
+    let has = |mark: &[u8]| pdf.windows(mark.len()).any(|part| part == mark);
+    for mark in [&b"/Outlines"[..], b"/PageLabels", b"/Link"] {
+        assert!(has(mark), "{}", String::from_utf8_lossy(mark));
+    }
+}
+
+/// 柱の章は、ページの最初の行が属する章にする。
+#[test]
+fn running_heads_follow_the_first_line() {
+    let lines = |count: usize| "本文。\n".repeat(count);
+    let text = format!("# 甲\n{}# 乙\n{}", lines(40), lines(40));
+    let composed = pages_with(
+        &text,
+        json!({ "vertical": false, "runningHead": "chapter", "title": "題" }),
+    );
+    let page = composed.headings[1].page;
+    assert!(page > 0 && !composed.headings[1].leads && composed.pages.len() > page + 1);
+    let head = |index: usize| -> String {
+        let glyphs = composed.pages[index].glyphs.iter();
+        let heads = glyphs.filter(|glyph| glyph.y < 40.);
+        heads.map(|glyph| glyph.text.as_str()).collect()
+    };
+    assert_eq!([head(0), head(page), head(page + 1)], ["", "甲", "乙"]);
+}
+
+/// 小さな紙面でも、目次と表紙を紙面の外に描かない。
+#[test]
+fn front_matter_never_leaves_a_small_sheet() {
+    let long = "長い見出し".repeat(12);
+    for vertical in [true, false] {
+        for size in [50, 70, 148] {
+            for font in [8, 20, 30] {
+                for (heading, author) in [("章", "作成者"), (&long, "作成者"), ("章", &long)]
+                {
+                    let changes = json!({ "vertical": vertical, "contents": true, "cover": true,
+                        "width": if vertical { size } else { 148 },
+                        "height": if vertical { 148 } else { size },
+                        "marginTop": 0, "marginBottom": 0, "marginSide": 0,
+                        "fontSize": font, "lineHeight": 1.5, "title": heading,
+                        "subtitle": heading, "author": author, "date": "日付" });
+                    let options =
+                        serde_json::from_value(options(&format!("## {heading}\n本文"), changes))
+                            .unwrap();
+                    // 収まらないときは、理由を示す。
+                    let composed = match compose(&options, &faces(), &Default::default()) {
+                        Ok(composed) => composed,
+                        Err(error) => {
+                            assert!(error.contains("収まりません"), "{error}");
+                            continue;
+                        }
+                    };
+                    for glyph in composed.pages.iter().flat_map(|page| &page.glyphs) {
+                        let inside = |at: f32, end: f32| at > -1. && at < end + 1.;
+                        assert!(
+                            inside(glyph.x, composed.width) && inside(glyph.y, composed.height),
+                            "{vertical} {size} {font} {glyph:?}"
+                        );
+                    }
+                }
+            }
+        }
     }
 }

@@ -37,7 +37,7 @@ const INNER: f32 = 0.2;
 /// ページの高さに対する割合がこれより小さい表は、ページの境目で分けない。
 const WHOLE_TABLE: f32 = 0.35;
 /// 一行の長さを測るための、十分に広い紙面。
-const WIDE: f32 = 100_000.;
+pub(crate) const WIDE: f32 = 100_000.;
 
 /// 縦書きでは行が右から左へ進むので、寸法は「行の向き」と「行の進む向き」で表す。
 struct Row {
@@ -91,7 +91,7 @@ pub struct Blocks<'a> {
     order: Vec<(usize, Block)>,
 }
 
-fn viewport(vertical: bool, along: f32, across: f32) -> ViewportSpec {
+pub(crate) fn viewport(vertical: bool, along: f32, across: f32) -> ViewportSpec {
     let (width, height) = if vertical {
         (across, along)
     } else {
@@ -108,7 +108,7 @@ fn sides(vertical: bool, width: f32, height: f32) -> (f32, f32) {
     }
 }
 
-fn across(chapter: &PaginatedChapter, vertical: bool) -> f32 {
+pub(crate) fn across(chapter: &PaginatedChapter, vertical: bool) -> f32 {
     chapter.pages.first().map_or(0., |page| {
         sides(vertical, page.clip.size.width, page.clip.size.height).1
     })
@@ -190,7 +190,7 @@ fn small(
     along: f32,
 ) -> Result<PaginatedChapter, String> {
     XhtmlAdapter
-        .import(&cell_stylesheet(options, bold, align, text))
+        .import(&cell_stylesheet(options, options.sans, bold, align, text))
         .and_then(|publication| {
             LayoutEngine::new(faces)
                 .layout_chapter(&publication, viewport(options.vertical, along, WIDE))
@@ -577,11 +577,12 @@ impl<'a> Blocks<'a> {
         let length = grid.edges[grid.edges.len() - 1] * unit;
         let line = |sheet: &mut Sheet, across: f32, weight: f32| {
             let (x, y) = point(0., across);
-            sheet.page.rules.push(if vertical {
+            let rect = if vertical {
                 [x - weight / 2., y, weight, length]
             } else {
                 [x, y - weight / 2., length, weight]
-            });
+            };
+            sheet.page.rules.push((rect, [0; 3]));
         };
         let mut position = if body.start == 0 {
             SPACE * BODY * scale

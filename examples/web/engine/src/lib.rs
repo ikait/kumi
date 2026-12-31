@@ -4,6 +4,7 @@
 pub mod agent;
 mod block;
 pub mod compose;
+mod front;
 pub mod markup;
 pub mod pdf;
 pub mod picture;
@@ -123,8 +124,29 @@ impl Engine {
                         last = glyph.color;
                     }
                 }
+                let rules: Vec<_> = page
+                    .rules
+                    .iter()
+                    .map(|&([x, y, width, height], [red, green, blue])| {
+                        json!([
+                            x,
+                            y,
+                            width,
+                            height,
+                            format!("#{red:02x}{green:02x}{blue:02x}")
+                        ])
+                    })
+                    .collect();
+                // 目次の行の場所と、行き先のページ。
+                let links: Vec<_> = page
+                    .links
+                    .iter()
+                    .filter_map(|(rect, heading)| {
+                        Some(json!([rect, composed.headings.get(*heading)?.page]))
+                    })
+                    .collect();
                 json!({
-                    "glyphs": glyphs, "colors": colors, "rules": page.rules,
+                    "glyphs": glyphs, "colors": colors, "rules": rules, "links": links,
                     "images": images, "text": text,
                 })
             })

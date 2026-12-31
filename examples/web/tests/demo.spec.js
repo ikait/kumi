@@ -217,6 +217,37 @@ test('画像を貼り付けやドラッグで入れる', async ({ page }) => {
   expect(await page.evaluate(() => sheet.pages.flatMap((page) => page.images).length)).toBe(2);
 });
 
+test('表紙、目次、柱、改ページを付け、次に開いたときも残る', async ({ page }, info) => {
+  await ready(page);
+  await page.click('[data-preset=report]');
+  await page.fill('#text', '# 一章\n本文。\n## 節\n本文。');
+  await page.click('#add-break');
+  await expect(page.locator('#text')).toHaveValue(/\n===$/);
+  await page.fill('#text', '# 一章\n本文。\n## 節\n本文。\n===\n# 二章\n本文。');
+  await expect(page.locator('.page')).toHaveCount(2);
+  await expect(page.locator('[name=author]')).toBeHidden();
+  await page.check('[name=cover]');
+  await page.fill('[name=title]', '報告書の\n題名');
+  await page.fill('[name=author]', '作成者の名前');
+  await page.check('[name=contents]');
+  await page.selectOption('[name=runningHead]', 'title');
+  await expect(page.locator('.page')).toHaveCount(4);
+  const rows = page.locator('.page').nth(1).getByRole('button');
+  await expect(rows).toHaveCount(3);
+  await rows.last().click();
+  await expect(page.locator('.page').nth(3)).toBeInViewport();
+
+  const { file, name } = await savePdf(page, info);
+  expect(name).toBe('報告書の題名.pdf');
+  expect(fs.readFileSync(file).includes('/Outlines')).toBe(true);
+  await page.reload();
+  await expect(page.locator('.page')).toHaveCount(4);
+  // ひな形を替えても、表紙と目次は外さない。
+  await page.click('[data-preset=booklet]');
+  await expect(page.locator('[name=direction][value=vertical]')).toBeChecked();
+  await expect(page.locator('[name=cover]')).toBeChecked();
+});
+
 test('使えない設定は理由を示し、直すと元に戻る', async ({ page }) => {
   await ready(page);
   await page.fill('[name=marginSide]', '100');

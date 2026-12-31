@@ -138,6 +138,25 @@ test('表と画像を入れる', async () => {
   assert.deepEqual(readdirSync(join(folder, `${name}.images`)), [image]);
 });
 
+test('表紙、目次、柱を付ける', async () => {
+  const name = '年次報告';
+  const text = `# 年次報告\n## 概要\n${'本文です。\n'.repeat(60)}### 数字\n本文。\n## 課題\n本文。\n===\n## 付録\n本文。`;
+  const settings = { cover: true, subtitle: '2026年度', author: '運営課', date: '2027年1月', contents: true, chapterBreaks: true, runningHead: 'both' };
+  const { headings, pages } = await value('create_document', { name, template: 'report', text, settings });
+  assert.deepEqual(headings, [
+    { text: '概要', depth: 0, page: 3 }, { text: '数字', depth: 1, page: 4 }, { text: '課題', depth: 0, page: 5 }, { text: '付録', depth: 0, page: 6 },
+  ]);
+  assert.equal(pages, 6);
+  const { path } = await value('export_pdf', { name });
+  const read = (page) => execFileSync('pdftotext', ['-layout', '-f', page, '-l', page, path, '-']).toString();
+  assert.match(read('1'), /年次報告\s+2026\s*年度[^]*2027\s*年\s*1\s*月\s+運営課/);
+  assert.match(read('2'), /目次\s+概要\s+2\s+数字\s+3\s+課題\s+4\s+付録\s+5/);
+  assert.match(read('4'), /^\s*年次報告\s+概要/);
+  await value('update_document', { name, settings: { cover: true, title: '' }, text: '本文だけ' });
+  const { issues } = await value('get_document', { name });
+  assert.deepEqual(issues.map(({ kind }) => kind), ['untitled_cover', 'empty_contents', 'short_last_page']);
+});
+
 test('使えない指定は理由を示し、ファイルを変えない', async () => {
   const name = '確認';
   await call('create_document', { name, template: 'booklet', text: '春。春。' });

@@ -73,7 +73,8 @@ async function loadFonts(options) {
   // 書体は一つ 5 MB 前後あるので、紙面に使うものだけを読み込む。
   const needed = [options.sans ? 2 : 0];
   if (/^#{1,3}[ 　]/m.test(options.text)) needed.push(options.sans || options.sansHeadings ? 3 : 1);
-  if (/^\s*\||\*\*/m.test(options.text)) needed.push(options.sans ? 3 : 1);
+  if (options.cover || options.contents) needed.push(options.sans || options.sansHeadings ? 3 : 1);
+  if (/^\s*\||\*\*/m.test(`${options.text}\n${options.title}${options.subtitle}${options.author}${options.date}`)) needed.push(options.sans ? 3 : 1);
   for (const slot of new Set(needed)) {
     if (loadedFonts.has(slot)) continue;
     fontBytes[slot] ??= await download(assets.fonts[slot], '書体');
@@ -287,6 +288,17 @@ function engineOptions(values) {
     hanging: values.hanging,
     pageNumbers: values.pageNumbers,
     headingColor: values.headingColor,
+    title: values.title,
+    cover: values.cover,
+    subtitle: values.subtitle,
+    author: values.author,
+    date: values.date,
+    contents: values.contents,
+    contentsDepth: Number(values.contentsDepth),
+    chapterBreaks: values.chapterBreaks,
+    runningHead: values.runningHead,
+    facing: values.facing,
+    gutter: number(values.gutter),
   };
 }
 
@@ -373,7 +385,11 @@ function draw(canvas, page, cssWidth) {
     const image = [...images.values()].find((image) => image.key === key);
     if (image) context.drawImage(image.bitmap, x, y, width, height);
   }
-  for (const [x, y, width, height] of page.rules) context.fillRect(x, y, width, height);
+  for (const [x, y, width, height, color] of page.rules) {
+    context.fillStyle = color;
+    context.fillRect(x, y, width, height);
+  }
+  context.fillStyle = '#000';
   const { glyphs, colors } = page;
   let nextColor = 0;
   for (let i = 0; i < glyphs.length; i += 6) {
@@ -411,6 +427,17 @@ function pageWidth() {
   return Math.min(width, height * sheet.width / sheet.height);
 }
 
+/** 目次の行を押すと、そのページを見せる。 */
+function contentsLink([[x, y, width, height], target]) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.setAttribute('aria-label', `${target + 1} ページ目を見る`);
+  const percent = (value, whole) => `${value / whole * 100}%`;
+  Object.assign(button.style, { left: percent(x, sheet.width), top: percent(y, sheet.height), width: percent(width, sheet.width), height: percent(height, sheet.height) });
+  button.addEventListener('click', () => $('pages').children[target].scrollIntoView({ block: 'start', inline: 'nearest' }));
+  return button;
+}
+
 function showPages() {
   if (!sheet) return;
   const view = $('pages');
@@ -422,13 +449,15 @@ function showPages() {
   while (view.children.length < sheet.pages.length) {
     const page = document.createElement('div');
     page.className = 'page';
-    page.setAttribute('role', 'img');
-    page.append(document.createElement('canvas'));
+    const canvas = document.createElement('canvas');
+    canvas.setAttribute('role', 'img');
+    page.append(canvas);
     view.append(page);
   }
   [...view.children].forEach((page, index) => {
     page.dataset.index = index;
-    page.setAttribute('aria-label', `${index + 1} ページ目`);
+    page.firstChild.setAttribute('aria-label', `${index + 1} ページ目`);
+    page.replaceChildren(page.firstChild, ...sheet.pages[index].links.map((link) => contentsLink(link)));
     page.style.width = `${width}px`;
     page.style.height = `${width * sheet.height / sheet.width}px`;
     watcher.observe(page);
@@ -522,6 +551,8 @@ $('color').addEventListener('change', ({ target }) => {
 for (const button of form.querySelectorAll('[data-list]')) button.addEventListener('click', () => toggleList(button.dataset.list));
 $('add-table').addEventListener('click', () => insertLines('| 項目 | 内容 | 数 |\n|---|---|--:|\n| 一つ目 |  | 1 |\n| 二つ目 |  | 2 |'));
 
+$('add-break').addEventListener('click', () => insertLines('==='));
+
 const pictures = (transfer) => [...(transfer?.files ?? [])].filter((file) => file.type.startsWith('image/'));
 $('text').addEventListener('paste', (event) => {
   const files = pictures(event.clipboardData);
@@ -541,7 +572,10 @@ for (const type of ['dragover', 'dragleave', 'drop']) {
 
 let timer;
 function changed(delay) {
-  for (const field of form.querySelectorAll('[data-custom]')) field.hidden = form.elements.paper.value !== 'custom';
+  const { paper, cover, contents } = form.elements;
+  for (const [name, shown] of [['custom', paper.value === 'custom'], ['cover', cover.checked], ['contents', contents.checked]]) {
+    for (const field of form.querySelectorAll(`[data-${name}]`)) field.hidden = !shown;
+  }
   remember();
   clearTimeout(timer);
   timer = setTimeout(refresh, delay);

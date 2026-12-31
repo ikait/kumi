@@ -49,7 +49,7 @@ form { overflow-y: auto; padding: 20px; background: var(--panel); border-right: 
 .presets button { padding: 0 8px; font-size: 13px; }
 label { display: block; font-size: 13px; }
 .field > label, legend { font-size: 14px; font-weight: 600; }
-textarea { display: block; width: 100%; height: 34vh; min-height: 180px; margin-top: 6px; padding: 12px; resize: vertical; line-height: 1.8; }
+#text { display: block; width: 100%; height: 34vh; min-height: 180px; margin-top: 6px; padding: 12px; resize: vertical; line-height: 1.8; }
 details { margin-top: 8px; font-size: 13px; }
 summary { cursor: pointer; color: var(--accent); }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 8px 0; }
@@ -59,6 +59,9 @@ fieldset { margin: 22px 0 0; padding: 0; border: 0; }
 legend { padding: 0; margin-bottom: 8px; }
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; margin-bottom: 10px; }
 .grid select, .grid input { display: block; width: 100%; height: 40px; margin-top: 2px; padding: 0 10px; font-size: 15px; }
+.grid .wide { grid-column: 1 / -1; }
+.grid textarea { display: block; width: 100%; margin-top: 2px; padding: 6px 10px; resize: vertical; font-size: 15px; }
+fieldset .note { margin: 0 0 6px; }
 .segments { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .segments input { position: absolute; opacity: 0; }
 .segments span { display: block; padding: 8px; text-align: center; font-size: 14px; cursor: pointer; }
@@ -75,7 +78,9 @@ a { color: var(--accent); }
 #warning { margin: 0 24px 10px; padding: 10px 14px; border-radius: 6px; background: var(--panel); color: var(--warn); font-size: 14px; }
 #pages { flex: 1; min-height: 0; overflow: auto; display: flex; flex-wrap: wrap; justify-content: safe center; align-content: flex-start; gap: 24px; padding: 6px 24px 32px; }
 #pages.vertical { direction: rtl; }
-.page { flex: none; background: #fff; box-shadow: 0 1px 2px #0003, 0 6px 20px #0002; }
+.page { position: relative; flex: none; background: #fff; box-shadow: 0 1px 2px #0003, 0 6px 20px #0002; }
+.page button { position: absolute; min-height: 0; padding: 0; border: 0; border-radius: 2px; background: none; }
+.page button:hover { background: #0b5d4e1f; }
 .page canvas { display: block; width: 100%; height: 100%; }
 @media (max-width: 800px) {
   body { height: auto; }
@@ -87,9 +92,8 @@ a { color: var(--accent); }
   textarea, .grid select, .grid input { font-size: 16px; }
   .toolbar, #pages { padding-inline: 14px; }
 }
-.insert { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 8px; }
-.insert > * { min-height: 40px; padding: 0 4px; font-size: 13px; }
-#add-image, #add-table { grid-column: span 2; }
+.insert { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.insert > * { flex: 1 1 22%; min-height: 40px; padding: 0 4px; font-size: 13px; }
 #images { margin: 8px 0 0; padding: 0; list-style: none; font-size: 13px; }
 #images:empty { display: none; }
 #images li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

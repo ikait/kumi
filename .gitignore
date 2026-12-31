@@ -4,6 +4,7 @@
 /.tmp/
 # 計測結果の検証で生成されるバイトコードが、次の計測でソースの変更と判定されるのを防ぐ。
 __pycache__/
+/examples/web/engine/target/
 /examples/native/android/.gradle/
 /examples/native/android/.kotlin/
 /examples/native/android/build/

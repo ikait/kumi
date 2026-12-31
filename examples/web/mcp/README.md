@@ -38,7 +38,7 @@ claude mcp add pine -- node "$PWD/dist/mcp/server.js" "$HOME/Documents/Pine"
 | `render_preview` | 指定したページを画像で返す |
 | `export_pdf` | PDF を保存する |
 
-ひな形は、横書きの報告書（A4）、縦書きの冊子（A5）、横書きの案内（A4 一枚）の3種類。用紙、余白、段数、書体、文字の大きさ、見出しの色などは、文書ごとに変えられる。原稿の記法は [Pine 組版デモ](../README.md#使い方)と同じ。
+ひな形は、横書きの報告書（A4）、縦書きの冊子（A5）、横書きの案内（A4 一枚）の3種類。用紙、余白、段数、書体、文字の大きさ、見出しの色などは、文書ごとに変えられる。[表紙、目次、柱、章ごとの改ページ](../README.md#表紙目次柱)も設定で付ける。原稿の記法は [Pine 組版デモ](../README.md#使い方)と同じ。
 
 文書を作るときと直すときは、次の点を検査して返す。
 
@@ -47,6 +47,7 @@ claude mcp add pine -- node "$PWD/dist/mcp/server.js" "$HOME/Documents/Pine"
 - 行に収まらない文字
 - 列が狭く、語の途中で改行した表
 - 段の最後に残り、本文と離れた見出し
+- 題名のない表紙と、見出しがなく付けられない目次
 - わずかしか埋まっていない最後のページ
 - 対応していない Markdown の記法
 
@@ -61,7 +62,7 @@ scripts/build-web-mcp.sh
 npm --prefix examples/web/mcp test
 ```
 
-`dist/mcp` にサーバー、`dist/pine.mcpb` に Claude Desktop 用のファイル（約19 MB）ができる。検査では、ビルドしたサーバーに MCP のクライアントからつなぎ、文書の作成、修正、表と画像の追加、紙面の画像、PDF、使えない指定への応答を確かめる。
+`dist/mcp` にサーバー、`dist/pine.mcpb` に Claude Desktop 用のファイル（約19 MB）ができる。検査では、ビルドしたサーバーに MCP のクライアントからつなぎ、文書の作成、修正、表と画像の追加、表紙と目次、紙面の画像、PDF、使えない指定への応答を確かめる。
 
 ## 制約
 
