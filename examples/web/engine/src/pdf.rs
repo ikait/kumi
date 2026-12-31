@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::num::NonZeroU32;
 
+use krilla::action::{Action, LinkAction};
 use krilla::annotation::{Annotation, LinkAnnotation, Target};
 use krilla::color::rgb;
 use krilla::configure::{ConfigurationBuilder, PdfVersion};
@@ -294,6 +295,16 @@ pub fn write(
             if let (Some(rect), Some(target)) = (rect, target) {
                 let link = LinkAnnotation::new(rect, Target::Destination(target.into()));
                 page.add_annotation(Annotation::new_link(link, None));
+            }
+        }
+        let urls = content.urls.iter().filter(|_| press.is_none());
+        for ([x, y, width, height], url) in urls {
+            if let Some(rect) = Rect::from_xywh(*x, *y, *width, *height) {
+                let target = Target::Action(Action::from(LinkAction::new(url.clone())));
+                page.add_annotation(Annotation::new_link(
+                    LinkAnnotation::new(rect, target),
+                    None,
+                ));
             }
         }
         page.finish();

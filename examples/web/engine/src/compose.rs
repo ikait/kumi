@@ -3,7 +3,8 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use kumi_core::display_list::DisplayItem;
+use kumi_core::action::Action;
+use kumi_core::display_list::{DisplayItem, HitKind, LayoutResult};
 use kumi_core::geometry::Rect;
 use kumi_core::import::{DocumentAdapter, XhtmlAdapter};
 use kumi_core::layout::{LayoutEngine, ViewportSpec};
@@ -18,7 +19,7 @@ use crate::front::{self, Contents};
 use crate::markup::{self, Align, Notation, Place, Reading, Section, Sheet as Sheeted, Swatch};
 use crate::picture::Pictures;
 use crate::place::{self, Origins, Spot};
-use crate::text::{Faces, Fonts, Role, Shaped};
+use crate::text::{Faces, Family, Fonts, Role, Shaped};
 
 pub(crate) const POINTS_PER_MM: f32 = 72. / 25.4;
 /// kumi-core の CSS は文字の大きさを 12〜32 に限る。印刷では小さい文字も使うので、
@@ -28,6 +29,8 @@ pub(crate) const BODY: f32 = 16.;
 const COLUMN_GAP: f32 = 2.;
 /// 区切りの線の太さ。
 const RULE: f32 = 0.4;
+/// リンクの文字の、初めの色。
+const LINK: [u8; 3] = [0x0b, 0x4f, 0x9e];
 /// 横書きの文字の、行の中央から基線までの距離。
 pub(crate) const BASELINE: f32 = 0.38;
 
@@ -149,13 +152,26 @@ impl Options {
         Notation {
             vertical: self.vertical,
             colors: &self.colors,
+            link: Some(self.link_ink()),
         }
     }
 
+    /// リンクの文字の色。本文と見分けられるなら、表や箇条書きと同じ色にする。
+    fn link_ink(&self) -> [u8; 3] {
+        let accent = self.accent_color.is_some().then(|| self.accent_ink());
+        let distinct = |ink: &[u8; 3]| {
+            let text = self.text_ink();
+            ink.iter().zip(text).any(|(&a, b)| a.abs_diff(b) > 48)
+        };
+        accent.filter(distinct).unwrap_or(LINK)
+    }
+
     pub(crate) fn color(&self, value: &Option<String>) -> [u8; 3] {
-        let hex = value
-            .as_deref()
-            .and_then(|name| self.notation().color(name));
+        let names = Notation {
+            colors: &self.colors,
+            ..Notation::default()
+        };
+        let hex = value.as_deref().and_then(|name| names.color(name));
         let number = hex.and_then(|hex| u32::from_str_radix(&hex[1..], 16).ok());
         let [_, red, green, blue] = number.unwrap_or(0).to_be_bytes();
         [red, green, blue]
@@ -286,6 +302,8 @@ pub struct Page {
     pub number: Option<usize>,
     /// 目次の行の場所と、その行が指す見出しの番号。
     pub links: Vec<([f32; 4], usize)>,
+    /// 原稿に書いたリンクの場所と、開くページの URL。
+    pub urls: Vec<([f32; 4], String)>,
     /// 本文、表、画像の説明の文字が占める場所。`Options::spots` を指定したときだけ入る。
     pub spots: Vec<Spot>,
     /// 表の場所。`Options::spots` を指定したときだけ入る。
@@ -312,6 +330,7 @@ impl Page {
         let rects = (self.rules.iter_mut().map(|rule| &mut rule.0))
             .chain(self.images.iter_mut().map(|image| &mut image.rect))
             .chain(self.spots.iter_mut().map(|spot| &mut spot.rect))
+            .chain(self.urls.iter_mut().map(|url| &mut url.0))
             .chain(self.tables.iter_mut().map(|table| &mut table.rect));
         rects.for_each(|rect| (rect[0], rect[1]) = (rect[0] + dx, rect[1] + dy));
         for step in self.shapes.iter_mut().flat_map(|shape| &mut shape.steps) {
@@ -337,6 +356,7 @@ impl Page {
         self.overflow.extend(other.overflow);
         self.spots.extend(other.spots);
         self.tables.extend(other.tables);
+        self.urls.extend(other.urls);
         self.narrow_table |= other.narrow_table;
         self.broken_table |= other.broken_table;
     }
@@ -683,7 +703,7 @@ impl Sheet<'_> {
                 cell.mark
                     && along > start
                     && along < start + length
-                    && (0. ..cell.size * 1.5).contains(&inside)
+                    && (0. ..cell.size.max(BODY) * 1.5).contains(&inside)
             })
             .map(|cell| (cell.x, cell.y, cell.size, cell.color))
             .collect();
@@ -771,13 +791,20 @@ impl Sheet<'_> {
         let mut style = style.clone();
         style.font_weight = 400;
         let vertical = style.writing_mode == WritingMode::VerticalRl;
-        let size = style.font_size;
+        // 項目の最初の文字だけ書式が違っても、記号は本文の書式で、文字の下の線をそろえて置く。
+        let size = BODY;
+        let lowered = match vertical {
+            true => 0.,
+            false => BASELINE * (style.font_size - size),
+        };
+        style.font_size = size;
+        style.font_family = Family::Body.name().into();
         let end = item.indent * size;
         let place = |start: f32, length: f32| {
             if vertical {
                 Rect::new(line.origin.x, start, line.size.width, length)
             } else {
-                Rect::new(start, line.origin.y, length, line.size.height)
+                Rect::new(start, line.origin.y + lowered, length, line.size.height)
             }
         };
         let Some(number) = item.number else {
@@ -818,6 +845,37 @@ impl Sheet<'_> {
         self.page.images.push(image);
     }
 
+    /// 紙面の範囲 `clip` にあるリンクの場所を加える。
+    fn urls(&mut self, layout: &LayoutResult, clip: &Rect) {
+        let regions = layout.chunks.iter().flat_map(|chunk| &chunk.hit_regions);
+        for region in regions.filter(|region| region.kind == HitKind::Link) {
+            // 番号は、前から順に付いている。
+            let index = region.action_id.and_then(|id| {
+                let found = (layout.actions).binary_search_by_key(&id.0, |action| action.id().0);
+                found.ok()
+            });
+            let Some(Action::Link { target, .. }) = index.map(|index| &layout.actions[index])
+            else {
+                continue;
+            };
+            for rect in &region.rects {
+                let (x, y) = center(rect);
+                let across = clip.origin.x..clip.right();
+                let down = clip.origin.y..clip.bottom();
+                if !across.contains(&x) || !down.contains(&y) {
+                    continue;
+                }
+                let rect = [
+                    self.origin.0 + rect.origin.x * self.scale,
+                    self.origin.1 + rect.origin.y * self.scale,
+                    rect.size.width * self.scale,
+                    rect.size.height * self.scale,
+                ];
+                self.page.urls.push((rect, target.clone()));
+            }
+        }
+    }
+
     /// 別に組んだ紙面を、右上（縦書き）または左上（横書き）を合わせて置く。
     pub fn place(
         &mut self,
@@ -841,6 +899,7 @@ impl Sheet<'_> {
         for item in chapter.layout.chunks.iter().flat_map(|chunk| &chunk.items) {
             self.item(item, options);
         }
+        self.urls(&chapter.layout, &clip);
         (self.origin, self.scale, self.cells) = before;
     }
 }
@@ -867,7 +926,7 @@ pub(crate) fn cell_stylesheet(
          --kumi-first-bracket:flush;--kumi-wrap-bracket:flush}}\
          </style></head><body><p>{body}</p></body></html>",
         mode = writing_mode(options),
-        family = if role.heading { "heading" } else { "body" },
+        family = role.family.name(),
         color = hex(color),
         weight = if role.bold { "bold" } else { "normal" },
         align = match align {
@@ -1111,6 +1170,7 @@ pub fn compose(options: &Options, faces: &Faces, pictures: &Pictures) -> Result<
         &Reading {
             vertical: options.vertical,
             colors: &options.colors,
+            link: notation.link,
             indented: options.indent,
             room: column / BODY,
             title: &options.title,
@@ -1455,6 +1515,7 @@ impl Flow<'_> {
                         item => sheet.item(item, options),
                     }
                 }
+                sheet.urls(&chapter.layout, &page.clip);
                 sheet.page.stranded.extend(heading.filter(|_| !last_column));
             }
             pages.push(sheet.page);

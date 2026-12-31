@@ -155,6 +155,13 @@ impl Default for Typography {
 }
 
 impl ResolvedStyle {
+    /// 送りを一度に求められる、同じ書体の文字か。
+    pub(crate) fn same_font(&self, other: &Self) -> bool {
+        self.font_weight == other.font_weight
+            && self.font_size == other.font_size
+            && self.font_family == other.font_family
+    }
+
     /// ホストに palt / vpal の字幅を求めるか。
     pub fn proportional(&self) -> bool {
         match self.writing_mode {

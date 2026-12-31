@@ -123,7 +123,11 @@ textarea.dropping { outline: 2px dashed var(--accent); outline-offset: -4px; }
 #image-caption { width: 220px; }
 #frame-caption { width: 160px; }
 #frame-width, #frame-height { width: 60px; }
-#column-width { width: 76px; }
+#column-width, #page-size { width: 76px; }
+#page-link { width: 180px; }
+#text-tools input:disabled { opacity: .6; }
+/* 現れたときに道具の並びが変わり、紙面が動くのを防ぐ。 */
+#page-link-open[hidden] { display: inline; visibility: hidden; }
 #frame-note { flex-basis: 100%; color: var(--warn); white-space: pre-line; }
 .page { cursor: text; }
 #typing { position: fixed; top: 0; left: 0; width: 1em; height: 1em; padding: 0; border: 0; opacity: 0; pointer-events: none; resize: none; overflow: hidden; white-space: pre; font-size: 16px; }
@@ -164,6 +168,9 @@ textarea.dropping { outline: 2px dashed var(--accent); outline-offset: -4px; }
   #page-tools { position: sticky; top: 0; z-index: 1; padding: 6px 14px; background: var(--ground); }
   body:has(#page-tools.active) header { position: static; }
   #page-tools input, #page-tools select { font-size: 16px; }
+  /* 紙面を広く見せるため、文字の道具は一行に並べて横に送る。 */
+  #page-tools #text-tools { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; }
+  #text-tools > * { flex: none; }
 }
 dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 18px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); }
 dialog::backdrop { background: #0003; }

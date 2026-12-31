@@ -242,6 +242,8 @@ pub(crate) struct Spacing<'a> {
     widths: Vec<f32>,
     gaps: Vec<Option<Gap>>,
     signs: Vec<char>,
+    /// 字形ごとの文字の大きさ。段落の中で同じなら空にする。
+    sizes: Vec<f32>,
     pub natural: Vec<f32>,
 }
 
@@ -250,6 +252,7 @@ impl<'a> Spacing<'a> {
         run: &ShapedRun,
         style: &'a ResolvedStyle,
         widths: Vec<f32>,
+        sizes: Vec<f32>,
         squares: impl Iterator<Item = Range<usize>>,
         can_split: impl Fn(usize) -> bool,
     ) -> Self {
@@ -270,6 +273,7 @@ impl<'a> Spacing<'a> {
             widths,
             gaps: vec![],
             signs: vec![],
+            sizes,
             natural: vec![],
         };
         if !active || !run.glyphs.windows(2).all(|w| w[0].cluster <= w[1].cluster) {
@@ -312,22 +316,24 @@ impl<'a> Spacing<'a> {
                 let inside_word = inside_word(&chars, index);
                 let mut value = t.letter_spacing + if mixed { t.mixed_spacing } else { 0. };
                 let trim = adjacent(class(prev), class(c));
+                // 大きさの違う文字の間は、小さいほうに合わせて空ける。
+                let (before, after) = (out.size(i - 1), out.size(i));
+                let em = before.min(after);
                 if t.compress_adjacent {
-                    let advance = match trim {
-                        Trim::None => 0.,
-                        Trim::Before => run.glyphs[i - 1].advance,
-                        Trim::After => g.advance,
+                    let (advance, size) = match trim {
+                        Trim::None => (0., em),
+                        Trim::Before => (run.glyphs[i - 1].advance, before),
+                        Trim::After => (g.advance, after),
                     };
-                    let blank = blank(advance, style.font_size) / style.font_size;
+                    let blank = blank(advance, size) / em;
                     if blank > 0. {
-                        value = (value - blank).max(-0.5);
+                        value = (value - blank).max(-0.5 * size / em);
                     }
                 }
                 if value != 0. || !inside_word {
                     // 単語内の指定字間は計測と描画に残し、両端揃えの余りだけを除外する。
-                    let em = style.font_size;
                     gap = Some(Gap {
-                        advance: (style.font_size * value).max(-run.glyphs[i - 1].advance * 0.75),
+                        advance: (em * value).max(-run.glyphs[i - 1].advance * 0.75),
                         expandable: value >= 0. && !inside_word && stretchable(prev, c),
                         first: if mixed && t.mixed_spacing > 0. {
                             em * (MIXED_FULL - t.mixed_spacing).max(0.)
@@ -345,8 +351,8 @@ impl<'a> Spacing<'a> {
                             };
                             em * (spare
                                 + shrinkable(
-                                    (prev, run.glyphs[i - 1].advance / em),
-                                    (c, g.advance / em),
+                                    (prev, run.glyphs[i - 1].advance / before),
+                                    (c, g.advance / after),
                                 ))
                         },
                     });
@@ -355,6 +361,10 @@ impl<'a> Spacing<'a> {
             out.gaps.push(gap);
         }
         out
+    }
+
+    fn size(&self, index: usize) -> f32 {
+        *self.sizes.get(index).unwrap_or(&self.style.font_size)
     }
 
     /// 行の長さの違いを、行の番号で区別する必要がある行の数。
@@ -377,7 +387,7 @@ impl<'a> Spacing<'a> {
         let Some(&c) = self.signs.get(start) else {
             return (indent, 0.);
         };
-        let trim = blank(self.natural[start], em);
+        let trim = blank(self.natural[start], self.size(start));
         // 欧文の括弧には前の空きがないので、全角の字形で返された場合だけ対象にする。
         if !opening(c) || (trim == 0. && !matches!(c, '\u{3000}'..='\u{ffef}')) {
             return (indent, 0.);
@@ -390,7 +400,7 @@ impl<'a> Spacing<'a> {
         match mode {
             OpeningBracket::FullWidth => (indent, 0.),
             OpeningBracket::Flush => (indent, trim),
-            OpeningBracket::HalfWidth => (em * 0.5, trim),
+            OpeningBracket::HalfWidth => (self.size(start) * 0.5, trim),
         }
     }
 
@@ -447,7 +457,7 @@ impl<'a> Spacing<'a> {
         {
             return 0.;
         }
-        blank(self.natural[index], self.style.font_size)
+        blank(self.natural[index], self.size(index))
     }
 
     /// 行末の約物を、そのまま置くか、空きを除くか、行の外へ出すかを決める。

@@ -4,9 +4,39 @@
 // ---- 原稿の読み取り。記法の決まりは engine/src/markup.rs と同じにする。
 
 const KANJI = /[々〆〇ヶ㐀-鿿豈-﫿\u{20000}-\u{323af}]/u;
-const COLOR = /^\s*(赤|青|緑|橙|紫|茶|灰|red|blue|green|orange|purple|brown|gray|#[0-9a-f]{6})\s*$/i;
 
-function wrappedPart(text) {
+/** `open` で始まる文字列の、対になる `close` の位置。 */
+function closingOf(text, open, close) {
+  let depth = 0;
+  for (let at = 0; at < text.length; at++) {
+    if (text[at] === open) depth++;
+    else if (text[at] === close && !--depth) return at;
+  }
+  return -1;
+}
+
+/** `[文字]{書式}` か `[文字](URL)` を読む。 */
+function bracketed(text, linked) {
+  if (text[0] !== '[') return null;
+  let end = closingOf(text, '[', ']');
+  if (end < 0 || !/[{(]/.test(text[end + 1] ?? '')) {
+    end = text.search(/\][{(]/);
+    if (text.slice(1, Math.max(end, 1)).includes('[')) return null;
+  }
+  if (end < 2) return null;
+  const part = { open: 1, inner: text.slice(1, end) };
+  const rest = text.slice(end + 1);
+  if (rest[0] === '(') {
+    const close = closingOf(rest, '(', ')');
+    const link = rest.slice(1, Math.max(close, 1));
+    return !linked && link.length <= 2000 && LINK.test(link) ? { ...part, length: end + close + 2, style: { link } } : null;
+  }
+  const close = rest.indexOf('}');
+  const style = close > 0 ? readLook(rest.slice(1, close), swatches) : null;
+  return style && { ...part, length: end + close + 2, style };
+}
+
+function wrappedPart(text, linked) {
   const enclosed = (open, close) => {
     if (!text.startsWith(open)) return null;
     const end = text.indexOf(close, open.length);
@@ -16,12 +46,15 @@ function wrappedPart(text) {
   if (bold) return { ...bold, style: { bold: true } };
   const dots = enclosed('《《', '》》');
   if (dots) return { ...dots, style: { dots: true } };
-  const color = enclosed('[', ']{');
-  const end = color ? text.indexOf('}', color.length) : -1;
-  if (end < 0) return null;
-  const name = text.slice(color.length, end);
-  return COLOR.test(name) || swatches.some((swatch) => swatch.name === name.trim()) ? { ...color, length: end + 1, style: { color: name.trim() } } : null;
+  return bracketed(text, linked);
 }
+
+/** 外側の書式に、内側の書式を重ねる。大きさは、外側の文字に対する割合で書いてある。 */
+const overlaid = (outer, inner) => ({
+  ...outer,
+  ...inner,
+  ...(inner.size && outer.size ? { size: Math.min(Math.max(Math.round(outer.size * inner.size) / 100, 25), 400) } : null),
+});
 
 /** 段落の中の文章を、書式の付いた文字の並びにする。`base` は原稿の中の始まり。 */
 function readInline(text, base = 0, style = {}) {
@@ -38,10 +71,10 @@ function readInline(text, base = 0, style = {}) {
     const next = text.slice(at).search(/[《*[]/);
     if (next < 0) break;
     at += next;
-    const part = wrappedPart(text.slice(at));
+    const part = wrappedPart(text.slice(at), style.link || text[at - 1] === '!');
     if (part) {
       plain(from, at);
-      chars.push(...readInline(part.inner, base + at + part.open, { ...style, ...part.style }));
+      chars.push(...readInline(part.inner, base + at + part.open, overlaid(style, part.style)));
       from = at += part.length;
       continue;
     }
@@ -75,6 +108,8 @@ function writeInline(chars, cell = false) {
   let before = '';
   let start = 0;
   const ends = [];
+  const lookOf = ({ color, size, font }) => [color, size && size !== 100 && `size=${size}%`, font && `font=${font}`].filter(Boolean).join(' ');
+  chars = chars.map((char) => ({ ...char, look: lookOf(char) }));
   const groups = (list, key, write) => {
     for (let i = 0; i < list.length;) {
       let end = i + 1;
@@ -104,7 +139,8 @@ function writeInline(chars, cell = false) {
   };
   const dots = (list) => groups(list, 'dots', wrap('《《', () => '》》', letters));
   const bold = (list) => groups(list, 'bold', wrap('**', () => '**', dots));
-  groups(chars, 'color', wrap('[', (color) => `]{${color}}`, bold));
+  const looks = (list) => groups(list, 'look', wrap('[', (look) => `]{${look}}`, bold));
+  groups(chars, 'link', wrap('[', (link) => `](${link})`, looks));
   // セルをつなぐ記号と同じ文字だけのセルは、文字であることを示す。
   if (cell && isJoin(text)) return { text: `\\${text}`, at: (index) => (index ? 2 : 0) };
   return { text, at: (index) => (index ? ends[index - 1] : start) };
@@ -112,6 +148,7 @@ function writeInline(chars, cell = false) {
 
 const HEADING = /^(#{1,3})[ 　]/;
 const ITEM = /^([ \t　]*)(?:([-*+])|(\d{1,3})([.)])) /;
+const QUOTE = /^>[ 　]/;
 const IMAGE = /!\[(.*?)\]\((.*?)\)(?:\{([^{}]*)\})?/g;
 const BOX = /^\s*(?:\[囲み\]|［囲み］)[ \t　]*/;
 const BOX_END = /^\s*(?:\[囲み終わり\]|［囲み終わり］)\s*$/;
@@ -146,7 +183,9 @@ function imagesIn(raw) {
 function boxWords(raw) {
   const found = raw.match(/\{([^{}]*)\}\s*$/);
   const words = found && readWords(found[1]);
-  return words ? { from: found.index, to: raw.trimEnd().length, words } : { from: raw.trimEnd().length, to: raw.trimEnd().length, words: [] };
+  // `[題名]{size=150%}` は、題名の書式。
+  const styled = words?.some(({ key }) => key === 'size' || key === 'font') && raw[found.index - 1] === ']';
+  return words && !styled ? { from: found.index, to: raw.trimEnd().length, words } : { from: raw.trimEnd().length, to: raw.trimEnd().length, words: [] };
 }
 
 /** `at` を含む囲みの、始まりと終わりの行。閉じていない囲みは、ただの文字とみなす。 */
@@ -254,6 +293,9 @@ function lineAt(text, at) {
   } else if (item) {
     Object.assign(line, { kind: item[2] ? 'bullet' : 'number', prefix: item[0] });
     block(item[0].length, raw.length);
+  } else if (QUOTE.test(raw)) {
+    Object.assign(line, { kind: 'quote', prefix: raw.match(QUOTE)[0] });
+    block(line.prefix.length, raw.length);
   } else if (CHART.test(raw) && chartAt(text, from)) {
     line.kind = 'chart';
     const start = raw.match(CHART)[0].length;
@@ -443,7 +485,9 @@ function readSpots() {
     for (let i = 0; i < page.spots.length; i += 6) {
       const [start, end, x, y, width, height] = page.spots.slice(i, i + 6);
       const [along, length, across, size] = sheet.vertical ? [y, height, x + width / 2, width] : [x, width, y + height / 2, height];
-      list.push({ start, end, page: index, along, length, across, size });
+      // 同じ行の文字は、大きさが違っても、縦書きでは中央が、横書きでは下の線がそろう。
+      const level = sheet.vertical ? across : across + size * 0.38;
+      list.push({ start, end, page: index, along, length, across, size, level });
     }
     list.sort((a, b) => a.start - b.start);
     // 次のページで繰り返す表の見出しは、押せるように行には加え、カーソルの場所を引く並びには入れない。
@@ -451,8 +495,12 @@ function readSpots() {
     for (const spot of list) {
       const row = rows.at(-1);
       const last = row?.spots.at(-1);
-      if (last && last.page === index && Math.abs(last.across - spot.across) < spot.size * 0.6 && spot.along > last.along - 1 && row.repeated === repeated(spot) && !apart(last.end, spot.start, located)) row.spots.push(spot);
-      else rows.push({ page: index, across: spot.across, size: spot.size, repeated: repeated(spot), box: page.boxes.find(([start, end]) => start <= spot.start && spot.start <= end) ?? null, spots: [spot] });
+      if (last && last.page === index && Math.abs(last.level - spot.level) < spot.size * 0.6 && spot.along > last.along - 1 && row.repeated === repeated(spot) && !apart(last.end, spot.start, located)) {
+        row.spots.push(spot);
+        row.least = Math.min(row.least, spot.size);
+        // 押した行を探すときは、いちばん大きな文字の範囲を使う。
+        if (spot.size > row.size) [row.across, row.size] = [spot.across, spot.size];
+      } else rows.push({ page: index, across: spot.across, size: spot.size, least: spot.size, level: spot.level, repeated: repeated(spot), box: page.boxes.find(([start, end]) => start <= spot.start && spot.start <= end) ?? null, spots: [spot] });
       spot.row = rows.length - 1;
     }
     spots.push(...list.filter((spot) => !repeated(spot)));
@@ -466,7 +514,7 @@ function readSpots() {
 /** 間に段落かセルの境目がある。 */
 function apart(from, to, text = $('text').value) {
   const between = text.slice(from, to);
-  if (between.includes('\n') || between.includes('](')) return true;
+  if (between.includes('\n') || between.includes('![')) return true;
   // 表の外の「|」は、ルビの始まりを示す記号か、ただの文字。
   return /(^|[^\\])\|/.test(between) && isTableRow(lineAt(text, from).raw);
 }
@@ -589,8 +637,8 @@ function showSelection(reveal = false) {
     for (let i = spotAfter(from); i < spots.length && spots[i].start < to;) {
       const first = spots[i];
       let last = first;
-      // 間に枠があって行が分かれるところでは、塗る範囲も分ける。
-      while (++i < spots.length && spots[i].row === first.row && spots[i].start < to && spots[i].along - last.along - last.length < first.size * 2) last = spots[i];
+      // 間に枠があって行が分かれるところと、文字の大きさが変わるところでは、塗る範囲も分ける。
+      while (++i < spots.length && spots[i].row === first.row && spots[i].start < to && spots[i].size === first.size && spots[i].along - last.along - last.length < first.size * 2) last = spots[i];
       const length = Math.max(last.along + last.length - first.along, 1);
       overlay(first.page, kind, box(first, first.along, length, 1.3));
     }
@@ -720,14 +768,14 @@ function lineRange(text, first, last) {
   return lines;
 }
 
-const STYLES = ['bold', 'color', 'dots'];
+const STYLES = ['bold', 'color', 'dots', 'size', 'font', 'link'];
 /** 次に打つ文字の書式。文字を選ばずに「太字」を押したときに決まる。 */
 let pending = null;
 
 /** `at` で打つ文字に、前の文字の書式を付ける。書式の終わりの記号を過ぎていれば付けない。 */
 function styleAt(text, at, chars, index) {
   const [before, after] = [chars[index - 1], chars[index]];
-  const outside = before && /\*\*|\}|》》/.test(text.slice(before.end, at));
+  const outside = before && /\*\*|\}|\)|》》/.test(text.slice(before.end, at));
   const near = outside ? {} : before ?? after ?? {};
   const style = Object.fromEntries(STYLES.map((name) => [name, near[name]]));
   // 一つのルビの中では書式を分けられない。
@@ -809,7 +857,7 @@ function breakLine() {
   if (!isPlain(block)) return;
   const chars = charsOf(text, block);
   const index = indexIn(chars, at);
-  const list = line.kind === 'bullet' || line.kind === 'number';
+  const list = ['bullet', 'number', 'quote'].includes(line.kind);
   // 空の項目で改行したら、箇条書きを終える。
   if (list && !chars.length) return applyEdit(line.from, line.to, '', line.from);
   if (!index && chars.length) {
@@ -888,20 +936,63 @@ function selectedBlocks(blocks) {
   });
 }
 
-function isBold() {
+/** 選んだ文字か、次に打つ文字の書式。選んだ文字の中で違うものは含めない。 */
+function styleNow() {
   const { start, end } = selection();
   if (start !== end) {
-    const chars = selectedBlocks().flatMap(({ chars, range }) => chars.slice(...range));
-    return chars.length > 0 && chars.every(({ bold }) => bold);
+    const [first, ...rest] = selectedBlocks().flatMap(({ chars, range }) => chars.slice(...range));
+    return Object.fromEntries(STYLES.filter((name) => first && rest.every((char) => char[name] === first[name])).map((name) => [name, first[name]]));
   }
   const text = $('text').value;
   const block = blockAt(text, start);
-  if (!block) return false;
+  if (!block) return {};
   const chars = charsOf(text, block);
-  return Boolean(styleAt(text, start, chars, indexIn(chars, start)).bold);
+  return styleAt(text, start, chars, indexIn(chars, start));
 }
 
-const toggleBold = () => setStyle({ bold: !isBold() || undefined });
+const toggleBold = () => setStyle({ bold: !styleNow().bold || undefined });
+
+/** カーソルのあるリンクの範囲。 */
+function linkAt() {
+  const { start } = selection();
+  const text = $('text').value;
+  const block = blockAt(text, start);
+  if (!block) return null;
+  const chars = charsOf(text, block);
+  let from = indexIn(chars, start);
+  const { link } = styleAt(text, start, chars, from);
+  if (!link) return null;
+  let to = from;
+  while (chars[from - 1]?.link === link) from--;
+  while (chars[to]?.link === link) to++;
+  return [from, to].map((index) => placeIn(text, block, chars, index));
+}
+
+/** 欄に書いた URL を、原稿に書ける形にする。使えない URL では null を返す。 */
+function readUrl(value) {
+  let url = value.trim().replace(/[()|\s]/g, encodeMark);
+  if (/^[^\s@/:]+@[^\s@/]+\.[^\s@/]+$/.test(url)) url = `mailto:${url}`;
+  else if (!/^[a-z][a-z\d+.-]*:(?!\d)/i.test(url)) url = `https://${url}`;
+  return url.length <= 2000 && LINK.test(url) ? url : null;
+}
+
+const encodeMark = (c) => (c.charCodeAt(0) < 128 ? `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}` : encodeURIComponent(c));
+
+function setLink(value) {
+  const link = value.trim() ? readUrl(value) : undefined;
+  if (link === null) {
+    showWarning('リンクには、https:// か http:// で始まる URL か、メールアドレスを入れてください。');
+    return false;
+  }
+  const { start, end } = selection();
+  if (start === end) {
+    const range = linkAt();
+    if (!range) return true;
+    select(...range);
+  }
+  setStyle({ link });
+  return true;
+}
 
 function setStyle(style) {
   const parts = selectedBlocks();
@@ -954,7 +1045,7 @@ function setKind(kind) {
   let shift = 0;
   for (const line of lines) {
     const space = line.kind === 'bullet' || line.kind === 'number' ? line.prefix.match(/^\s*/)[0] : '';
-    const prefix = { text: '', h1: '# ', h2: '## ', h3: '### ', bullet: `${space}- `, number: `${space}${++number}. ` }[kind];
+    const prefix = { text: '', h1: '# ', h2: '## ', h3: '### ', bullet: `${space}- `, number: `${space}${++number}. `, quote: '> ' }[kind];
     if (line === lines[0]) shift = prefix.length - line.prefix.length;
     out += text.slice(at, line.from) + prefix;
     at = line.from + line.prefix.length;
@@ -1844,10 +1935,10 @@ function changeRow(direction, extend) {
   const along = goal ?? found.along;
   const current = rows[found.spot.row];
   // 縦書きの次の行は左にある。
-  const ahead = (row) => (row.across - found.spot.across) * direction * (sheet.vertical ? -1 : 1);
+  const ahead = (row) => (row.level - current.level) * direction * (sheet.vertical ? -1 : 1);
   let best = null;
   for (const row of rows) {
-    if (row.repeated || row.page !== found.spot.page || row.box !== current.box || ahead(row) < row.size * 0.6) continue;
+    if (row.repeated || row.page !== found.spot.page || row.box !== current.box || ahead(row) < row.least * 0.6) continue;
     // 横に並ぶ段やセルでは、今の位置を含むほうを選ぶ。
     const offset = along - row.spots[0].along;
     const distance = ahead(row) + (offset < 0 ? -offset * 0.1 : offset * 0.001);
@@ -1855,7 +1946,7 @@ function changeRow(direction, extend) {
   }
   // 段やページの端では、原稿の順で次の行に移る。
   const others = direction > 0 ? rows.slice(found.spot.row + 1) : rows.slice(0, found.spot.row).reverse();
-  const isNext = ({ repeated, page, across, size }) => !repeated && (page !== found.spot.page || Math.abs(across - found.spot.across) > size * 0.6);
+  const isNext = ({ repeated, page, level, least }) => !repeated && (page !== found.spot.page || Math.abs(level - current.level) > least * 0.6);
   // 本文では枠の中に入らず、囲みの中では、端まで来てから外に出る。
   const row = best?.row ?? others.find((row) => isNext(row) && (current.box ? row.box !== current.box : !row.box));
   if (!row) return;
@@ -2121,7 +2212,7 @@ function showTools() {
   $('chart-tools').hidden = !frame?.chart;
   $('table-tools').hidden = !table;
   $('page-hint').hidden = active;
-  for (const field of $('text-tools').querySelectorAll('select, button')) field.disabled = !active;
+  for (const field of $('text-tools').querySelectorAll('select, button, input')) field.disabled = !active;
   $('page-undo').disabled = past.now <= 0;
   $('page-redo').disabled = past.now >= past.texts.length - 1;
   if (table) showTableTools();
@@ -2132,8 +2223,17 @@ function showTools() {
   }
   if (!active || picked) return;
   const line = lineAt($('text').value, $('text').selectionEnd);
-  $('page-bold').setAttribute('aria-pressed', isBold());
-  const known = ['text', 'h1', 'h2', 'h3', 'bullet', 'number'].includes(line.kind);
+  const style = styleNow();
+  $('page-bold').setAttribute('aria-pressed', Boolean(style.bold));
+  if (document.activeElement !== $('page-size')) $('page-size').value = style.size ?? ('size' in style ? 100 : '');
+  $('page-font').value = style.font ?? '';
+  const link = $('page-link');
+  const { start, end } = selection();
+  link.disabled = start === end && !style.link;
+  if (document.activeElement !== link) link.value = style.link ?? '';
+  $('page-link-open').hidden = !style.link;
+  if (style.link) $('page-link-open').href = style.link;
+  const known = ['text', 'h1', 'h2', 'h3', 'bullet', 'number', 'quote'].includes(line.kind);
   $('page-kind').value = known ? line.kind : '';
   $('page-kind').hidden = !known;
 }
@@ -2153,7 +2253,8 @@ function showTableTools() {
 }
 
 const tool = (id, type, action) => $(id).addEventListener(type, (event) => {
-  action(event.target);
+  // 使えない値のときは、欄に残して直せるようにする。
+  if (action(event.target) === false) return;
   if (type === 'click') return startEditing();
   // 欄の外を押して値が決まったときは、押した先を優先する。
   setTimeout(() => {
@@ -2171,6 +2272,12 @@ tool('page-color', 'change', (target) => {
   target.value = '';
   if (value) setStyle({ color: value === '[]' ? undefined : value });
 });
+tool('page-size', 'change', ({ value }) => {
+  const size = Math.min(Math.max(Number(value) || 100, 25), 400);
+  setStyle({ size: size === 100 ? undefined : size });
+});
+tool('page-font', 'change', ({ value }) => setStyle({ font: value || undefined }));
+tool('page-link', 'change', ({ value }) => setLink(value));
 tool('page-undo', 'click', () => travel(-1));
 tool('page-redo', 'click', () => travel(1));
 tool('image-width', 'change', ({ value }) => changeImage({ width: clampWidth(Number(value) || 100) }));

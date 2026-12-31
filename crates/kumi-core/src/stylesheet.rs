@@ -1,4 +1,5 @@
 //! 本文と段落用の限定した CSS。外部リソースの取得はホストが担当する。
+use crate::model::InlineStyle;
 use crate::style::{Kinsoku, LineEnd, OpeningBracket, ResolvedStyle, TextAlign, WritingMode};
 
 fn number(s: &str, lo: f32, hi: f32) -> Option<f32> {
@@ -16,17 +17,39 @@ fn color(s: &str) -> Option<u32> {
 }
 
 /// 文中の一部に指定できる、文字の太さと色を読む。
-pub(crate) fn inline_style(input: &str) -> (Option<u16>, Option<u32>) {
-    let (mut weight, mut rgba) = (None, None);
+pub(crate) fn inline_style(input: &str) -> InlineStyle {
+    let mut style = InlineStyle::default();
     for (name, value) in input.split(';').filter_map(|entry| entry.split_once(':')) {
-        let value = value.trim().to_ascii_lowercase();
+        let raw = value.trim();
+        let value = raw.to_ascii_lowercase();
         match name.trim().to_ascii_lowercase().as_str() {
-            "font-weight" => weight = font_weight(&value).or(weight),
-            "color" => rgba = color(&value).or(rgba),
+            "font-weight" => style.font_weight = font_weight(&value).or(style.font_weight),
+            "color" => style.color_rgba = color(&value).or(style.color_rgba),
+            "font-size" => style.font_scale = font_scale(&value).or(style.font_scale),
+            "font-family" => style.font_family = font_family(raw).or(style.font_family),
             _ => {}
         }
     }
-    (weight, rgba)
+    style
+}
+
+/// 外側の文字に対する倍率。`150%` か `1.5em` と書く。
+fn font_scale(value: &str) -> Option<f32> {
+    let scale = match value.strip_suffix('%') {
+        Some(value) => value.trim().parse::<f32>().ok()? / 100.,
+        None => value.strip_suffix("em")?.trim().parse().ok()?,
+    };
+    (0.25..=4.).contains(&scale).then_some(scale)
+}
+
+fn font_family(value: &str) -> Option<String> {
+    let names = value
+        .split(',')
+        .map(|s| s.trim().trim_matches(['\'', '"']))
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(",");
+    (!names.is_empty() && names.len() <= 128).then_some(names)
 }
 
 fn font_weight(value: &str) -> Option<u16> {
@@ -65,13 +88,7 @@ pub(crate) fn declarations(style: &mut ResolvedStyle, input: &str) {
                 }
             }
             "font-family" => {
-                let names = raw
-                    .split(',')
-                    .map(|s| s.trim().trim_matches(['\'', '"']))
-                    .filter(|s| !s.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(",");
-                if !names.is_empty() && names.len() <= 128 {
+                if let Some(names) = font_family(raw) {
                     style.font_family = names
                 }
             }

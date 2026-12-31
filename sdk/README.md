@@ -282,11 +282,12 @@ XML として正しい形式で書く。閉じタグを省いた HTML は、先�
 | ルビ | `<ruby>山<rt>やま</rt>駅<rt>えき</rt></ruby>` |
 | 縦中横 | `<span data-kumi-tcy="true">12</span>` |
 | 文中の太さと色 | `<span data-kumi-style="font-weight:bold;color:#c00000">重要</span>` |
+| 文中の大きさと書体 | `<span data-kumi-style="font-size:150%;font-family:sans-serif">重要</span>` |
 | 割注 | `<span data-kumi-warichu="true">明治初期</span>` |
 | 段組 | CSS で `body { column-count: 2; column-gap: 1em }` |
 
 - ルビは、親文字と読みの組ごとに改行できる。長い親文字が行に収まらない場合は途中で分ける。`--kumi-ruby-overhang` で、読みが両側へはみ出す量を0〜1em に制限できる。初期値は0.5em で、隣の読みとの中間は越えない。
-- `data-kumi-style` には `font-weight` と `color` だけを使える。色は `#rrggbb` か `#rrggbbaa` で書く。入れ子にすると、内側の指定が優先される。`b` 要素や、`span` のクラスと `style` 属性による指定では変わらない。
+- `data-kumi-style` には `font-weight`、`color`、`font-size`、`font-family` だけを使える。色は `#rrggbb` か `#rrggbbaa` で書く。大きさは、外側の文字に対する割合を `150%` か `1.5em` のように書く。使えるのは 25〜400% で、入れ子にしたときも、段落の文字の 25〜400% に収める。大きな文字のある行は、前後の行との空きを保って広げる。横書きでは文字の下の線を、縦書きでは文字の中央をそろえる。入れ子にすると、内側の指定が優先される。`b` 要素や、`span` のクラスと `style` 属性による指定では変わらない。
 - 割注は、短い文字列を半分の大きさにして二行に組む。収まらない場合は縮める。
 - 段組は1〜8段、間隔は0〜8em。横書きは左から右、縦書きは上から下に並べる。最後のページの段の高さはそろえない。
 - 英単語と数字の途中で改行しないようにするには `word-break: keep-all` を使う。一行に収まらない単語は分ける。`text-spacing` のような複合語は、ハイフンの後ろで改行できる。

@@ -13,7 +13,7 @@ use crate::display_list::{
 use crate::error::{KumiCoreError, Result};
 use crate::geometry::{Rect, Size};
 use crate::line_break::{LineBreakRules, LineBreaker};
-use crate::model::{Block, Inline, Publication, Section, TableCell, MAX_TABLE_DEPTH};
+use crate::model::{Block, Inline, InlineStyle, Publication, Section, TableCell, MAX_TABLE_DEPTH};
 use crate::pagination::PageLine;
 use crate::shaping::Shaper;
 use crate::source::{DocumentVersion, FontVersion, SectionId, SourceRange, StyleVersion};
@@ -770,7 +770,7 @@ impl<S: Shaper> LayoutEngine<S> {
     ) -> Result<crate::shaping::ShapedRun> {
         let mut shaped: Option<crate::shaping::ShapedRun> = None;
         let mut rest = text;
-        for runs in runs.chunk_by(|a, b| a.style.font_weight == b.style.font_weight) {
+        for runs in runs.chunk_by(|a, b| a.style.same_font(&b.style)) {
             let (first, last) = (&runs[0], &runs[runs.len() - 1]);
             let count = last.end - first.start;
             let split = rest
@@ -826,7 +826,7 @@ impl<S: Shaper> LayoutEngine<S> {
             inline_source(inlines).ok_or(KumiCoreError::Layout("paragraph has no source"))?;
         let runs = paragraph.style_runs(style);
         let mut shaped = self.shape_runs(&text, source, &runs)?;
-        paragraph.apply_inline_advances(&mut shaped, style.font_size);
+        paragraph.apply_inline_advances(&mut shaped, |at| style_at(&runs, at).font_size);
         for note in &paragraph.notes {
             if let Some(glyph) = shaped
                 .glyphs
@@ -863,14 +863,17 @@ impl<S: Shaper> LayoutEngine<S> {
         } else {
             area
         };
-        let whole = paragraph.emphasis_space(0..shaped.text.chars().count(), style.writing_mode);
-        let raised = (whole - metrics.inset).max(0.);
-        let extra_of = |emphasis: f32| {
+        let length = shaped.text.chars().count();
+        let whole = paragraph.emphasis_space(0..length, style.writing_mode);
+        let sizes = Sizes::new(&runs, style, metrics);
+        let most = sizes.growth(&paragraph, 0..length);
+        let raised = (whole - metrics.inset).max(0.) + most.0;
+        let extra_of = |emphasis: f32, line: Range<usize>| {
             if around {
-                raised
-            } else {
-                (emphasis - metrics.inset).max(0.)
+                return (raised, most.1);
             }
+            let (before, after) = sizes.growth(&paragraph, line);
+            ((emphasis - metrics.inset).max(0.) + before, after)
         };
         // 読みと圏点は、文字より前の行側に出る。
         let reading = if paragraph.has_ruby() {
@@ -892,9 +895,13 @@ impl<S: Shaper> LayoutEngine<S> {
             thick: body + side + style.font_size - inset,
             indent: horizontal_indent,
         };
+        // 大きな文字は、前後の行の側に広がる。
+        line_box.pitch += most.1;
+        line_box.thick += line_box.inset.min(most.0) + most.1;
+        line_box.inset = (line_box.inset - most.0).max(0.);
         if widest > 0. {
             // 行内の画像は、行の送りと同じ高さで描く。
-            line_box.inset = line_box.inset.min(raised);
+            line_box.inset = line_box.inset.min(raised - most.0);
             line_box.thick = line_box.pitch - line_box.inset;
         }
         let line_box = line_box;
@@ -914,6 +921,7 @@ impl<S: Shaper> LayoutEngine<S> {
                 &shaped,
                 style,
                 widths,
+                sizes.of_glyphs(&shaped),
                 paragraph.squares(style.writing_mode),
                 |offset| paragraph.can_break_at(offset, false),
             );
@@ -1010,7 +1018,7 @@ impl<S: Shaper> LayoutEngine<S> {
             };
             let emphasis =
                 paragraph.emphasis_space(line_text_start..line_text_end, style.writing_mode);
-            let extra = extra_of(emphasis);
+            let (extra, below) = extra_of(emphasis, line_text_start..line_text_end);
             let position = match style.writing_mode {
                 WritingMode::HorizontalTb => &mut *y,
                 WritingMode::VerticalRl => &mut *column_offset,
@@ -1020,10 +1028,11 @@ impl<S: Shaper> LayoutEngine<S> {
             *position = slot.at;
             let start = slot.from + horizontal_indent;
             // 文字の描画枠を小さくしてもリンクの操作範囲や行内画像には行全体を使う。
+            let grown = sizes.growth(&paragraph, line_text_start..line_text_end);
             let mut cell = line_rect(
                 style.writing_mode,
                 viewport,
-                *column_offset,
+                *column_offset + extra,
                 *y + extra,
                 line.advance,
                 metrics.pitch,
@@ -1032,7 +1041,7 @@ impl<S: Shaper> LayoutEngine<S> {
             let mut rect = line_rect(
                 style.writing_mode,
                 viewport,
-                *column_offset + metrics.inset,
+                *column_offset + extra + metrics.inset,
                 *y + extra + metrics.inset,
                 line.advance,
                 metrics.body,
@@ -1044,6 +1053,13 @@ impl<S: Shaper> LayoutEngine<S> {
                     WritingMode::VerticalRl => r.origin.y += shift,
                 }
             }
+            // 大きな文字の全体に触れられるよう、広げた分も操作の範囲に含める。
+            let mut reach = cell;
+            match style.writing_mode {
+                WritingMode::HorizontalTb => reach.origin.y -= grown.0,
+                WritingMode::VerticalRl => reach.origin.x -= grown.1,
+            }
+            let reach_pitch = metrics.pitch + grown.0 + grown.1;
             for segment in paragraph.text_segments_for_line(
                 line_text_start,
                 line_text_end,
@@ -1052,12 +1068,14 @@ impl<S: Shaper> LayoutEngine<S> {
                 style.writing_mode,
                 metrics.body,
             ) {
+                let own = style_at(&runs, segment.start);
+                let rect = sizes.place(segment.rect, own);
                 items.push(DisplayItem::TextRun {
                     source: segment.source,
                     text: segment.text,
-                    rect: segment.rect,
+                    rect,
                     baseline: segment.rect.origin.y + style.font_size * 0.8,
-                    style: style_at(&runs, segment.start).clone(),
+                    style: own.clone(),
                 });
             }
             if reserved > 0. {
@@ -1088,9 +1106,9 @@ impl<S: Shaper> LayoutEngine<S> {
                 line_text_start,
                 line_text_end,
                 &glyphs,
-                cell,
+                reach,
                 style.writing_mode,
-                metrics.pitch,
+                reach_pitch,
             ) {
                 hit_regions.push(HitRegion {
                     source: segment.source,
@@ -1103,9 +1121,9 @@ impl<S: Shaper> LayoutEngine<S> {
                 line_text_start,
                 line_text_end,
                 &glyphs,
-                cell,
+                reach,
                 style.writing_mode,
-                metrics.pitch,
+                reach_pitch,
             ) {
                 accessibility_ranges.push(AccessibilityRange {
                     source: segment.source,
@@ -1124,12 +1142,13 @@ impl<S: Shaper> LayoutEngine<S> {
                 style.writing_mode,
                 metrics,
             ) {
+                let own = style_at(&runs, segment.text_start);
                 items.push(DisplayItem::RubyText {
                     source: segment.source,
-                    base_rect: segment.base_rect,
+                    base_rect: sizes.place(segment.base_rect, own),
                     ruby_text: segment.ruby_text,
-                    ruby_rect: segment.ruby_rect,
-                    style: style_at(&runs, segment.text_start).clone(),
+                    ruby_rect: sizes.place_ruby(segment.ruby_rect, own),
+                    style: own.clone(),
                 });
             }
 
@@ -1167,11 +1186,13 @@ impl<S: Shaper> LayoutEngine<S> {
                 metrics.body,
             ) {
                 let accessibility_label = segment.text.clone();
+                let own = style_at(&runs, segment.text_start);
+                let rect = sizes.place(segment.rect, own);
                 items.push(DisplayItem::TateChuYoko {
                     source: segment.source,
                     text: segment.text,
-                    rect: segment.rect,
-                    style: style_at(&runs, segment.text_start).clone(),
+                    rect,
+                    style: own.clone(),
                 });
                 if !paragraph.text_range_is_linked(segment.text_start, segment.text_len) {
                     accessibility_ranges.push(AccessibilityRange {
@@ -1179,7 +1200,7 @@ impl<S: Shaper> LayoutEngine<S> {
                         action_id: None,
                         role: AccessibilityRole::Text,
                         label: Some(accessibility_label),
-                        rects: vec![segment.rect],
+                        rects: vec![rect],
                     });
                 }
             }
@@ -1188,9 +1209,9 @@ impl<S: Shaper> LayoutEngine<S> {
                 line_text_start,
                 line_text_end,
                 &glyphs,
-                cell,
+                reach,
                 style.writing_mode,
-                metrics.pitch,
+                reach_pitch,
             ) {
                 hit_regions.push(HitRegion {
                     source: segment.source,
@@ -1207,7 +1228,7 @@ impl<S: Shaper> LayoutEngine<S> {
                 });
             }
 
-            for segment in paragraph.note_ref_segments_for_line(
+            for mut segment in paragraph.note_ref_segments_for_line(
                 line_text_start,
                 line_text_end,
                 &glyphs,
@@ -1215,12 +1236,14 @@ impl<S: Shaper> LayoutEngine<S> {
                 style.writing_mode,
                 metrics.body,
             ) {
+                let own = style_at(&runs, segment.text_start);
+                segment.rect = sizes.place(segment.rect, own);
                 items.push(DisplayItem::NoteRef {
                     source: segment.source,
                     note_id: segment.note_id.clone(),
                     marker: segment.marker.clone(),
                     rect: segment.rect,
-                    style: style.clone(),
+                    style: own.clone(),
                 });
                 hit_regions.push(HitRegion {
                     source: segment.source,
@@ -1299,9 +1322,10 @@ impl<S: Shaper> LayoutEngine<S> {
                 &glyphs,
                 rect,
                 style.writing_mode,
+                &sizes,
             ));
 
-            let advance = metrics.pitch + extra;
+            let advance = metrics.pitch + extra + below;
             // 表示命令はルビやリンクで一行が複数の矩形に分かれるため、改行位置をここで記録する。
             if let Some((lines, block)) = page_lines.as_mut() {
                 if line_text_start > line_text_end
@@ -1588,8 +1612,8 @@ struct FlattenedParagraph {
     char_sources: Vec<SourceRange>,
     segments: Vec<InlineSegment>,
     notes: Vec<SplitNote>,
-    /// 太さか色を変える範囲。内側の指定を後に置く。
-    styles: Vec<(Range<usize>, Option<u16>, Option<u32>)>,
+    /// 書式を変える範囲。内側の指定を後に置く。
+    styles: Vec<(Range<usize>, InlineStyle)>,
 }
 
 /// 同じ書式が続く、文字の範囲。
@@ -1602,6 +1626,123 @@ struct StyleRun {
 fn style_at(runs: &[StyleRun], offset: usize) -> &ResolvedStyle {
     let index = runs.partition_point(|run| run.end <= offset);
     &runs[index.min(runs.len() - 1)].style
+}
+
+/// 行の中に、段落と大きさの違う文字を置くための寸法。横書きでは文字の下の線を、縦書きでは中央をそろえる。
+struct Sizes<'a> {
+    runs: &'a [StyleRun],
+    base: &'a ResolvedStyle,
+    /// 文字の大きさに対する、読みの長さと、親文字との間。
+    ruby: (f32, f32),
+    mixed: bool,
+}
+
+/// 全角の枠の上端から、文字の下の線までの距離。
+const ASCENT: f32 = 0.88;
+
+impl<'a> Sizes<'a> {
+    fn new(runs: &'a [StyleRun], base: &'a ResolvedStyle, metrics: LineMetrics) -> Self {
+        Self {
+            runs,
+            base,
+            ruby: (metrics.ruby / base.font_size, metrics.gap / base.font_size),
+            mixed: runs.iter().any(|run| run.style.font_size != base.font_size),
+        }
+    }
+
+    fn difference(&self, style: &ResolvedStyle) -> f32 {
+        style.font_size - self.base.font_size
+    }
+
+    /// 大きな文字が、段落の文字の端より前の行の側へ出る長さ。
+    fn above(&self, difference: f32) -> f32 {
+        match self.base.writing_mode {
+            WritingMode::HorizontalTb => difference * ASCENT,
+            WritingMode::VerticalRl => difference * 0.5,
+        }
+    }
+
+    /// 行に含まれる範囲。
+    fn within(&self, line: &Range<usize>) -> &'a [StyleRun] {
+        let runs = self.runs;
+        let from = runs.partition_point(|run| run.end <= line.start);
+        let to = runs.partition_point(|run| run.start < line.end);
+        &runs[from..to.max(from)]
+    }
+
+    /// 大きな文字がある行の、前後に足す長さ。
+    fn growth(&self, paragraph: &FlattenedParagraph, line: Range<usize>) -> (f32, f32) {
+        let (mut before, mut after) = (0_f32, 0_f32);
+        if !self.mixed {
+            return (before, after);
+        }
+        for run in self.within(&line) {
+            let difference = self.difference(&run.style);
+            let range = run.start.max(line.start)..run.end.min(line.end);
+            if difference <= 0. || range.is_empty() {
+                continue;
+            }
+            let above = self.above(difference);
+            after = after.max(difference - above);
+            let read = paragraph.segments.iter().any(|segment| {
+                matches!(segment, InlineSegment::Ruby { text_start, text_len, .. }
+                    if *text_start < range.end && range.start < text_start + text_len)
+            });
+            let reading = if read { self.ruby.0 + self.ruby.1 } else { 0. };
+            before = before.max(above + difference * reading);
+        }
+        (before, after)
+    }
+
+    fn of_glyphs(&self, shaped: &crate::shaping::ShapedRun) -> Vec<f32> {
+        if !self.mixed {
+            return vec![];
+        }
+        let glyphs = shaped.glyphs.iter();
+        glyphs
+            .map(|glyph| {
+                let at = glyph.cluster.saturating_sub(shaped.source.start) as usize;
+                style_at(self.runs, at).font_size
+            })
+            .collect()
+    }
+
+    fn place(&self, mut rect: Rect, style: &ResolvedStyle) -> Rect {
+        let difference = self.difference(style);
+        let above = self.above(difference);
+        match self.base.writing_mode {
+            WritingMode::HorizontalTb => {
+                rect.origin.y -= above;
+                rect.size.height += difference;
+            }
+            WritingMode::VerticalRl => {
+                rect.origin.x -= difference - above;
+                rect.size.width += difference;
+            }
+        }
+        rect
+    }
+
+    /// 読みを、親文字の大きさに合わせて、その端に寄せる。
+    fn place_ruby(&self, mut rect: Rect, style: &ResolvedStyle) -> Rect {
+        let difference = self.difference(style);
+        if difference == 0. {
+            return rect;
+        }
+        let (size, gap) = (difference * self.ruby.0, difference * self.ruby.1);
+        let above = self.above(difference);
+        match self.base.writing_mode {
+            WritingMode::HorizontalTb => {
+                rect.origin.y -= above + gap + size;
+                rect.size.height += size;
+            }
+            WritingMode::VerticalRl => {
+                rect.origin.x += above + gap;
+                rect.size.width += size;
+            }
+        }
+        rect
+    }
 }
 
 impl FlattenedParagraph {
@@ -1624,12 +1765,17 @@ impl FlattenedParagraph {
                 while open.last().is_some_and(|(end, _)| *end <= edge[0]) {
                     open.pop();
                 }
-                while let Some((range, weight, color)) =
-                    next.next_if(|(range, ..)| range.start <= edge[0])
-                {
+                while let Some((range, own)) = next.next_if(|(range, ..)| range.start <= edge[0]) {
                     let mut inner = open.last().map_or(style, |(_, style)| style).clone();
-                    inner.font_weight = weight.unwrap_or(inner.font_weight);
-                    inner.color_rgba = color.unwrap_or(inner.color_rgba);
+                    inner.font_weight = own.font_weight.unwrap_or(inner.font_weight);
+                    inner.color_rgba = own.color_rgba.unwrap_or(inner.color_rgba);
+                    // 入れ子の倍率を掛け合わせても、行からあふれるほど大きくしない。
+                    let scale = own.font_scale.unwrap_or(1.);
+                    inner.font_size = (inner.font_size * scale)
+                        .clamp(style.font_size * 0.25, style.font_size * 4.);
+                    if let Some(family) = &own.font_family {
+                        inner.font_family.clone_from(family);
+                    }
                     open.push((range.end, inner));
                 }
                 StyleRun {
@@ -1720,7 +1866,11 @@ impl FlattenedParagraph {
         })
     }
 
-    fn apply_inline_advances(&self, shaped: &mut crate::shaping::ShapedRun, font_size: f32) {
+    fn apply_inline_advances(
+        &self,
+        shaped: &mut crate::shaping::ShapedRun,
+        font_size: impl Fn(usize) -> f32,
+    ) {
         for segment in &self.segments {
             match segment {
                 InlineSegment::Image {
@@ -1743,7 +1893,7 @@ impl FlattenedParagraph {
                     });
                     // 半角数字の最初の字幅では前後の漢字に接触するため、一組に全角一字を割り当てる。
                     if let Some(first) = glyphs.next() {
-                        first.advance = font_size;
+                        first.advance = font_size(*text_start);
                     }
                     for glyph in glyphs {
                         glyph.advance = 0.0;
@@ -2248,6 +2398,7 @@ impl FlattenedParagraph {
                         action_id: *action_id,
                         note_id: note_id.clone(),
                         marker: marker.clone(),
+                        text_start: *text_start,
                         rect,
                     })
                 }
@@ -2321,32 +2472,43 @@ impl FlattenedParagraph {
         shaped: &LineGlyphs<'_>,
         line_rect: Rect,
         writing_mode: WritingMode,
+        sizes: &Sizes,
     ) -> Vec<DisplayItem> {
+        // 大きさの違う文字では、点もその文字の端に寄せる。
+        let parts: Vec<_> = if sizes.mixed {
+            let runs = sizes.within(&(line_text_start..line_text_end)).iter();
+            runs.map(|run| (run.start..run.end, sizes.difference(&run.style)))
+                .collect()
+        } else {
+            vec![(line_text_start..line_text_end, 0.)]
+        };
         self.segments
             .iter()
-            .filter_map(|segment| match segment {
+            .flat_map(|segment| parts.iter().map(move |part| (segment, part)))
+            .filter_map(|(segment, (part, difference))| match segment {
                 InlineSegment::Emphasis {
                     source,
                     text_start,
                     text_len,
                 } => {
                     let (start, end) = intersect_text_ranges(
-                        line_text_start,
-                        line_text_end,
+                        line_text_start.max(part.start),
+                        line_text_end.min(part.end),
                         *text_start,
                         text_start + text_len,
                     )?;
                     let advance_before = advance_for_char_range(shaped, line_text_start, start);
                     let width = span_advance(shaped, start, end);
+                    let above = sizes.above(*difference);
                     let rect = match writing_mode {
                         WritingMode::HorizontalTb => Rect::new(
                             line_rect.origin.x + advance_before,
-                            line_rect.origin.y - 4.0,
+                            line_rect.origin.y - 4.0 - above,
                             width,
                             4.0,
                         ),
                         WritingMode::VerticalRl => Rect::new(
-                            line_rect.origin.x + line_rect.size.width - 4.0,
+                            line_rect.origin.x + line_rect.size.width - 4.0 + above,
                             line_rect.origin.y + advance_before,
                             4.0,
                             width,
@@ -2462,6 +2624,7 @@ struct TateChuYokoLineSegment {
 
 #[derive(Debug)]
 struct NoteRefLineSegment {
+    text_start: usize,
     source: SourceRange,
     action_id: Option<ActionId>,
     note_id: String,
@@ -2741,15 +2904,8 @@ fn append_inlines(
             Inline::Span { inlines, .. } | Inline::Styled { inlines, .. } => {
                 let start = paragraph.char_sources.len();
                 let index = paragraph.styles.len();
-                if let Inline::Styled {
-                    font_weight,
-                    color_rgba,
-                    ..
-                } = inline
-                {
-                    paragraph
-                        .styles
-                        .push((start..start, *font_weight, *color_rgba));
+                if let Inline::Styled { style, .. } = inline {
+                    paragraph.styles.push((start..start, style.clone()));
                 }
                 append_inlines(
                     inlines,

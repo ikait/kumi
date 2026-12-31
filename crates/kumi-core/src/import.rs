@@ -516,18 +516,17 @@ fn xhtml_inlines(
     inlines
 }
 
-/// `data-kumi-style` がある span は、その部分だけ文字の太さと色を変える。
+/// `data-kumi-style` がある span は、その部分だけ文字の書式を変える。
 fn styled(node: roxmltree::Node<'_, '_>, inlines: Vec<Inline>, source: SourceRange) -> Inline {
-    let (font_weight, color_rgba) = node
+    let style = node
         .attribute("data-kumi-style")
         .map(crate::stylesheet::inline_style)
         .unwrap_or_default();
-    if font_weight.is_none() && color_rgba.is_none() {
+    if style == Default::default() {
         return Inline::Span { inlines, source };
     }
     Inline::Styled {
-        font_weight,
-        color_rgba,
+        style,
         inlines,
         source,
     }

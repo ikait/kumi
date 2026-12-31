@@ -115,16 +115,15 @@ const CHART_LINE = /^[ \t　]*(?:\[([^\]\n]*(?:グラフ|チャート))\s*\](?![
 const unclosed = (line) => ({ kind: 'broken_box', text: line.slice(0, 60), message: '囲みになっていません。「[囲み] 題名」の行で始め、「[囲み終わり]」だけの行で終えてください。囲みの中に囲みは書けません。' });
 
 export function unsupported(text, colors = []) {
-  const names = new Set(colors.map(({ name }) => name));
-  // 登録した色は使えるので、調べる前に除く。
-  text = text.replace(/\]\{([^}\n]*)\}/g, (whole, name) => (names.has(name.trim()) ? ']{赤}' : whole));
+  // 使える書式とリンクは、調べる前に除く。
+  text = text.replace(/\]\{([^}\n]*)\}/g, (whole, inside) => (look.readLook(inside, colors) ? ']' : whole))
+    .replace(/(?<!!\[[^\]\n]*)\]\(([^()\n]*(?:\([^()\n]*\)[^()\n]*)*)\)/g, (whole, url) => (look.LINK.test(url) ? ']' : whole));
   const checks = [
     [/^(?!([ \t　]*!\[[^\]\n]*\]\([^)\n]*\)(\{[^}\n]*\})?)+[ \t　]*$).*!\[[^\]\n]*\]\([^)\n]*\)/m, '文の途中の画像'],
-    [/(?<!!)\[[^\]\n]+\]\([^)\n]+\)/, 'リンク'],
+    [/(?<!!)\[[^\]\n]+\]\([^)\n]+\)/, 'http、https、mailto のほかのリンク'],
     [/^```/m, 'コードの枠'],
     [/^#{4,} /m, '4 段目以下の見出し'],
-    [/^> /m, '引用（>）'],
-    [/\[(?!囲み\]|\s*(?:横|積み上げ)?棒グラフ\s*\]|\s*(?:折れ線|円)グラフ\s*\])[^\]\n]+\]\{(?!\s*(?:赤|青|緑|橙|紫|茶|灰|red|blue|green|orange|purple|brown|gray|#[0-9a-fA-F]{6})\s*\})[^}\n]*\}/, '使えない色'],
+    [/\[(?!囲み\]|\s*(?:横|積み上げ)?棒グラフ\s*\]|\s*(?:折れ線|円)グラフ\s*\])[^\]\n]+\]\{[^}\n]*\}/, '使えない文字の書式'],
     [/<\/?(?:b|strong|em|i|u|br|span|div|p|table)\b[^>\n]*>/i, 'HTML'],
   ];
   const charts = [...text.matchAll(CHART_LINE)].filter(([, kind, wide, next]) => !CHART_KINDS.includes((kind ?? wide).trim()) || !/^\s*\|.*\|\s*$/.test(next ?? ''));

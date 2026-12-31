@@ -1,5 +1,5 @@
 'use strict';
-// 書体、色、ひな形の決まり。ブラウザーの画面と MCP サーバーの両方で使う。
+// 書体、色、文字の書式、ひな形の決まり。ブラウザーの画面と MCP サーバーの両方で使う。
 
 const PAPER_SIZES = { A4: [210, 297], 'A4-landscape': [297, 210], A5: [148, 210], A6: [105, 148], B5: [182, 257], B6: [128, 182] };
 
@@ -51,12 +51,40 @@ function chooseFonts(fonts, { body, heading = 'same', latin = 'same' }) {
   };
 }
 
+const COLOR = /^\s*(赤|青|緑|橙|紫|茶|灰|red|blue|green|orange|purple|brown|gray|#[0-9a-f]{6})\s*$/i;
+const FONTS = { 本文: '本文', body: '本文', 見出し: '見出し', heading: '見出し', 明朝: '明朝', mincho: '明朝', ゴシック: 'ゴシック', gothic: 'ゴシック' };
+/** リンクに使える URL。 */
+const LINK = /^(?:https?:\/\/|mailto:)[^\s\p{Cc}]+$/iu;
+
+/** `[文字]{赤 size=150% font=ゴシック}` の `{` と `}` の間を読む。colors は登録した色。読めない記述があれば null を返す。 */
+function readLook(inside, colors = []) {
+  const isColor = (name) => COLOR.test(name) || colors.some((swatch) => swatch.name === name.trim());
+  if (isColor(inside)) return { color: inside.trim() };
+  const look = {};
+  const names = [];
+  for (const word of inside.replace(/\s*=\s*/g, '=').replace(/\s+%/g, '%').split(/[ 　\t,、]+/).filter(Boolean)) {
+    const [, key, value] = word.match(/^([^=]*)=(.*)$/) ?? [];
+    if (key === undefined) names.push(word);
+    else if (key === 'size' && /^(?:\d+\.?\d*|\.\d+)%$/.test(value) && parseFloat(value) >= 25 && parseFloat(value) <= 400) look.size = parseFloat(value);
+    else if (key === 'font' && Object.hasOwn(FONTS, value)) look.font = FONTS[value];
+    else return null;
+  }
+  if (names.length) look.color = names.join(' ');
+  return Object.keys(look).length && (!names.length || isColor(look.color)) ? look : null;
+}
+
 /** 紙面に使う、同梱する書体の番号。 */
 function bundledFonts(options) {
   const [body, heading] = [options.sans, options.sansHeadings ?? options.sans].map((sans) => (sans ? 2 : 0));
   const needed = new Set([body]);
   if (options.cover || options.contents || /^(?:#{1,3}[ 　]|\s*[[［]\s*囲み)/m.test(options.text)) needed.add(heading + 1);
-  if (/^\s*\||\*\*/m.test([options.text, options.title, options.subtitle, options.author, options.date].join('\n'))) needed.add(body + 1);
+  const text = [options.text, options.title, options.subtitle, options.author, options.date].join('\n');
+  if (/^\s*\||\*\*/m.test(text)) needed.add(body + 1);
+  // 文の途中で書体を選ぶと、太字と重ねることもある。
+  for (const [, name] of text.matchAll(/\{[^{}\n]*font\s*=\s*(明朝|mincho|ゴシック|gothic|見出し|heading|本文|body)[^{}\n]*\}/g)) {
+    const slot = { 明朝: 0, mincho: 0, ゴシック: 2, gothic: 2, 見出し: heading, heading }[name] ?? body;
+    needed.add(slot).add(slot + 1);
+  }
   return [...needed];
 }
 
@@ -66,4 +94,4 @@ function makeTemplate(name, settings) {
   return { format: 'kumi-template', version: 1, name, settings: Object.fromEntries(kept) };
 }
 
-if (typeof module === 'object') module.exports = { PAPER_SIZES, CONTENT_SETTINGS, chooseFonts, bundledFonts, makeTemplate };
+if (typeof module === 'object') module.exports = { PAPER_SIZES, CONTENT_SETTINGS, chooseFonts, bundledFonts, readLook, LINK, makeTemplate };

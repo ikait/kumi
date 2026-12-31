@@ -98,6 +98,11 @@ test('太字、色、番号付きの箇条書きを使う', async () => {
   const found = execFileSync('pdftotext', ['-layout', path, '-']).toString();
   assert.match(found, /太字と赤い字[^]*1\.\s*一つ目[^]*内側[^]*2\.\s*二つ目/);
   assert.match(execFileSync('pdffonts', [path]).toString(), /Bold[^]*Regular|Regular[^]*Bold/);
+  // 大きさ、書体、リンク、引用も使える。
+  const styled = await value('update_document', { name, text: '[**大**]{赤 size=150% font=ゴシック}と[案内](https://example.com/a_(b))\n> 引用した文。' });
+  assert.deepEqual(styled.issues.filter(({ kind }) => kind === 'unsupported_markup'), []);
+  const bytes = readFileSync((await value('export_pdf', { name })).path);
+  assert.ok(bytes.includes('(https://example.com/a_') && bytes.includes('/URI'));
   const wrong = await value('update_document', { name, text: '[色]{ピンク}<b>太字</b>' });
   assert.deepEqual(wrong.issues.map(({ kind }) => kind), ['unsupported_markup', 'unsupported_markup']);
 

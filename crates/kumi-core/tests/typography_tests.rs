@@ -1,5 +1,5 @@
 use kumi_core::{
-    display_list::{DisplayItem, LayoutResult},
+    display_list::{DisplayItem, HitKind, LayoutResult},
     error::Result,
     geometry::Rect,
     import::{DocumentAdapter, PlainTextAdapter, XhtmlAdapter},
@@ -736,7 +736,7 @@ fn spans_change_weight_and_color_without_moving_the_text_around() {
     let text = "<p>前<span data-kumi-style='font-weight:bold'>太<ruby>字<rt>じ</rt></ruby>\
         <span data-kumi-style='color:#cc0000;font-weight:900'>赤</span>太</span>後\
         <span data-kumi-style='color:#0000cc'>青<span data-kumi-tcy='true'>12</span></span>\
-        <span data-kumi-style='font-size:30px'>同</span></p>";
+        <span data-kumi-style='font-size:30px;font-style:italic'>同</span></p>";
     for mode in ["vertical-rl", "horizontal-tb"] {
         for align in ["start", "justify"] {
             let html = format!(
@@ -818,5 +818,139 @@ fn paragraphs_can_start_away_from_the_edge() {
             .map(|(text, rect)| (text.chars().count(), start(*rect, vertical)))
             .collect();
         assert_eq!(starts, [(6, 40.), (4, 40.), (1, 0.)]);
+    }
+}
+
+/// 書式の違う部分がある段落の、文字、書体、大きさ、位置を並べる。
+fn sized(html: &str, mode: &str, length: f32) -> (LayoutResult, Vec<(String, f32, String, Rect)>) {
+    let html =
+        format!("<body style='writing-mode:{mode};font-size:20px;line-height:1.5'>{html}</body>");
+    let doc = XhtmlAdapter.import(&html).unwrap();
+    let layout = LayoutEngine::new(Weighted)
+        .layout_publication(
+            &doc,
+            ViewportSpec {
+                width: length,
+                height: length,
+            },
+        )
+        .unwrap();
+    let items = layout.chunks.iter().flat_map(|c| &c.items);
+    let found = items
+        .filter_map(|item| match item {
+            DisplayItem::TextRun {
+                text, rect, style, ..
+            }
+            | DisplayItem::TateChuYoko {
+                text, rect, style, ..
+            }
+            | DisplayItem::RubyText {
+                ruby_text: text,
+                ruby_rect: rect,
+                style,
+                ..
+            } => Some((
+                text.clone(),
+                style.font_size,
+                style.font_family.clone(),
+                *rect,
+            )),
+            _ => None,
+        })
+        .collect();
+    (layout, found)
+}
+
+#[test]
+fn larger_text_keeps_the_baseline_and_the_gap_between_lines() {
+    let text = "<p>前の行</p><p>小<span data-kumi-style='font-size:200%;font-family:Gothic'>大\
+        <span data-kumi-style='font-size:50%'>同</span></span></p><p>次の行</p>";
+    let (_, found) = sized(text, "horizontal-tb", 400.);
+    let find = |name: &str| found.iter().find(|(text, ..)| text == name).unwrap();
+    // 枠は行の高さで、文字はその中央に描く。
+    let line = |name: &str| {
+        let (_, size, _, rect) = find(name);
+        rect.origin.y + rect.size.height * 0.5 + size * 0.38
+    };
+    assert_eq!((find("大").1, find("大").2.as_str()), (40., "Gothic"));
+    assert_eq!((find("同").1, find("同").2.as_str()), (20., "Gothic"));
+    assert_eq!(find("小").2, find("次の行").2);
+    assert_eq!(find("大").3.size.width, 40.);
+    assert!((line("小") - line("大")).abs() < 0.01 && (line("小") - line("同")).abs() < 0.01);
+    // 大きな文字の上と下にも、ほかの行と同じ空きを残す。
+    let top = |name: &str| line(name) - find(name).1 * 0.88;
+    let bottom = |name: &str| line(name) + find(name).1 * 0.12;
+    assert!((top("大") - bottom("前の行") - 10.).abs() < 0.01);
+    assert!((top("次の行") - bottom("大") - 10.).abs() < 0.01);
+
+    let (_, found) = sized(text, "vertical-rl", 400.);
+    let middle = |name: &str| {
+        let rect = found.iter().find(|(text, ..)| text == name).unwrap().3;
+        rect.origin.x + rect.size.width * 0.5
+    };
+    assert_eq!((middle("小"), middle("同")), (middle("大"), middle("大")));
+    assert_eq!(middle("前の行") - middle("大"), 40.);
+    assert_eq!(middle("大") - middle("次の行"), 40.);
+}
+
+#[test]
+fn smaller_text_does_not_move_the_lines() {
+    let small = "<span data-kumi-style='font-size:0.5em'>小さな</span>";
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        let (_, found) = sized(&format!("<p>前{small}後</p><p>次</p>"), mode, 400.);
+        let (_, plain) = sized("<p>前</p><p>次</p>", mode, 400.);
+        assert_eq!(found[0].3, plain[0].3);
+        assert_eq!(found.last().unwrap().3, plain[1].3);
+        assert_eq!(found[1].1, 10.);
+        let along = |r: Rect| {
+            if mode == "vertical-rl" {
+                r.origin.y
+            } else {
+                r.origin.x
+            }
+        };
+        assert_eq!((along(found[1].3), along(found[2].3)), (20., 50.));
+    }
+}
+
+#[test]
+fn readings_and_links_follow_larger_text() {
+    let text = "<p>あ</p><p>小<a href='https://example.com/'>\
+        <span data-kumi-style='font-size:200%'><ruby>大<rt>だい</rt></ruby></span></a></p>";
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        let (layout, found) = sized(text, mode, 400.);
+        let find = |name: &str| found.iter().find(|(text, ..)| text == name).unwrap().3;
+        let (base, ruby, before) = (find("大"), find("だい"), find("あ"));
+        let links: Vec<_> = layout
+            .chunks
+            .iter()
+            .flat_map(|chunk| &chunk.hit_regions)
+            .filter(|region| region.kind == HitKind::Link)
+            .collect();
+        let link = links[0].rects[0];
+        if mode == "vertical-rl" {
+            assert!(ruby.origin.x >= base.right() && ruby.right() <= before.origin.x);
+            assert_eq!(ruby.size.width, 17.5);
+            assert!(link.origin.x <= base.origin.x && link.right() >= base.right());
+        } else {
+            assert!(ruby.bottom() <= base.origin.y && ruby.origin.y >= before.bottom());
+            assert_eq!(ruby.size.height, 17.5);
+            assert!(link.origin.y <= base.origin.y && link.bottom() >= base.bottom());
+        }
+    }
+}
+
+#[test]
+fn unusable_sizes_and_families_are_ignored() {
+    for style in [
+        "font-size:20px",
+        "font-size:900%",
+        "font-size:NaN%",
+        "font-family:",
+    ] {
+        let html = format!("<p>前<span data-kumi-style='{style}'>後</span></p>");
+        let (_, found) = sized(&html, "horizontal-tb", 400.);
+        assert_eq!(found.len(), 1, "{style}");
+        assert_eq!(found[0].1, 20.);
     }
 }
