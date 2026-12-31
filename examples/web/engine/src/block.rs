@@ -15,7 +15,7 @@ use crate::compose::{cell_stylesheet, Options, PlacedImage, Sheet, BODY};
 use crate::markup::{inset_mark, Align, Inset, Place, Shown, Table, Text};
 use crate::picture::Pictures;
 use crate::place::Origins;
-use crate::text::Faces;
+use crate::text::{Fonts, Role};
 
 /// 表の文字の、本文に対する大きさ。
 const TABLE_SCALE: f32 = 0.9;
@@ -192,20 +192,43 @@ fn column_widths(natural: &[f32], least: &[f32], room: f32) -> Option<Vec<f32>> 
     Some(width(low))
 }
 
+/// 塗った色の上で読みやすい文字の色。白と黒のうち、明るさの差が大きいほうを選ぶ。
+fn on(color: [u8; 3]) -> [u8; 3] {
+    let [red, green, blue] = color.map(|value| {
+        let value = f32::from(value) / 255.;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    });
+    // WCAG の相対輝度。白との比と黒との比は、この値で入れ替わる。
+    let light = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    [if light > 0.179 { 0 } else { 255 }; 3]
+}
+
 /// 表のセルや画像の説明のような、短い文章を組む。
 fn small(
-    faces: &Faces,
+    fonts: &Fonts,
     options: &Options,
     text: &Text,
-    bold: bool,
+    header: bool,
     align: Align,
     along: f32,
 ) -> Result<Small, String> {
-    let html = cell_stylesheet(options, options.sans, bold, align, &text.html);
+    let role = Role {
+        heading: false,
+        bold: header,
+    };
+    let color = match options.filled_header && header {
+        true => on(options.accent_ink()),
+        false => options.text_ink(),
+    };
+    let html = cell_stylesheet(options, role, color, align, &text.html);
     let chapter = XhtmlAdapter
         .import(&html)
         .and_then(|publication| {
-            LayoutEngine::new(faces)
+            LayoutEngine::new(fonts)
                 .layout_chapter(&publication, viewport(options.vertical, along, WIDE))
         })
         .map_err(|error| format!("表か画像の説明を組めませんでした（{error}）。"))?;
@@ -216,7 +239,7 @@ fn small(
 impl Figure {
     fn new(
         images: &[Shown],
-        faces: &Faces,
+        fonts: &Fonts,
         options: &Options,
         pictures: &Pictures,
         (line, page): (f32, f32),
@@ -277,7 +300,7 @@ impl Figure {
             let caption = (!image.caption.html.is_empty())
                 .then(|| {
                     let room = (room / CAPTION_SCALE).max(BODY * 2.);
-                    small(faces, options, &image.caption, false, Align::Center, room)
+                    small(fonts, options, &image.caption, false, Align::Center, room)
                 })
                 .transpose()?;
             let below = caption.as_ref().map_or(0., |caption| {
@@ -308,10 +331,10 @@ impl Figure {
 }
 
 impl Grid {
-    fn new(table: &Table, faces: &Faces, options: &Options, along: f32) -> Result<Self, String> {
+    fn new(table: &Table, fonts: &Fonts, options: &Options, along: f32) -> Result<Self, String> {
         let columns = table.align.len();
         let compose = |cell: &Text, bold: bool, align: Align, along: f32| {
-            small(faces, options, cell, bold, align, along)
+            small(fonts, options, cell, bold, align, along)
         };
         // 見出しだけの表は、見出しを本文の行として扱う。
         let (header, rows) = match &table.header {
@@ -396,7 +419,7 @@ impl Grid {
 impl<'a> Blocks<'a> {
     pub fn new(
         insets: &[Inset],
-        faces: &Faces,
+        fonts: &Fonts,
         options: &'a Options,
         pictures: &Pictures,
         viewport: ViewportSpec,
@@ -412,7 +435,7 @@ impl<'a> Blocks<'a> {
         for (place, inset) in insets.iter().enumerate() {
             match inset {
                 Inset::Table(table) => {
-                    let content = Grid::new(table, faces, options, along / TABLE_SCALE)?;
+                    let content = Grid::new(table, fonts, options, along / TABLE_SCALE)?;
                     let tallest = content.rows.iter().map(|row| row.extent).fold(0., f32::max);
                     let header = content.header.as_ref().map_or(0., |row| row.extent);
                     if (tallest + header) * TABLE_SCALE + 2. * SPACE * BODY > room {
@@ -432,7 +455,7 @@ impl<'a> Blocks<'a> {
                     blocks.grids.push(content);
                 }
                 Inset::Figure(images) => {
-                    let figure = Figure::new(images, faces, options, pictures, (along, room))?;
+                    let figure = Figure::new(images, fonts, options, pictures, (along, room))?;
                     blocks
                         .order
                         .push((place, Block::Figure(blocks.figures.len())));
@@ -602,6 +625,7 @@ impl<'a> Blocks<'a> {
         sheet.page.narrow_table |= grid.narrow && body.start == 0;
         let unit = scale * TABLE_SCALE;
         let length = grid.edges[grid.edges.len() - 1] * unit;
+        let accent = self.options.accent_ink();
         let line = |sheet: &mut Sheet, across: f32, weight: f32| {
             let (x, y) = point(0., across);
             let rect = if vertical {
@@ -609,7 +633,7 @@ impl<'a> Blocks<'a> {
             } else {
                 [x, y - weight / 2., length, weight]
             };
-            sheet.page.rules.push((rect, [0; 3]));
+            sheet.page.rules.push((rect, accent));
         };
         let mut position = if body.start == 0 {
             SPACE * BODY * scale
@@ -617,6 +641,16 @@ impl<'a> Blocks<'a> {
             0.
         };
         let header = grid.header.as_ref().filter(|_| with_header);
+        if let Some(header) = header.filter(|_| self.options.filled_header) {
+            let (x, y) = point(0., position);
+            let thick = header.extent * unit;
+            let rect = if vertical {
+                [x - thick, y, thick, length]
+            } else {
+                [x, y, length, thick]
+            };
+            sheet.page.rules.push((rect, accent));
+        }
         if body.start == 0 || header.is_some() {
             line(sheet, position, EDGE);
         }

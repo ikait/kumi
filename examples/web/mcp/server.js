@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod';
-import { applyEdits, Documents, engineOptions, Name, SomeSettings, TEMPLATES, unsupported } from './documents.js';
+import { applyEdits, Documents, engineOptions, Name, PARTS, SomeSettings, TEMPLATES, unsupported } from './documents.js';
 import { Engine } from './engine.js';
 
 const documents = new Documents(resolve(process.argv[2] || process.env.PINE_DOCUMENTS || join(homedir(), 'Documents', 'Pine')));
@@ -15,7 +15,7 @@ const engine = new Engine(process.env.PINE_ASSETS || dirname(fileURLToPath(impor
 const NOTATION = `原稿の記法:
 - 改行ごとに一つの段落になる。空の行は無視する。段落の先頭の字下げは自動で付くので、全角の空白を入れない
 - 「# 見出し」「## 見出し」「### 見出し」は大、中、小の見出し
-- 「**太字**」は太字。「[文字]{赤}」は文字の色で、赤、青、緑、橙、紫、茶、灰か「#0b5d4e」のような値を使う。二つを重ねて「[**文字**]{赤}」とも書ける。どちらも大事なところだけに使う
+- 「**太字**」は太字。「[文字]{赤}」は文字の色で、赤、青、緑、橙、紫、茶、灰、設定の colors に登録した名前か「#0b5d4e」のような値を使う。二つを重ねて「[**文字**]{赤}」とも書ける。どちらも大事なところだけに使う
 - 「- 項目」は箇条書き、「1. 項目」は番号付き。行の先頭に半角の空白を2つずつ加えると入れ子になる
 - 「漢字《かんじ》」はルビ。「｜ABC《エービーシー》」は ｜ から後ろにルビを付ける
 - 「《《強調》》」は傍点
@@ -30,6 +30,7 @@ const INSTRUCTIONS = `日本語の縦書きと横書きの紙面を組み、PDF 
 3. render_preview で紙面の画像を見て、見出し、余白、ページの終わり方を確かめる。気になる点を直し、もう一度見る。
 4. 何ページもある資料では、設定の cover、contents、runningHead、chapterBreaks で表紙、目次、柱、章ごとの改ページを付ける。目次や表紙を原稿に手で書かない。作成者や日付は、利用者が伝えたものだけを入れる。
 5. export_pdf で PDF を保存し、場所を伝える。
+会社の書体や色を使うよう頼まれたら、書体は add_font で加え、色は設定の colors、headingColor、accentColor に入れる。できた見た目を次の資料にも使うときは、save_template でひな形にする。利用者が保存したひな形があり、頼まれた資料に合うなら、それを先に選ぶ。
 利用者が渡した原稿は、頼まれないかぎり言い換えたり削ったりせず、設定で整えてください。
 
 ${NOTATION}`;
@@ -41,9 +42,22 @@ const Layout = z.object({
   issues: z.array(z.object({ kind: z.string(), page: z.number().optional(), text: z.string().optional(), message: z.string() })).describe('直すべき点。空なら問題は見つかっていない'),
 });
 
+const userFonts = () => documents.fonts((bytes) => engine.readFont(bytes));
+
 async function layout(name, document) {
-  const result = engine.compose(engineOptions(document), await documents.images(name, document.text));
-  return { ...result, issues: [...unsupported(document.text), ...result.issues] };
+  const { missing, ...look } = engineOptions(document, await userFonts());
+  const result = engine.compose(look, await documents.images(name, document.text));
+  const fonts = missing.map((text) => ({ kind: 'missing_font', text, message: '書体が見つからず、同梱の書体で組んでいます。ファイルを add_font で加えるか、設定の書体を変えてください。' }));
+  return { ...result, issues: [...fonts, ...unsupported(document.text, document.settings.colors), ...result.issues] };
+}
+
+const describeFont = ({ name, weight, variable, japanese }) => ({ name, weight, variable, japanese });
+
+async function findTemplate(id) {
+  if (Object.hasOwn(TEMPLATES, id)) return TEMPLATES[id].settings;
+  const saved = (await documents.templates()).find(({ name }) => name === id);
+  if (!saved) throw new Error(`「${id}」というひな形はありません。list_templates で確かめてください。`);
+  return saved.settings;
 }
 
 const reply = (value) => ({ content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value });
@@ -65,23 +79,54 @@ function createServer() {
 
   tool('list_templates', {
     title: 'ひな形の一覧',
-    description: 'ひな形と、それぞれの設定、原稿の記法を返す。',
+    description: 'ひな形と、それぞれの設定、利用者が加えた書体、原稿の記法を返す。saved が true のひな形は、利用者が保存したもの。',
     inputSchema: z.object({}),
     annotations: { readOnlyHint: true },
-  }, () => reply({ templates: Object.entries(TEMPLATES).map(([id, template]) => ({ id, ...template })), notation: NOTATION }));
+  }, async () => reply({
+    templates: [
+      ...Object.entries(TEMPLATES).map(([id, template]) => ({ id, ...template })),
+      ...(await documents.templates()).map(({ name, settings }) => ({ id: name, title: name, saved: true, settings })),
+    ],
+    fonts: (await userFonts()).map(describeFont),
+    notation: NOTATION,
+  }));
+
+  tool('add_font', {
+    title: '書体を加える',
+    description: '利用者のパソコンにある OTF、TTF、TTC の書体を加え、設定の bodyFont、headingFont、latinFont で使う name を返す。太字も使うときは、同じ書体の太字のファイルも加える。japanese が false の書体は英数字だけに使われ、和文は同梱の書体で組む。PDF に入れることを許していない書体は加えられない。',
+    inputSchema: z.object({ path: z.string().min(1).describe('書体のファイルの場所。絶対パスか、~/ で始まるパス') }),
+  }, async ({ path }) => reply({ fonts: (await documents.addFont(path, (bytes) => engine.readFont(bytes))).map(describeFont) }));
+
+  tool('save_template', {
+    title: 'ひな形を保存する',
+    description: '文書の書式（用紙、書体、色など）を、ほかの文書でも使えるひな形として保存する。原稿、題名、副題、作成者、日付は含めない。ブラウザーのデモなどで書き出したひな形のファイルを加えるときは、document の代わりに path を指定する。',
+    inputSchema: z.object({
+      name: Name.describe('ひな形の名前').optional(),
+      document: Name.optional().describe('元にする文書の名前。name も指定する'),
+      path: z.string().min(1).optional().describe('ひな形のファイルの場所。name を省くと、ファイルの中の名前にする'),
+    }),
+  }, async ({ name, document, path }) => {
+    if ((document === undefined) === (path === undefined)) throw new Error('document か path のどちらか一つを指定してください。');
+    if (document !== undefined && !name) throw new Error('name に、ひな形の名前を指定してください。');
+    const source = path === undefined ? await documents.read(document) : await documents.readTemplate(path);
+    const id = name ?? source.name;
+    if (Object.hasOwn(TEMPLATES, id)) throw new Error(`「${id}」は初めからあるひな形の名前なので、使えません。`);
+    const { settings } = await documents.saveTemplate(id, source.settings);
+    return reply({ id, settings });
+  });
 
   tool('create_document', {
     title: '文書を作る',
     description: `ひな形と原稿から文書を作り、保存する。ページ数と直すべき点を返す。\n\n${NOTATION}`,
     inputSchema: z.object({
       name: Name,
-      template: z.enum(Object.keys(TEMPLATES)).describe('ひな形。report は A4 横書き、booklet は A5 縦書き、notice は A4 一枚の案内'),
+      template: z.string().min(1).describe('ひな形の id。report は A4 横書き、booklet は A5 縦書き、notice は A4 一枚の案内。利用者が保存したひな形は、list_templates の id で指定する'),
       text: z.string().min(1).max(500_000).describe('原稿の全文'),
       settings: SomeSettings.optional().describe('ひな形から変える設定だけを指定する'),
     }),
     outputSchema: Layout.extend({ name: z.string() }),
   }, async ({ name, template, text, settings }) => {
-    const content = { settings: { ...TEMPLATES[template].settings, ...settings }, text };
+    const content = { settings: { ...PARTS, ...await findTemplate(template), ...settings }, text };
     // 組めない設定の文書を残さないよう、先に組む。
     const result = await layout(name, content);
     await documents.create(name, content);

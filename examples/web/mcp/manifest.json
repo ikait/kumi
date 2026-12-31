@@ -17,7 +17,9 @@
     }
   },
   "tools": [
-    { "name": "list_templates", "description": "ひな形と原稿の記法を返す" },
+    { "name": "list_templates", "description": "ひな形、書体、原稿の記法を返す" },
+    { "name": "add_font", "description": "利用者の書体を加える" },
+    { "name": "save_template", "description": "書式をひな形として保存する" },
     { "name": "create_document", "description": "ひな形と原稿から文書を作る" },
     { "name": "get_document", "description": "保存した文書を読む" },
     { "name": "update_document", "description": "原稿か設定を直す" },

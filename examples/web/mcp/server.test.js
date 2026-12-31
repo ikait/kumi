@@ -157,6 +157,45 @@ test('表紙、目次、柱を付ける', async () => {
   assert.deepEqual(issues.map(({ kind }) => kind), ['untitled_cover', 'empty_contents', 'short_last_page']);
 });
 
+test('利用者の書体、色、ひな形を使う', async () => {
+  const font = join(root, 'examples/web/engine/tests/fonts/PineTest.ttf');
+  const { fonts } = await value('add_font', { path: font });
+  assert.deepEqual(fonts, [{ name: '松の検査', weight: 400, variable: true, japanese: false }]);
+  // 同じファイルを二度加えても、増やさない。
+  await call('add_font', { path: font });
+  assert.deepEqual(readdirSync(join(folder, 'fonts')), ['PineTest.ttf']);
+  await refused('add_font', { path: join(root, 'README.md') }, /書体のファイルではありません/);
+
+  // ブラウザーのデモが書き出すものと同じ内容のファイル。
+  const path = join(root, 'examples/web/tests/template.json');
+  const { settings } = JSON.parse(readFileSync(path));
+  assert.equal((await value('save_template', { path })).id, '会社の報告書');
+  const listed = await value('list_templates', {});
+  assert.deepEqual(listed.fonts, fonts);
+  const saved = listed.templates.find(({ id }) => id === '会社の報告書');
+  assert.ok(saved.saved);
+  for (const [name, wanted] of Object.entries(settings)) assert.deepEqual(saved.settings[name], wanted);
+
+  const name = '会社の資料';
+  const text = '# Title 見出し\n[ABC]{社の赤}の本文と[別]{社の青}\n- 項目';
+  const first = await value('create_document', { name, template: '会社の報告書', text, settings: { title: '題名', author: '作成者' } });
+  assert.deepEqual(first.issues.map(({ kind, text }) => [kind, text]), [['missing_font', 'Noto Serif JP'], ['unsupported_markup', '[別]{社の青}']]);
+  const second = await value('update_document', { name, settings: { bodyFont: 'mincho', colors: [...settings.colors, { name: '社の青', value: '#003a70' }] } });
+  assert.deepEqual(second.issues, []);
+  const { path: pdf } = await value('export_pdf', { name });
+  assert.match(execFileSync('pdffonts', [pdf]).toString(), /PineTest/);
+
+  // 文書から作ったひな形には、その文書だけの設定を入れない。
+  await call('save_template', { name: '青', document: name });
+  const file = JSON.parse(readFileSync(join(folder, 'templates/青.json')));
+  assert.equal(file.settings.colors.length, 2);
+  for (const content of ['title', 'author', 'text']) assert.ok(!(content in file.settings));
+  await refused('save_template', { name: '青', document: name }, /すでにあります/);
+  await refused('save_template', { name: 'report', document: name }, /使えません/);
+  await refused('save_template', { name: '赤' }, /どちらか一つ/);
+  await refused('create_document', { name: '別の資料', template: 'ない', text }, /ひな形はありません/);
+});
+
 test('使えない指定は理由を示し、ファイルを変えない', async () => {
   const name = '確認';
   await call('create_document', { name, template: 'booklet', text: '春。春。' });

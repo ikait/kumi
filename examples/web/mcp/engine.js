@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import look from '../site/look.js';
 
 const FONTS = ['NotoSerifJP-Regular', 'NotoSerifJP-Bold', 'NotoSansJP-Regular', 'NotoSansJP-Bold'];
 
@@ -21,7 +22,7 @@ export class Engine {
     if (this.#wasm) return;
     this.#module ??= new WebAssembly.Module(readFileSync(join(this.#folder, 'engine.wasm')));
     this.#wasm = new WebAssembly.Instance(this.#module, {}).exports;
-    this.#fonts = new Set();
+    this.#fonts = new Map();
     this.#images = new Set();
   }
 
@@ -54,17 +55,26 @@ export class Engine {
     this.#wasm.pine_remove_image(...this.#put(key));
   }
 
-  /** 紙面を組み、ページ数と直すべき点を返す。images は、原稿に書いた名前から画像の内容を引く Map。 */
-  compose(options, images = new Map()) {
+  /** 書体のファイルに入っている書体の名前や太さを返す。使えない書体では例外を投げる。 */
+  readFont(bytes) {
     this.#start();
-    const needed = [options.sans ? 2 : 0];
-    if (/^#{1,3}[ 　]/m.test(options.text)) needed.push(options.sans || options.sansHeadings ? 3 : 1);
-    if (/^\s*\||\*\*/m.test(options.text)) needed.push(options.sans ? 3 : 1);
-    for (const slot of needed) {
-      if (this.#fonts.has(slot)) continue;
-      this.#call('pine_add_font', slot, ...this.#put(readFileSync(join(this.#folder, 'fonts', `${FONTS[slot]}.otf`))));
-      this.#fonts.add(slot);
-    }
+    return JSON.parse(this.#call('pine_read_font', ...this.#put(bytes)).toString());
+  }
+
+  #font(slot, key, path, index = 0, weight = 0) {
+    if (this.#fonts.get(slot) === key) return;
+    this.#call('pine_add_font', slot, index, weight, ...this.#put(readFileSync(path)));
+    this.#fonts.set(slot, key);
+  }
+
+  /**
+   * 紙面を組み、ページ数と直すべき点を返す。
+   * slots は番号ごとの利用者の書体、images は、原稿に書いた名前から画像の内容を引く Map。
+   */
+  compose({ options, slots = {} }, images = new Map()) {
+    this.#start();
+    for (const slot of look.bundledFonts(options)) this.#font(slot, FONTS[slot], join(this.#folder, 'fonts', `${FONTS[slot]}.otf`));
+    for (const [slot, { font, weight }] of Object.entries(slots)) this.#font(Number(slot), `${font.key}/${font.index}/${weight}`, font.path, font.index, weight);
     // 内容から決まる識別子を使い、同じ画像を読み直さない。
     const keys = new Map([...images].map(([name, bytes]) => [name, createHash('sha256').update(bytes).digest('hex')]));
     for (const key of this.#images) {

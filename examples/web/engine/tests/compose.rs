@@ -24,7 +24,11 @@ fn font(name: &str) -> Vec<u8> {
 }
 
 fn faces() -> Faces {
-    Faces(FONTS.map(|name| Face::new(font(name))))
+    let mut faces = Faces::default();
+    for (slot, name) in FONTS.iter().enumerate() {
+        faces.0[slot] = Face::new(font(name), 0, None);
+    }
+    faces
 }
 
 fn options(text: &str, changes: Value) -> Value {
@@ -32,7 +36,7 @@ fn options(text: &str, changes: Value) -> Value {
         "text": text, "vertical": true, "width": 148, "height": 210,
         "marginTop": 20, "marginBottom": 20, "marginSide": 18,
         "fontSize": 10, "lineHeight": 1.75, "columns": 1,
-        "sans": false, "sansHeadings": false, "justify": true, "indent": true,
+        "sans": false, "justify": true, "indent": true,
         "proportional": false, "hanging": false, "pageNumbers": false,
     });
     for (key, value) in changes.as_object().unwrap() {
@@ -89,7 +93,7 @@ fn pdf_has_the_composed_pages() {
     let mut engine = Engine::default();
     assert!(engine.pdf().is_err());
     for (slot, name) in FONTS.iter().enumerate() {
-        engine.add_font(slot, font(name)).unwrap();
+        engine.add_font(slot, font(name), 0, None).unwrap();
     }
     let long = "吾輩は猫である。名前はまだ無い。\n".repeat(300);
     let result = engine
@@ -194,7 +198,7 @@ fn empty_text_makes_a_blank_page() {
 fn agent_can_check_and_see_pages() {
     let mut engine = Engine::default();
     for (slot, name) in FONTS.iter().enumerate() {
-        engine.add_font(slot, font(name)).unwrap();
+        engine.add_font(slot, font(name), 0, None).unwrap();
     }
     let mut check = |text: &str, changes: Value| -> Value {
         engine.compose(&options(text, changes).to_string()).unwrap();
@@ -309,7 +313,7 @@ fn png(width: u32, height: u32) -> Vec<u8> {
 fn images_are_placed_inside_the_text_area() {
     let mut engine = Engine::default();
     for (slot, name) in FONTS.iter().enumerate() {
-        engine.add_font(slot, font(name)).unwrap();
+        engine.add_font(slot, font(name), 0, None).unwrap();
     }
     engine.add_image("a", png(600, 300)).unwrap();
     engine.add_image("b", png(300, 600)).unwrap();
@@ -489,7 +493,7 @@ fn covers_fit_the_sheet() {
 fn pdf_has_bookmarks_and_links() {
     let mut engine = Engine::default();
     for (slot, name) in FONTS.iter().enumerate() {
-        engine.add_font(slot, font(name)).unwrap();
+        engine.add_font(slot, font(name), 0, None).unwrap();
     }
     let changes = json!({ "cover": true, "contents": true });
     let result = engine.compose(&options(REPORT, changes).to_string());
@@ -638,4 +642,189 @@ fn unfinished_lines_hold_the_caret() {
     assert_eq!(count("ab\n## \ncd", 6), [6]);
     assert_eq!(count("- a\n- \ncd", 6), [6]);
     assert_eq!(count("|a||", 0), [3]);
+}
+
+const TEST_FONT: &[u8] = include_bytes!("fonts/PineTest.ttf");
+
+/// 紙面の文字ごとの、書体の番号。
+fn used(text: &str, changes: Value, own: &[(usize, Vec<u8>, Option<f32>)]) -> Vec<(char, usize)> {
+    let mut faces = faces();
+    for (slot, bytes, weight) in own {
+        faces.0[*slot] = Face::new(bytes.clone(), 0, *weight);
+    }
+    let slots: Vec<_> = own.iter().map(|own| own.0).collect();
+    let mut options = options(text, changes);
+    options["ownFonts"] = json!(slots);
+    let options = serde_json::from_value(options).unwrap();
+    let composed = compose(&options, &faces, &Default::default()).unwrap();
+    assert!(composed.missing.is_empty(), "{:?}", composed.missing);
+    let glyphs = composed.pages.iter().flat_map(|page| &page.glyphs);
+    glyphs
+        .filter_map(|glyph| Some((glyph.text.chars().next()?, glyph.face)))
+        .collect()
+}
+
+#[test]
+fn own_fonts_are_used_for_their_roles() {
+    let (serif, bold, sans) = (font(FONTS[0]), font(FONTS[1]), font(FONTS[2]));
+    let latin = |slot, weight| (slot, TEST_FONT.to_vec(), Some(weight));
+    let text = "# 見a\n本b、**太c**";
+    let find = |used: &[(char, usize)]| -> Vec<usize> {
+        let slot = |c| used.iter().find(|used| used.0 == c).unwrap().1;
+        "見a本b、太c".chars().map(slot).collect()
+    };
+    for vertical in [true, false] {
+        let changes = json!({ "vertical": vertical });
+        let used = |changes: &Value, own: &[_]| find(&used(text, changes.clone(), own));
+        assert_eq!(used(&changes, &[]), [1, 1, 0, 0, 0, 1, 1]);
+        // 太字のファイルがない書体では、太字と見出しに同梱の書体を使う。
+        let body = (4, sans.clone(), None);
+        assert_eq!(
+            used(&changes, std::slice::from_ref(&body)),
+            [1, 1, 4, 4, 4, 1, 1]
+        );
+        let own = [body.clone(), (5, bold.clone(), None)];
+        assert_eq!(used(&changes, &own), [5, 5, 4, 4, 4, 5, 5]);
+        // 見出しに同梱の書体を選ぶと、本文の書体は見出しに使わない。
+        let gothic = json!({ "vertical": vertical, "sansHeadings": true });
+        assert_eq!(used(&gothic, &own), [3, 3, 4, 4, 4, 5, 5]);
+        // 一つだけ選んだ見出しの書体は、太さによらず見出しに使う。
+        assert_eq!(
+            used(&changes, &[(6, serif.clone(), None)]),
+            [6, 6, 0, 0, 0, 1, 1]
+        );
+        // 欧文の書体は英数字だけに使い、和文と共通の記号には使わない。
+        let own = [body, latin(7, 400.), latin(8, 700.)];
+        assert_eq!(used(&changes, &own), [1, 8, 4, 7, 4, 1, 8]);
+        // 仮名のない書体を本文に選んでも、和文は欠けない。
+        assert_eq!(used(&changes, &[latin(4, 400.)]), [1, 1, 0, 4, 0, 1, 1]);
+    }
+}
+
+#[test]
+fn variable_fonts_change_their_width_with_weight() {
+    let mut engine = Engine::default();
+    for (slot, name) in FONTS.iter().enumerate() {
+        engine.add_font(slot, font(name), 0, None).unwrap();
+    }
+    engine
+        .add_font(7, TEST_FONT.to_vec(), 0, Some(400.))
+        .unwrap();
+    // 700 までの書体に 900 を求めても、範囲の端の太さにする。
+    engine
+        .add_font(8, TEST_FONT.to_vec(), 0, Some(900.))
+        .unwrap();
+    let changes = json!({ "vertical": false, "ownFonts": [7, 8] });
+    let options = options("abc**abc**", changes);
+    let result: Value =
+        serde_json::from_str(&engine.compose(&options.to_string()).unwrap()).unwrap();
+    let glyphs = result["pages"][0]["glyphs"].as_array().unwrap();
+    let x: Vec<_> = glyphs
+        .chunks(6)
+        .map(|glyph| glyph[2].as_f64().unwrap())
+        .collect();
+    assert!(
+        (x[1] - x[0] - 5.).abs() < 0.01 && (x[4] - x[3] - 7.).abs() < 0.01,
+        "{x:?}"
+    );
+    // 輪郭と PDF も同じ太さで描く。
+    let outlines = result["outlines"].as_array().unwrap();
+    let edge = |face: u64, x: &str| {
+        let mut own = outlines.iter().filter(|outline| outline[0] == face);
+        own.all(|outline| outline[2].as_str().unwrap().contains(x))
+    };
+    assert!(edge(7, "450") && edge(8, "650"), "{outlines:?}");
+    assert!(engine.pdf().unwrap().starts_with(b"%PDF"));
+}
+
+#[test]
+fn font_files_are_described_or_refused() {
+    let read = |bytes: &[u8]| -> Value {
+        serde_json::from_str(&pine_web_engine::font::read(bytes).unwrap()).unwrap()
+    };
+    let test = &read(TEST_FONT)[0];
+    assert_eq!(test["name"], "松の検査");
+    assert_eq!(
+        (&test["variable"], &test["japanese"]),
+        (&json!(true), &json!(false))
+    );
+    let bold = &read(&font(FONTS[3]))[0];
+    assert_eq!(
+        (&bold["weight"], &bold["sans"]),
+        (&json!(700.), &json!(true))
+    );
+    assert_eq!(bold["name"], "Noto Sans JP Bold");
+    assert_eq!(bold["family"], read(&font(FONTS[2]))[0]["family"]);
+    assert_eq!(read(&font(FONTS[0]))[0]["sans"], false);
+
+    let refused = |bytes: &[u8]| pine_web_engine::font::read(bytes).unwrap_err();
+    let table = TEST_FONT.windows(4).position(|tag| tag == b"OS/2").unwrap();
+    let offset = u32::from_be_bytes(TEST_FONT[table + 8..table + 12].try_into().unwrap());
+    let kind = offset as usize + 8;
+    for (value, allowed) in [
+        (0u16, true),
+        (2, false),
+        (4, true),
+        (8, true),
+        (0x104, false),
+    ] {
+        let mut bytes = TEST_FONT.to_vec();
+        bytes[kind..kind + 2].copy_from_slice(&value.to_be_bytes());
+        assert_eq!(
+            pine_web_engine::font::read(&bytes).is_ok(),
+            allowed,
+            "{value}"
+        );
+        if value == 2 {
+            assert!(refused(&bytes).contains("許していない"));
+        }
+    }
+    assert!(refused(b"wOF2....").contains("WOFF"));
+    for broken in [&b""[..], b"text", &TEST_FONT[..40], &TEST_FONT[..700]] {
+        assert!(!refused(broken).is_empty());
+    }
+}
+
+#[test]
+fn colors_reach_tables_lists_and_text() {
+    let text = "# 題\n本[社]{社の色}\n- 項\n---\n| 見 | 出 |\n|---|---|\n| 値 | 二 |";
+    for vertical in [true, false] {
+        for (accent, on) in [("#003366", [255; 3]), ("#ffcc00", [0; 3])] {
+            let options = options(
+                text,
+                json!({
+                    "vertical": vertical, "headingColor": "社の色", "textColor": "#333333",
+                    "accentColor": accent, "filledHeader": true,
+                    "colors": [{ "name": "社の色", "value": "#cc0033" }],
+                }),
+            );
+            let options = serde_json::from_value(options).unwrap();
+            let composed = compose(&options, &faces(), &Default::default()).unwrap();
+            let page = &composed.pages[0];
+            let color = |text: &str| {
+                page.glyphs
+                    .iter()
+                    .find(|glyph| glyph.text == text)
+                    .unwrap()
+                    .color
+            };
+            let value = u32::from_str_radix(&accent[1..], 16).unwrap().to_be_bytes();
+            let accent = [value[1], value[2], value[3]];
+            assert_eq!([color("題"), color("社")], [[0xcc, 0, 0x33]; 2]);
+            assert_eq!([color("本"), color("項"), color("値")], [[0x33; 3]; 3]);
+            assert_eq!(color("・"), accent);
+            assert_eq!(color("見"), on);
+            assert!(page.rules.iter().all(|rule| rule.1 == accent));
+            // 塗った見出しの行に、見出しの文字が収まる。
+            let header = page.glyphs.iter().find(|glyph| glyph.text == "見").unwrap();
+            assert!(page.rules.iter().any(|&([x, y, width, height], _)| {
+                let middle = header.x + header.size / 2.;
+                width.min(height) > header.size
+                    && middle > x
+                    && middle < x + width
+                    && header.y > y
+                    && header.y < y + height
+            }));
+        }
+    }
 }

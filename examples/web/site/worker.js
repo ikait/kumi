@@ -18,8 +18,11 @@ const actions = {
   async start({ bytes }) {
     engine = (await WebAssembly.instantiate(bytes, {})).instance.exports;
   },
-  font({ slot, bytes }) {
-    output(engine.pine_add_font(slot, ...put(new Uint8Array(bytes))));
+  font({ slot, bytes, index = 0, weight = 0 }) {
+    output(engine.pine_add_font(slot, index, weight, ...put(new Uint8Array(bytes))));
+  },
+  readFont({ bytes }) {
+    return JSON.parse(new TextDecoder().decode(output(engine.pine_read_font(...put(new Uint8Array(bytes))))));
   },
   image({ key, bytes }) {
     output(engine.pine_add_image(...put(new TextEncoder().encode(key)), ...put(new Uint8Array(bytes))));

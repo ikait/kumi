@@ -1,11 +1,14 @@
 // 文書の設定、ひな形、ファイルへの保存。
-import { mkdir, open, readdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { basename, extname, join, resolve } from 'node:path';
 import { z } from 'zod';
+import look from '../site/look.js';
 
-const PAPERS = { A4: [210, 297], 'A4-landscape': [297, 210], A5: [148, 210], A6: [105, 148], B5: [182, 257], B6: [128, 182] };
+const PAPERS = look.PAPER_SIZES;
+const hex = (use) => z.string().regex(/^#[0-9a-fA-F]{6}$/, '#0b5d4e のような形で指定してください').describe(`${use}。#0b5d4e のような形で指定する`);
+const fontName = z.string().trim().min(1).max(200);
 
 const margin = (side) => z.number().min(0).max(200).describe(`${side}の余白（mm）`);
 const settingShape = {
@@ -18,9 +21,17 @@ const settingShape = {
   marginBottom: margin('下'),
   marginSide: margin('左右'),
   columns: z.int().min(1).max(4).describe('段数'),
-  bodyFont: z.enum(['mincho', 'gothic']).describe('本文の書体。mincho は明朝、gothic はゴシック'),
-  headingFont: z.enum(['mincho', 'gothic']).describe('見出しの書体。本文がゴシックのときは常にゴシック'),
-  headingColor: z.string().regex(/^#[0-9a-fA-F]{6}$/, '#0b5d4e のような形で指定してください').describe('見出しの色。#0b5d4e のような形で指定する'),
+  bodyFont: fontName.describe('本文の書体。mincho は明朝、gothic はゴシック。利用者の書体は、list_templates の fonts にある name で指定する'),
+  headingFont: fontName.describe('見出しの書体。same は本文と同じ。ほかは bodyFont と同じように指定する'),
+  latinFont: fontName.describe('英数字だけに使う書体。same は本文や見出しと同じ。ほかは利用者の書体の name で指定する'),
+  headingColor: hex('見出しと表紙の題名の色'),
+  textColor: hex('本文の色'),
+  accentColor: hex('表の罫線、箇条書きの記号、区切りの線の色'),
+  filledHeader: z.boolean().describe('表の見出しの行を accentColor で塗る。文字は、読みやすい白か黒になる'),
+  colors: z.array(z.object({
+    name: z.string().trim().min(1).max(20).regex(/^[^[\]{}\n]+$/, '色の名前に括弧は使えません').describe('色の名前'),
+    value: hex('色'),
+  })).max(20).describe('名前を付けた色。会社の色などを登録し、原稿で [文字]{名前} と書いて使う。指定すると一覧の全体を入れ替える'),
   fontSize: z.number().min(5).max(40).describe('本文の文字の大きさ（pt）。見出しは本文に比例する'),
   lineHeight: z.number().min(1.5).max(2.5).describe('行送り。文字の大きさに対する倍率'),
   justify: z.boolean().describe('行の両端をそろえる'),
@@ -44,10 +55,11 @@ export const Settings = z.strictObject(settingShape);
 /** 一部だけを変えるときの設定。 */
 export const SomeSettings = Settings.partial();
 
-const PARTS = {
+export const PARTS = {
   title: '', cover: false, subtitle: '', author: '', date: '', contents: false, contentsDepth: 2, chapterBreaks: false, runningHead: 'none', facing: false, gutter: 0,
 };
-const COMMON = { ...PARTS, headingColor: '#000000', columns: 1, lineHeight: 1.75, justify: true, indent: true, proportional: false, hanging: false, pageNumbers: true };
+const LOOK = { latinFont: 'same', headingColor: '#000000', textColor: '#000000', accentColor: '#000000', filledHeader: false, colors: [] };
+const COMMON = { ...PARTS, ...LOOK, columns: 1, lineHeight: 1.75, justify: true, indent: true, proportional: false, hanging: false, pageNumbers: true };
 export const TEMPLATES = {
   report: {
     title: '横書きの報告書（A4）',
@@ -72,14 +84,17 @@ export const Name = z.string().trim().min(1).max(60)
   .describe('文書の名前。保存するファイルの名前にもなる');
 
 // 後から加えた設定は、それより前に保存した文書では初めの値にする。
-const StoredSettings = z.preprocess((settings) => ({ ...PARTS, headingColor: COMMON.headingColor, ...settings }), Settings);
+const StoredSettings = z.preprocess((settings) => ({ ...PARTS, ...LOOK, ...settings }), Settings);
 const Stored = z.object({ format: z.literal('pine-document'), version: z.literal(1), settings: StoredSettings, text: z.string(), pdfHash: z.string().nullable().default(null) });
 
-/** エンジンに渡す形にする。 */
-export function engineOptions({ settings, text }) {
-  const { direction, paper, bodyFont, headingFont, ...rest } = settings;
+const StoredTemplate = z.object({ format: z.literal('pine-template'), version: z.literal(1), name: Name, settings: z.preprocess((settings) => ({ ...COMMON, ...settings }), Settings) });
+
+/** エンジンに渡す設定、番号ごとの書体、見つからない書体の名前を返す。 */
+export function engineOptions({ settings, text }, fonts = []) {
+  const { direction, paper, bodyFont, headingFont, latinFont, ...rest } = settings;
+  const chosen = look.chooseFonts(fonts, { body: bodyFont, heading: headingFont, latin: latinFont });
   const [width, height] = typeof paper === 'string' ? PAPERS[paper] : [paper.width, paper.height];
-  return { ...rest, text, width, height, vertical: direction === 'vertical', sans: bodyFont === 'gothic', sansHeadings: headingFont === 'gothic' };
+  return { ...chosen, options: { ...rest, ...chosen.options, text, width, height, vertical: direction === 'vertical' } };
 }
 
 /** 一か所だけに一致する文字列を、順に置き換える。 */
@@ -93,7 +108,10 @@ export function applyEdits(text, edits) {
 }
 
 /** 原稿の記法で表せない Markdown を挙げる。 */
-export function unsupported(text) {
+export function unsupported(text, colors = []) {
+  const names = new Set(colors.map(({ name }) => name));
+  // 登録した色は使えるので、調べる前に除く。
+  text = text.replace(/\]\{([^}\n]*)\}/g, (whole, name) => (names.has(name.trim()) ? ']{赤}' : whole));
   const checks = [
     [/^(?!([ \t　]*!\[[^\]\n]*\]\([^)\n]*\)(\{[^}\n]*\})?)+[ \t　]*$).*!\[[^\]\n]*\]\([^)\n]*\)/m, '文の途中の画像'],
     [/(?<!!)\[[^\]\n]+\]\([^)\n]+\)/, 'リンク'],
@@ -110,6 +128,39 @@ export function unsupported(text) {
 }
 
 const IMAGE_LIMIT = 30e6;
+const FONT_LIMIT = 100e6;
+const FONT_FILE = /\.(otf|ttf|ttc|otc)$/i;
+
+/** 利用者のパソコンにあるファイルを読む。 */
+async function readUserFile(path, limit, tooLarge) {
+  const source = resolve(path.replace(/^~(?=[\\/])/, homedir()));
+  let file;
+  try {
+    file = await open(source);
+    if ((await file.stat()).size > limit) throw new Error(tooLarge);
+    return { source, bytes: await file.readFile() };
+  } catch (error) {
+    if (['ENOENT', 'EACCES', 'EPERM', 'EISDIR'].includes(error.code)) throw new Error(`${source} を読めませんでした。利用者のパソコンにあるファイルの場所を指定してください。`);
+    throw error;
+  } finally {
+    await file?.close();
+  }
+}
+
+/** 同じ名前のファイルを上書きせずに書き、使った名前を返す。同じ内容のファイルがあれば、それを使う。 */
+async function keepFile(folder, base, extension, bytes) {
+  await mkdir(folder, { recursive: true });
+  for (let number = 1; ; number++) {
+    const name = `${base}${number > 1 ? `-${number}` : ''}${extension}`;
+    try {
+      await writeFile(join(folder, name), bytes, { flag: 'wx' });
+      return name;
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      if (bytes.equals(await readFile(join(folder, name)))) return name;
+    }
+  }
+}
 
 function imageType(bytes) {
   if (bytes[0] === 0xff && bytes[1] === 0xd8) return '.jpg';
@@ -175,36 +226,73 @@ export class Documents {
   /** 画像を文書のフォルダーに写し、原稿に書く名前を返す。元のファイルが動いても、文書を直せるようにする。 */
   async addImage(name, path, check) {
     await this.read(name);
-    const source = resolve(path.replace(/^~(?=[\\/])/, homedir()));
-    let file;
-    try {
-      file = await open(source);
-      const { size } = await file.stat();
-      if (size > IMAGE_LIMIT) throw new Error('画像が大きすぎます。30 MB までの画像を使ってください。');
-      const bytes = await file.readFile();
-      const type = imageType(bytes);
-      if (!type) throw new Error('使える画像は JPEG と PNG です。ほかの形式は、先に変換してください。');
-      check(bytes);
-      const folder = this.#path(name, '.images');
-      await mkdir(folder, { recursive: true });
-      const base = basename(source, extname(source)).normalize('NFC').replace(/[()[\]{}]/g, '_').slice(0, 60);
-      for (let number = 1; ; number++) {
-        const image = `${base}${number > 1 ? `-${number}` : ''}${type}`;
-        try {
-          await writeFile(join(folder, image), bytes, { flag: 'wx' });
-          return image;
-        } catch (error) {
-          if (error.code !== 'EEXIST') throw error;
-          // 同じ画像を二度加えたときは、前のものを使う。
-          if (bytes.equals(await readFile(join(folder, image)))) return image;
-        }
+    const { source, bytes } = await readUserFile(path, IMAGE_LIMIT, '画像が大きすぎます。30 MB までの画像を使ってください。');
+    const type = imageType(bytes);
+    if (!type) throw new Error('使える画像は JPEG と PNG です。ほかの形式は、先に変換してください。');
+    check(bytes);
+    const base = basename(source, extname(source)).normalize('NFC').replace(/[()[\]{}]/g, '_').slice(0, 60);
+    return keepFile(this.#path(name, '.images'), base, type, bytes);
+  }
+
+  /** 書体のファイルを、どの文書からも使えるように写す。 */
+  async addFont(path, read) {
+    const { source, bytes } = await readUserFile(path, FONT_LIMIT, '書体のファイルが大きすぎます。100 MB までのファイルを使ってください。');
+    const fonts = read(bytes);
+    const type = extname(source).toLowerCase();
+    await keepFile(join(this.folder, 'fonts'), basename(source, extname(source)).normalize('NFC').slice(0, 60), FONT_FILE.test(type) ? type : '.otf', bytes);
+    return fonts;
+  }
+
+  #fonts = new Map();
+
+  /** 利用者の書体の一覧。変わっていないファイルは読み直さない。 */
+  async fonts(read) {
+    const folder = join(this.folder, 'fonts');
+    const files = (await readdir(folder).catch(() => [])).filter((file) => FONT_FILE.test(file)).sort();
+    const known = new Map();
+    for (const file of files) {
+      const path = join(folder, file);
+      try {
+        const { mtimeMs, size } = await stat(path);
+        const key = `${path}/${mtimeMs}/${size}`;
+        known.set(key, this.#fonts.get(key) ?? read(await readFile(path)).map((font) => ({ ...font, key, path })));
+      } catch {
+        // 使えない書体のファイルがあっても、ほかの書体で組めるようにする。
       }
-    } catch (error) {
-      if (['ENOENT', 'EACCES', 'EPERM', 'EISDIR'].includes(error.code)) throw new Error(`${source} を読めませんでした。利用者のパソコンにあるファイルの場所を指定してください。`);
-      throw error;
-    } finally {
-      await file?.close();
     }
+    this.#fonts = known;
+    return [...known.values()].flat();
+  }
+
+  /** ひな形として保存する。 */
+  async saveTemplate(name, settings) {
+    const folder = join(this.folder, 'templates');
+    await mkdir(folder, { recursive: true });
+    const template = look.makeTemplate(name, settings);
+    try {
+      await writeFile(join(folder, `${name}.json`), JSON.stringify(template, null, 2), { flag: 'wx' });
+    } catch (error) {
+      if (error.code === 'EEXIST') throw new Error(`「${name}」というひな形はすでにあります。別の名前にしてください。`);
+      throw error;
+    }
+    return template;
+  }
+
+  /** 利用者のパソコンにある、ひな形のファイルを読む。 */
+  async readTemplate(path) {
+    const { source, bytes } = await readUserFile(path, 1e6, 'ひな形のファイルではありません。');
+    try {
+      return StoredTemplate.parse(JSON.parse(bytes));
+    } catch {
+      throw new Error(`${source} は、ひな形のファイルではないか、内容が正しくありません。`);
+    }
+  }
+
+  async templates() {
+    const folder = join(this.folder, 'templates');
+    const files = (await readdir(folder).catch(() => [])).filter((file) => file.endsWith('.json')).sort();
+    const templates = await Promise.all(files.map((file) => this.readTemplate(join(folder, file)).catch(() => null)));
+    return templates.filter(Boolean);
   }
 
   /** 原稿で使っている画像を読む。文書の画像のフォルダーの外は読まない。 */

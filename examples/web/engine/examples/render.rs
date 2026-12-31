@@ -18,7 +18,7 @@ fn main() {
     let mut engine = Engine::default();
     for (slot, name) in FONTS.iter().enumerate() {
         let bytes = std::fs::read(format!("{fonts}/{name}.otf")).expect("フォントを読めない");
-        engine.add_font(slot, bytes).unwrap();
+        engine.add_font(slot, bytes, 0, None).unwrap();
     }
     let mut options: serde_json::Value =
         serde_json::from_str(options).expect("設定が JSON ではない");
