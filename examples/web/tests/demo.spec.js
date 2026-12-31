@@ -504,6 +504,16 @@ test('つなげなかった記号も、紙面の上で直せる', async ({ page 
   await page.keyboard.type('丁');
   await expect(page.locator('#text')).toHaveValue(/\n\| 丁 \| 丙 \|\n/);
 
+
+  // Enter では、つないだセルも含めて、すぐ下のセルに移る。
+  await page.fill('#text', '| 甲 | 乙 |\n| 丙 | < |\n| 丁 | 戊 |');
+  await settled(page);
+  await page.mouse.click(...await spotOf(page, '乙'));
+  await page.keyboard.press('Enter');
+  expect(await around(page)).toBe('| 〔丙〕 | < |');
+  await page.keyboard.press('Enter');
+  expect(await around(page)).toBe('| 〔丁〕 | 戊 |');
+
   // 記号と同じ文字のセルも、つなぐと文字のまま続く。
   await page.fill('#text', '| \\< | 乙 |\n| 丙 | 丁 |');
   await settled(page);

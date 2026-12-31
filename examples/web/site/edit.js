@@ -991,12 +991,24 @@ const toCell = (block) => {
   select(placeIn(text, block, chars, 0), placeIn(text, block, chars, chars.length));
 };
 
+/** カーソルのあるセルの下にある、同じ列を占めるセル。 */
+function cellBelow() {
+  const { found, table: { grid, spans }, span: [, left, bottom] } = gridAt();
+  const lines = found.lines.filter(({ kind }) => kind === 'table');
+  for (const row of grid.slice(bottom + 1)) {
+    const [top, first] = spans.get(row[left]);
+    const block = lines[top].blocks.find(({ column }) => column === first);
+    if (block) return block;
+  }
+  return null;
+}
+
 /** 隣のセルに移る。最後のセルから先に進むと、行を足す。 */
 function moveCell(step, by = 'cell') {
   const { block, lines } = tableAt();
   const cells = lines.filter(({ kind }) => kind === 'table').flatMap(({ blocks }) => blocks);
   const index = cells.findIndex(({ from }) => from === block.from);
-  const target = by === 'cell' ? cells[index + step] : cells.slice(index + 1).find(({ column }) => column === block.column);
+  const target = by === 'cell' ? cells[index + step] : cellBelow();
   if (target) return toCell(target);
   if (step < 0) return;
   if (by === 'cell') return changeTable('row-add', 0);
