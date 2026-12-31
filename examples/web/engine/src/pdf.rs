@@ -146,7 +146,7 @@ pub fn write(
 ) -> Result<Vec<u8>, String> {
     let mut fonts: [Option<Font>; FACES] = Default::default();
     let mut document = Document::new();
-    let mut metadata = Metadata::new().language("ja".into()).creator("Pine".into());
+    let mut metadata = Metadata::new().language("ja".into()).creator("Kumi".into());
     if let Some(title) = &composed.title {
         metadata = metadata.title(title.clone());
     }

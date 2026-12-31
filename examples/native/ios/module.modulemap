@@ -1,4 +1,4 @@
-module PineFFI {
-  header "../../../crates/pine-ffi/include/pine_ffi.h"
+module KumiFFI {
+  header "../../../crates/kumi-ffi/include/kumi_ffi.h"
   export *
 }

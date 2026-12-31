@@ -44,7 +44,7 @@ import sys
 print(os.path.abspath(sys.argv[1]))
 PY
 )"
-if [[ -z "${PINE_NATIVE_PROFILE_PARITY_STAGING:-}" ]]; then
+if [[ -z "${KUMI_NATIVE_PROFILE_PARITY_STAGING:-}" ]]; then
   if [[ "${OUTPUT_DIR}" != /* ]]; then
     OUTPUT_DIR="${ROOT_DIR}/${OUTPUT_DIR}"
   fi
@@ -73,7 +73,7 @@ PY
     --kotlin-host "${KOTLIN_HOST}" \
     --swift-host "${SWIFT_HOST}"
 fi
-STAGING_DIR="${PINE_NATIVE_PROFILE_PARITY_STAGING}"
+STAGING_DIR="${KUMI_NATIVE_PROFILE_PARITY_STAGING}"
 [[ "${STAGING_DIR}" == "payload" ]] || {
   echo "invalid parity staging basename" >&2
   exit 2
@@ -84,8 +84,8 @@ trap 'rm -rf "${WORK_DIR}"' EXIT
 SWIFT_BINARY="${WORK_DIR}/native-profile-parity"
 python3 "${ROOT_DIR}/scripts/native_profile_parity_platform.py" \
   --output "${SWIFT_BINARY}" \
-  "${ROOT_DIR}/examples/native/ios/profile/PineNativeProfileContract.swift" \
-  "${ROOT_DIR}/examples/native/ios/profile/PineNativeProfileEnvironment.swift" \
+  "${ROOT_DIR}/examples/native/ios/profile/KumiNativeProfileContract.swift" \
+  "${ROOT_DIR}/examples/native/ios/profile/KumiNativeProfileEnvironment.swift" \
   "${SWIFT_HOST}"
 "${SWIFT_BINARY}" "${STAGING_DIR}"
 
@@ -112,11 +112,11 @@ bash "${KOTLINC}" \
   -include-runtime \
   "${ROOT_DIR}/examples/native/profile/tests/kotlin/OrgJsonHost.kt" \
   "${KOTLIN_HOST}" \
-  "${ROOT_DIR}/examples/native/android/app/src/profile/java/dev/pine/sample/PineNativeProfileContract.kt" \
-  "${ROOT_DIR}/examples/native/android/app/src/profile/java/dev/pine/sample/PineNativeProfileSemanticValidator.kt" \
-  "${ROOT_DIR}/examples/native/android/app/src/profile/java/dev/pine/sample/PineNativeProfileAtomicWriter.kt" \
+  "${ROOT_DIR}/examples/native/android/app/src/profile/java/dev/kumi/sample/KumiNativeProfileContract.kt" \
+  "${ROOT_DIR}/examples/native/android/app/src/profile/java/dev/kumi/sample/KumiNativeProfileSemanticValidator.kt" \
+  "${ROOT_DIR}/examples/native/android/app/src/profile/java/dev/kumi/sample/KumiNativeProfileAtomicWriter.kt" \
   -d "${KOTLIN_JAR}"
-java -cp "${KOTLIN_JAR}:${GSON_JAR}" dev.pine.sample.NativeProfileParityHostKt \
+java -cp "${KOTLIN_JAR}:${GSON_JAR}" dev.kumi.sample.NativeProfileParityHostKt \
   "${STAGING_DIR}"
 
 python3 - "${STAGING_DIR}" <<'PY'

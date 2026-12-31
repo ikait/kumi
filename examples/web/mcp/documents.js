@@ -85,9 +85,9 @@ export const Name = z.string().trim().min(1).max(60)
 
 // 後から加えた設定は、それより前に保存した文書では初めの値にする。
 const StoredSettings = z.preprocess((settings) => ({ ...PARTS, ...LOOK, ...settings }), Settings);
-const Stored = z.object({ format: z.literal('pine-document'), version: z.literal(1), settings: StoredSettings, text: z.string(), pdfHash: z.string().nullable().default(null) });
+const Stored = z.object({ format: z.literal('kumi-document'), version: z.literal(1), settings: StoredSettings, text: z.string(), pdfHash: z.string().nullable().default(null) });
 
-const StoredTemplate = z.object({ format: z.literal('pine-template'), version: z.literal(1), name: Name, settings: z.preprocess((settings) => ({ ...COMMON, ...settings }), Settings) });
+const StoredTemplate = z.object({ format: z.literal('kumi-template'), version: z.literal(1), name: Name, settings: z.preprocess((settings) => ({ ...COMMON, ...settings }), Settings) });
 
 /** エンジンに渡す設定、番号ごとの書体、見つからない書体の名前を返す。 */
 export function engineOptions({ settings, text }, fonts = []) {
@@ -184,9 +184,9 @@ export class Documents {
 
   async create(name, content) {
     await mkdir(this.folder, { recursive: true });
-    const document = { format: 'pine-document', version: 1, ...content, pdfHash: null };
+    const document = { format: 'kumi-document', version: 1, ...content, pdfHash: null };
     try {
-      await writeFile(this.#path(name, '.pine.json'), JSON.stringify(document, null, 2), { flag: 'wx' });
+      await writeFile(this.#path(name, '.kumi.json'), JSON.stringify(document, null, 2), { flag: 'wx' });
     } catch (error) {
       if (error.code === 'EEXIST') throw new Error(`「${name}」という文書はすでにあります。別の名前にするか、update_document で変更してください。`);
       throw error;
@@ -197,7 +197,7 @@ export class Documents {
   async read(name) {
     let source;
     try {
-      source = await readFile(this.#path(name, '.pine.json'), 'utf8');
+      source = await readFile(this.#path(name, '.kumi.json'), 'utf8');
     } catch (error) {
       if (error.code === 'ENOENT') throw new Error(`「${name}」という文書はありません。create_document で作ってください。`);
       throw error;
@@ -210,7 +210,7 @@ export class Documents {
   }
 
   async write(name, document) {
-    await this.#replace(this.#path(name, '.pine.json'), JSON.stringify(document, null, 2));
+    await this.#replace(this.#path(name, '.kumi.json'), JSON.stringify(document, null, 2));
   }
 
   async writePdf(name, document, bytes) {

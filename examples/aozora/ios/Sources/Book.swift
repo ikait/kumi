@@ -1,5 +1,5 @@
 import Foundation
-import Pine
+import Kumi
 
 struct Book {
     let id, title, author, edition, terms, path, encoding, revision: String
@@ -50,7 +50,7 @@ struct Heading: Equatable {
     let section: Int
     let offset: UInt32
     let opensBook: Bool
-    var position: PinePosition { PinePosition(chapter: String(section), offset: offset) }
+    var position: KumiPosition { KumiPosition(chapter: String(section), offset: offset) }
 }
 
 struct BookContent {
@@ -60,18 +60,18 @@ struct BookContent {
     // 以前の版は見出しにも p を使い、挿絵を代替テキストに置き換えていた。その原文との違いを記録する。
     var edits: [Int: [SourceEdit]] = [:]
 
-    func restore(_ saved: PinePosition?) -> PinePosition? {
+    func restore(_ saved: KumiPosition?) -> KumiPosition? {
         guard let saved, let index = Int(saved.chapter), let changes = edits[index] else { return saved }
-        return PinePosition(chapter: saved.chapter, offset: changes.current(saved.offset))
+        return KumiPosition(chapter: saved.chapter, offset: changes.current(saved.offset))
     }
 
-    func bookmark(_ position: PinePosition) -> PinePosition {
+    func bookmark(_ position: KumiPosition) -> KumiPosition {
         guard let index = Int(position.chapter), let changes = edits[index] else { return position }
-        return PinePosition(chapter: position.chapter, offset: changes.old(position.offset))
+        return KumiPosition(chapter: position.chapter, offset: changes.old(position.offset))
     }
 }
 
-/// 配布用 XHTML のルビを保ち、Pine が扱う段落にまとめ直す。
+/// 配布用 XHTML のルビを保ち、Kumi が扱う段落にまとめ直す。
 final class BookParser: NSObject, XMLParserDelegate {
     private static let gaiji: [String: String] = {
         let url = Bundle.main.bundleURL.appendingPathComponent("assets/gaiji.json")

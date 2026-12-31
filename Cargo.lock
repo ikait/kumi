@@ -268,7 +268,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
-name = "pine-core"
+name = "kumi-core"
 version = "0.1.0"
 dependencies = [
  "icu_properties",
@@ -282,11 +282,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "pine-ffi"
+name = "kumi-ffi"
 version = "0.1.0"
 dependencies = [
  "miniz_oxide",
- "pine-core",
+ "kumi-core",
  "serde",
  "serde_json",
 ]

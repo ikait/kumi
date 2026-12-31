@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "PineNativeDemo"
+rootProject.name = "KumiNativeDemo"
 include(":app")

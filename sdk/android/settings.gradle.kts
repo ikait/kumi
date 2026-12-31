@@ -11,5 +11,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "pine"
+rootProject.name = "kumi"
 include(":compose")

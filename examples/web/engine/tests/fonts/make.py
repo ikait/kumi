@@ -32,7 +32,7 @@ glyphs["space"] = TTGlyphPen(None).glyph()
 font.setupGlyf(glyphs)
 font.setupHorizontalMetrics({name: (500, 0 if name == "space" else 50) for name in names})
 font.setupHorizontalHeader(ascent=880, descent=-120)
-font.setupNameTable({"familyName": {"en": "Pine Test", "ja": "松の検査"}, "styleName": "Regular", "psName": "PineTest-Regular"})
+font.setupNameTable({"familyName": {"en": "Kumi Test", "ja": "組みの検査"}, "styleName": "Regular", "psName": "KumiTest-Regular"})
 font.setupFvar([("wght", 400, 400, 700, "Weight")], [])
 # 太さ 700 では、右の辺と送りを 200 だけ広げる。
 wider = [(0, 0), (0, 0), (200, 0), (200, 0), (0, 0), (200, 0), (0, 0), (0, 0)]
@@ -43,4 +43,4 @@ font.setupOS2(sTypoAscender=880, sTypoDescender=-120, fsType=0, usWeightClass=40
 font.setupPost()
 font.font["head"].created = font.font["head"].modified = 0
 font.font.recalcTimestamp = False
-font.save(Path(__file__).with_name("PineTest.ttf"))
+font.save(Path(__file__).with_name("KumiTest.ttf"))

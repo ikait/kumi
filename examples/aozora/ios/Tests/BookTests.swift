@@ -1,7 +1,7 @@
-import Pine
+import Kumi
 import MetalKit
 import XCTest
-@testable import PineLibrary
+@testable import KumiLibrary
 
 final class BookTests: XCTestCase {
     func testSearchAndOfflineBooks() async throws {
@@ -47,8 +47,8 @@ final class ReadingStyleTests: XCTestCase {
         draft["font-size"] = "24"
         draft["paragraphRows"] = "2"
         draft["line-height"] = "1.5"
-        draft["--pine-ruby-scale"] = "0.625"
-        draft["--pine-ruby-gap"] = "0.125"
+        draft["--kumi-ruby-scale"] = "0.625"
+        draft["--kumi-ruby-gap"] = "0.125"
         XCTAssertEqual(catalog.restore(in: store)["font-size"], "18")
         catalog.save(draft, in: store)
         let style = catalog.style(draft, extent: 410)
@@ -99,7 +99,7 @@ final class BookViewportTests: XCTestCase {
                 let format = BookViewport.Format(size: size, vertical: vertical, paged: paged, style: style, sideInset: 18)
                 let layout = try format.measure([source])
                 stops.append(layout.lastStop)
-                try body.install([source], format: format, layout: layout, at: PinePosition(chapter: "0", offset: 1200))
+                try body.install([source], format: format, layout: layout, at: KumiPosition(chapter: "0", offset: 1200))
                 let shown = try XCTUnwrap(body.position).offset
                 XCTAssertLessThanOrEqual(shown, 1200)
                 XCTAssertGreaterThan(shown, paged ? 0 : 1100, "\(vertical) \(category)")
@@ -252,7 +252,7 @@ final class BookViewportTests: XCTestCase {
             XCTAssertEqual(view.contentSize.height, size.height)
             let start = view.contentOffset.x
             view.contentOffset.x += (vertical ? -1 : 1) * size.width * 0.35
-            let pagesInView = view.subviews.filter { $0 is PineTextView && view.bounds.intersects($0.frame) }
+            let pagesInView = view.subviews.filter { $0 is KumiTextView && view.bounds.intersects($0.frame) }
             XCTAssertEqual(pagesInView.count, 2)
             XCTAssertEqual(view.currentStop, 0)
             view.contentOffset.x = start
@@ -282,7 +282,7 @@ final class BookViewportTests: XCTestCase {
             let boundary = try XCTUnwrap(view.position)
             XCTAssertEqual(boundary.chapter, "0")
             // 画面内の両端を UIKit の位置に変換し、区間の境目だけで改行することを確かめる。
-            let overlay = try XCTUnwrap(view.subviews.compactMap { $0 as? PineSelectionView }.first)
+            let overlay = try XCTUnwrap(view.subviews.compactMap { $0 as? KumiSelectionView }.first)
             let input = try XCTUnwrap(overlay.subviews.compactMap { $0 as? UITextInput }.first)
             let startPoint = CGPoint(x: vertical ? size.width - 12 : 12, y: 12)
             let endPoint = CGPoint(x: vertical ? 12 : size.width - 12, y: size.height - 12)

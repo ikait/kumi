@@ -7,14 +7,14 @@ set -euo pipefail
 export ANDROID_SERIAL=emulator-5554
 export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
 mkdir -p "$ANDROID_AVD_HOME"
-echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n pine -p "$ANDROID_AVD_HOME/pine.avd" -k 'system-images;android-35;google_apis;x86_64' -d pixel_7
-test -s "$ANDROID_AVD_HOME/pine.avd/config.ini"
+echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n kumi -p "$ANDROID_AVD_HOME/kumi.avd" -k 'system-images;android-35;google_apis;x86_64' -d pixel_7
+test -s "$ANDROID_AVD_HOME/kumi.avd/config.ini"
 df -h "$ANDROID_AVD_HOME"
 # ツールごとの既定の検索先に依存せず、同じ絶対パスから端末を開く。
-printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/pine.avd" > "$ANDROID_AVD_HOME/pine.ini"
-"$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx pine
+printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/kumi.avd" > "$ANDROID_AVD_HOME/kumi.ini"
+"$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx kumi
 adb start-server
-"$ANDROID_HOME/emulator/emulator" -avd pine -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+"$ANDROID_HOME/emulator/emulator" -avd kumi -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 trap 'tail -60 "$RUNNER_TEMP/emulator.log"; timeout 10 adb logcat -b crash -d || true' ERR

@@ -5,41 +5,41 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 "${ROOT_DIR}/scripts/check-native-utf8.sh"
 "${ROOT_DIR}/scripts/test-native-action-metric-parsing.sh"
 python3 "${ROOT_DIR}/scripts/check-native-profile-source-contract.py" --root "${ROOT_DIR}"
-FFI_HEADER="$ROOT_DIR/crates/pine-ffi/include/pine_ffi.h"
-IOS_SAMPLE="$ROOT_DIR/examples/native/ios/PineNativeRendererSample.swift"
-IOS_APP_SAMPLE="$ROOT_DIR/examples/native/ios/PineNativeDemoViewController.swift"
-IOS_APP_DELEGATE="$ROOT_DIR/examples/native/ios/PineNativeDemoAppDelegate.swift"
+FFI_HEADER="$ROOT_DIR/crates/kumi-ffi/include/kumi_ffi.h"
+IOS_SAMPLE="$ROOT_DIR/examples/native/ios/KumiNativeRendererSample.swift"
+IOS_APP_SAMPLE="$ROOT_DIR/examples/native/ios/KumiNativeDemoViewController.swift"
+IOS_APP_DELEGATE="$ROOT_DIR/examples/native/ios/KumiNativeDemoAppDelegate.swift"
 IOS_INFO_PLIST="$ROOT_DIR/examples/native/ios/Info.plist"
-IOS_XCCONFIG="$ROOT_DIR/examples/native/ios/PineNativeDemo.xcconfig"
-IOS_USAGE_SMOKE="$ROOT_DIR/examples/native/ios/PineNativeRendererUsageSmoke.swift"
-IOS_USAGE_SMOKE_TESTS="$ROOT_DIR/examples/native/ios/PineNativeRendererUsageSmokeTests.swift"
-IOS_GOLDEN_CAPTURE="$ROOT_DIR/examples/native/ios/PineNativeGoldenCapture.swift"
-IOS_PROFILE_CONTROLLER="$ROOT_DIR/examples/native/ios/profile/PineNativeProfileController.swift"
-IOS_PROFILE_CONTRACT="$ROOT_DIR/examples/native/ios/profile/PineNativeProfileContract.swift"
-ANDROID_RENDERER="$ROOT_DIR/examples/native/android/app/src/standard/java/dev/pine/sample/PineNativeRendererSample.kt"
-ANDROID_PROFILE_RENDERER="$ROOT_DIR/examples/native/android/app/src/profile/java/dev/pine/sample/PineNativeRendererSample.kt"
-ANDROID_PROFILE_VALIDATOR="$ROOT_DIR/examples/native/android/app/src/profile/java/dev/pine/sample/PineNativeProfileSemanticValidator.kt"
-ANDROID_ACTIVITY="$ROOT_DIR/examples/native/android/app/src/main/java/dev/pine/sample/PineNativeDemoActivity.kt"
+IOS_XCCONFIG="$ROOT_DIR/examples/native/ios/KumiNativeDemo.xcconfig"
+IOS_USAGE_SMOKE="$ROOT_DIR/examples/native/ios/KumiNativeRendererUsageSmoke.swift"
+IOS_USAGE_SMOKE_TESTS="$ROOT_DIR/examples/native/ios/KumiNativeRendererUsageSmokeTests.swift"
+IOS_GOLDEN_CAPTURE="$ROOT_DIR/examples/native/ios/KumiNativeGoldenCapture.swift"
+IOS_PROFILE_CONTROLLER="$ROOT_DIR/examples/native/ios/profile/KumiNativeProfileController.swift"
+IOS_PROFILE_CONTRACT="$ROOT_DIR/examples/native/ios/profile/KumiNativeProfileContract.swift"
+ANDROID_RENDERER="$ROOT_DIR/examples/native/android/app/src/standard/java/dev/kumi/sample/KumiNativeRendererSample.kt"
+ANDROID_PROFILE_RENDERER="$ROOT_DIR/examples/native/android/app/src/profile/java/dev/kumi/sample/KumiNativeRendererSample.kt"
+ANDROID_PROFILE_VALIDATOR="$ROOT_DIR/examples/native/android/app/src/profile/java/dev/kumi/sample/KumiNativeProfileSemanticValidator.kt"
+ANDROID_ACTIVITY="$ROOT_DIR/examples/native/android/app/src/main/java/dev/kumi/sample/KumiNativeDemoActivity.kt"
 ANDROID_MANIFEST="$ROOT_DIR/examples/native/android/app/src/main/AndroidManifest.xml"
 ANDROID_SETTINGS_GRADLE="$ROOT_DIR/examples/native/android/settings.gradle.kts"
 ANDROID_GRADLE_PROPERTIES="$ROOT_DIR/examples/native/android/gradle.properties"
 ANDROID_ROOT_GRADLE="$ROOT_DIR/examples/native/android/build.gradle.kts"
 ANDROID_APP_GRADLE="$ROOT_DIR/examples/native/android/app/build.gradle.kts"
-ANDROID_USAGE_SMOKE="$ROOT_DIR/examples/native/android/app/src/main/java/dev/pine/sample/PineNativeRendererUsageSmoke.kt"
-ANDROID_USAGE_SMOKE_TESTS="$ROOT_DIR/examples/native/android/app/src/androidTest/java/dev/pine/sample/PineNativeRendererUsageSmokeTest.kt"
-ANDROID_GOLDEN_TESTS="$ROOT_DIR/examples/native/android/app/src/androidTest/java/dev/pine/sample/PineNativeGoldenTest.kt"
-ANDROID_VIEW="$ROOT_DIR/examples/native/android/app/src/standard/java/dev/pine/sample/PineNativeTextView.kt"
-ANDROID_VERTICAL_LAYOUT="$ROOT_DIR/examples/native/android/app/src/main/java/dev/pine/sample/PineVerticalTextLayout.kt"
-ANDROID_SCROLL_VIEW="$ROOT_DIR/examples/native/android/app/src/main/java/dev/pine/sample/PineNativeScrollView.kt"
-ANDROID_STANDARD_PROFILE_PROBE="$ROOT_DIR/examples/native/android/app/src/standard/java/dev/pine/sample/PineNativeProfileProbe.kt"
-ANDROID_PROFILE_PROBE="$ROOT_DIR/examples/native/android/app/src/profile/java/dev/pine/sample/PineNativeProfileProbe.kt"
-ANDROID_PROFILE_CONTRACT="$ROOT_DIR/examples/native/android/app/src/profile/java/dev/pine/sample/PineNativeProfileContract.kt"
-ANDROID_PROFILE_RECORDER="$ROOT_DIR/examples/native/android/app/src/profile/java/dev/pine/sample/PineNativeProfileRecorder.kt"
-ANDROID_PROFILE_ATOMIC_WRITER="$ROOT_DIR/examples/native/android/app/src/profile/java/dev/pine/sample/PineNativeProfileAtomicWriter.kt"
-ANDROID_PROFILE_TEST="$ROOT_DIR/examples/native/android/app/src/androidTestProfile/java/dev/pine/sample/PineNativeProfileTest.kt"
+ANDROID_USAGE_SMOKE="$ROOT_DIR/examples/native/android/app/src/main/java/dev/kumi/sample/KumiNativeRendererUsageSmoke.kt"
+ANDROID_USAGE_SMOKE_TESTS="$ROOT_DIR/examples/native/android/app/src/androidTest/java/dev/kumi/sample/KumiNativeRendererUsageSmokeTest.kt"
+ANDROID_GOLDEN_TESTS="$ROOT_DIR/examples/native/android/app/src/androidTest/java/dev/kumi/sample/KumiNativeGoldenTest.kt"
+ANDROID_VIEW="$ROOT_DIR/examples/native/android/app/src/standard/java/dev/kumi/sample/KumiNativeTextView.kt"
+ANDROID_VERTICAL_LAYOUT="$ROOT_DIR/examples/native/android/app/src/main/java/dev/kumi/sample/KumiVerticalTextLayout.kt"
+ANDROID_SCROLL_VIEW="$ROOT_DIR/examples/native/android/app/src/main/java/dev/kumi/sample/KumiNativeScrollView.kt"
+ANDROID_STANDARD_PROFILE_PROBE="$ROOT_DIR/examples/native/android/app/src/standard/java/dev/kumi/sample/KumiNativeProfileProbe.kt"
+ANDROID_PROFILE_PROBE="$ROOT_DIR/examples/native/android/app/src/profile/java/dev/kumi/sample/KumiNativeProfileProbe.kt"
+ANDROID_PROFILE_CONTRACT="$ROOT_DIR/examples/native/android/app/src/profile/java/dev/kumi/sample/KumiNativeProfileContract.kt"
+ANDROID_PROFILE_RECORDER="$ROOT_DIR/examples/native/android/app/src/profile/java/dev/kumi/sample/KumiNativeProfileRecorder.kt"
+ANDROID_PROFILE_ATOMIC_WRITER="$ROOT_DIR/examples/native/android/app/src/profile/java/dev/kumi/sample/KumiNativeProfileAtomicWriter.kt"
+ANDROID_PROFILE_TEST="$ROOT_DIR/examples/native/android/app/src/androidTestProfile/java/dev/kumi/sample/KumiNativeProfileTest.kt"
 ANDROID_PROFILE_CHECK="$ROOT_DIR/scripts/check-android-native-profile.sh"
-ANDROID_ACTION="$ROOT_DIR/examples/native/android/app/src/main/java/dev/pine/sample/PineNativeAction.kt"
-ANDROID_UTF8="$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_utf8.h"
+ANDROID_ACTION="$ROOT_DIR/examples/native/android/app/src/main/java/dev/kumi/sample/KumiNativeAction.kt"
+ANDROID_UTF8="$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_utf8.h"
 NATIVE_ACTION_BUDGET="$ROOT_DIR/scripts/check-native-action-budget.sh"
 DESIGN_DECISIONS="$ROOT_DIR/docs/design-decisions.md"
 NATIVE_FFI_DOC="$ROOT_DIR/docs/native-ffi-builds.md"
@@ -109,9 +109,9 @@ if ios != android:
     raise SystemExit("iOS and Android vertical XHTML fixtures differ")
 PY
 
-header_abi_version="$(sed -n 's/^#define PINE_FFI_ABI_VERSION //p' "$FFI_HEADER")"
+header_abi_version="$(sed -n 's/^#define KUMI_FFI_ABI_VERSION //p' "$FFI_HEADER")"
 if [[ -z "$header_abi_version" ]]; then
-  echo "missing PINE_FFI_ABI_VERSION in $FFI_HEADER" >&2
+  echo "missing KUMI_FFI_ABI_VERSION in $FFI_HEADER" >&2
   exit 1
 fi
 if [[ "$header_abi_version" != "12" ]]; then
@@ -148,7 +148,7 @@ def fields(header_source, struct_name):
 
 
 expected_fields = {
-    "PineAccessibilityRecord": [
+    "KumiAccessibilityRecord": [
         "uint32_t chunk_id",
         "uint32_t section_id",
         "uint32_t range_index",
@@ -167,8 +167,8 @@ expected_fields = {
         "size_t action_offset",
         "size_t action_len",
     ],
-    "PineAccessibilityLayout": [
-        "PineAccessibilityRecord *records",
+    "KumiAccessibilityLayout": [
+        "KumiAccessibilityRecord *records",
         "size_t len",
         "uint8_t *label_ptr",
         "size_t label_len",
@@ -176,7 +176,7 @@ expected_fields = {
         "uint8_t *action_ptr",
         "size_t action_len",
     ],
-    "PineHitRegionRecord": [
+    "KumiHitRegionRecord": [
         "uint32_t chunk_id",
         "uint32_t section_id",
         "uint32_t region_index",
@@ -193,8 +193,8 @@ expected_fields = {
         "size_t action_offset",
         "size_t action_len",
     ],
-    "PineHitRegionLayout": [
-        "PineHitRegionRecord *records",
+    "KumiHitRegionLayout": [
+        "KumiHitRegionRecord *records",
         "size_t len",
         "uint32_t error_code",
         "uint8_t *action_ptr",
@@ -322,8 +322,8 @@ PY
 
 require_pattern 'case link(target: String)' "$IOS_SAMPLE"
 require_pattern 'case note(id: String)' "$IOS_SAMPLE"
-require_pattern 'public var onAction: ((PineNativeAction) -> Bool)?' "$IOS_SAMPLE"
-require_pattern 'private final class PineActionAccessibilityElement' "$IOS_SAMPLE"
+require_pattern 'public var onAction: ((KumiNativeAction) -> Bool)?' "$IOS_SAMPLE"
+require_pattern 'private final class KumiActionAccessibilityElement' "$IOS_SAMPLE"
 require_pattern 'let generation: UInt64' "$IOS_SAMPLE"
 require_pattern 'override func accessibilityActivate() -> Bool' "$IOS_SAMPLE"
 require_pattern 'data class Link(val target: String)' "$ANDROID_ACTION"
@@ -338,22 +338,22 @@ require_pattern 'first >= 0xF0U && first <= 0xF4U' "$ANDROID_UTF8"
 require_pattern 'MAX_NATIVE_ACTION_P95_MS' "$NATIVE_ACTION_BUDGET"
 require_pattern 'EXPECTED_SEMANTIC_ACTION_COUNT' "$NATIVE_ACTION_BUDGET"
 require_pattern '### リンクの内容は一度だけ保存する' "$DESIGN_DECISIONS"
-require_pattern "\`PineAccessibilityRecord\` の項目は、次の順に並ぶ" "$NATIVE_FFI_DOC"
+require_pattern "\`KumiAccessibilityRecord\` の項目は、次の順に並ぶ" "$NATIVE_FFI_DOC"
 require_pattern "\`onAction\`" "$NATIVE_README"
 
-require_pattern "pine_layout_native_with_shaper" "$IOS_SAMPLE"
-require_pattern "pine_visible_chunks_write_records" "$IOS_SAMPLE"
+require_pattern "kumi_layout_native_with_shaper" "$IOS_SAMPLE"
+require_pattern "kumi_visible_chunks_write_records" "$IOS_SAMPLE"
 require_pattern "layoutSource" "$IOS_SAMPLE"
 require_pattern "layoutXhtml" "$IOS_SAMPLE"
 require_pattern "validateAbiVersion" "$IOS_SAMPLE"
-require_pattern "pine_ffi_abi_version" "$IOS_SAMPLE"
-require_pattern "PINE_FFI_ABI_VERSION" "$IOS_SAMPLE"
+require_pattern "kumi_ffi_abi_version" "$IOS_SAMPLE"
+require_pattern "KUMI_FFI_ABI_VERSION" "$IOS_SAMPLE"
 require_pattern "abiVersionMismatch" "$IOS_SAMPLE"
 require_pattern "abi == $header_abi_version" "$IOS_PROFILE_CONTROLLER"
 require_pattern "build.ffiAbiVersion == $header_abi_version" "$IOS_PROFILE_CONTRACT"
-require_pattern "PineNativeRecordingDrawSink" "$IOS_SAMPLE"
-require_pattern "PineNativeFixtureSmokeResult" "$IOS_SAMPLE"
-require_pattern "PineNativeScrollSmokeResult" "$IOS_SAMPLE"
+require_pattern "KumiNativeRecordingDrawSink" "$IOS_SAMPLE"
+require_pattern "KumiNativeFixtureSmokeResult" "$IOS_SAMPLE"
+require_pattern "KumiNativeScrollSmokeResult" "$IOS_SAMPLE"
 require_pattern "contentHeight" "$IOS_SAMPLE"
 require_pattern "hasScrollableContent" "$IOS_SAMPLE"
 require_pattern "lastViewportY" "$IOS_SAMPLE"
@@ -396,8 +396,8 @@ require_pattern "hasPositiveTextRunGeometry" "$IOS_SAMPLE"
 require_pattern "hasPositiveRubyGeometry" "$IOS_SAMPLE"
 require_pattern "hasPositiveInlineAtomGeometry" "$IOS_SAMPLE"
 require_pattern "hasPositiveImageGeometry" "$IOS_SAMPLE"
-require_pattern "PineDrawImage" "$IOS_SAMPLE"
-require_pattern "PineNativeImageProvider" "$IOS_SAMPLE"
+require_pattern "KumiDrawImage" "$IOS_SAMPLE"
+require_pattern "KumiNativeImageProvider" "$IOS_SAMPLE"
 require_pattern "payload.image_len" "$IOS_SAMPLE"
 require_pattern "containsTextRun" "$IOS_SAMPLE"
 require_pattern "containsRuby" "$IOS_SAMPLE"
@@ -413,19 +413,19 @@ require_pattern "hasExpectedFixtureGeometry" "$IOS_USAGE_SMOKE"
 require_pattern "hasExpectedFixtureStyles" "$IOS_USAGE_SMOKE"
 require_pattern "hasExpectedFixtureSourceMapping" "$IOS_USAGE_SMOKE"
 require_pattern "hasHostShaperCallbacks" "$IOS_USAGE_SMOKE"
-require_pattern "PineNativeScrollView" "$IOS_SAMPLE"
+require_pattern "KumiNativeScrollView" "$IOS_SAMPLE"
 require_pattern "appliesViewportTranslation" "$IOS_SAMPLE"
 require_pattern "context.clip(to:" "$IOS_SAMPLE"
 require_pattern "backgroundColor = .white" "$IOS_SAMPLE"
-require_pattern "PineNativeVerticalText" "$IOS_SAMPLE"
+require_pattern "KumiNativeVerticalText" "$IOS_SAMPLE"
 require_pattern "kCTVerticalFormsAttributeName" "$IOS_SAMPLE"
-require_pattern "pine_vertical_segments" "$IOS_SAMPLE"
-require_pattern "pine_vertical_positions" "$IOS_SAMPLE"
+require_pattern "kumi_vertical_segments" "$IOS_SAMPLE"
+require_pattern "kumi_vertical_positions" "$IOS_SAMPLE"
 require_pattern "verticalTextLayoutCache" "$IOS_SAMPLE"
-require_pattern "PINE_INLINE_ATOM_TATE_CHU_YOKO" "$IOS_SAMPLE"
+require_pattern "KUMI_INLINE_ATOM_TATE_CHU_YOKO" "$IOS_SAMPLE"
 require_pattern "verticalXhtmlFixture" "$IOS_SAMPLE"
 require_pattern "recordVisibleVerticalXhtmlFixture" "$IOS_SAMPLE"
-require_pattern "PineNativeAccessibilityItem" "$IOS_SAMPLE"
+require_pattern "KumiNativeAccessibilityItem" "$IOS_SAMPLE"
 require_pattern "visibleAccessibilityItems" "$IOS_SAMPLE"
 require_pattern "public let recordIndex: Int" "$IOS_SAMPLE"
 require_pattern "accessibilityExtractionAttemptCount" "$IOS_SAMPLE"
@@ -451,7 +451,7 @@ for forbidden in "actionQuery(" "visibleAccessibilityItems(" "ensureAccessibilit
   require_pattern_absent_between "$forbidden" "private func updateVisibleViewport()" "#endif" "$IOS_SAMPLE"
 done
 require_file "$IOS_GOLDEN_CAPTURE"
-require_pattern "PineNativeGoldenDiffResult" "$IOS_GOLDEN_CAPTURE"
+require_pattern "KumiNativeGoldenDiffResult" "$IOS_GOLDEN_CAPTURE"
 require_pattern "UIGraphicsImageRenderer" "$IOS_GOLDEN_CAPTURE"
 require_pattern "waitForMainRunLoopCondition" "$IOS_GOLDEN_CAPTURE"
 if grep -Fq 'Date(timeIntervalSinceNow: 0.01)' "$IOS_GOLDEN_CAPTURE"; then
@@ -466,7 +466,7 @@ source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 try:
     viewport_size_check = source.split(
         "view.visibleViewportSize = CGSize(width: width - 20, height: height - 20)", 1
-    )[1].split("let scrollView = PineNativeScrollView", 1)[0]
+    )[1].split("let scrollView = KumiNativeScrollView", 1)[0]
 except IndexError as error:
     raise SystemExit("iOS golden viewport-size regression check is missing") from error
 
@@ -486,11 +486,11 @@ if missing:
 PY
 
 require_file "$IOS_APP_SAMPLE"
-require_pattern "PineNativeDemoViewController" "$IOS_APP_SAMPLE"
-require_pattern "PineNativeScrollView" "$IOS_APP_SAMPLE"
-require_pattern "PineNativeRendererSample.longXhtmlFixture" "$IOS_APP_SAMPLE"
+require_pattern "KumiNativeDemoViewController" "$IOS_APP_SAMPLE"
+require_pattern "KumiNativeScrollView" "$IOS_APP_SAMPLE"
+require_pattern "KumiNativeRendererSample.longXhtmlFixture" "$IOS_APP_SAMPLE"
 require_pattern "setXhtml" "$IOS_APP_SAMPLE"
-require_pattern "--pine-vertical-demo" "$IOS_APP_SAMPLE"
+require_pattern "--kumi-vertical-demo" "$IOS_APP_SAMPLE"
 require_file "$ROOT_DIR/examples/native/fixtures/novel.xhtml"
 require_pattern 'forResource: "novel"' "$IOS_APP_SAMPLE"
 require_pattern "safeAreaLayoutGuide" "$IOS_APP_SAMPLE"
@@ -498,17 +498,17 @@ require_pattern "safeAreaLayoutGuide" "$IOS_APP_SAMPLE"
 require_file "$IOS_APP_DELEGATE"
 require_pattern "@main" "$IOS_APP_DELEGATE"
 require_pattern "UIApplicationDelegate" "$IOS_APP_DELEGATE"
-require_pattern "PineNativeDemoViewController" "$IOS_APP_DELEGATE"
+require_pattern "KumiNativeDemoViewController" "$IOS_APP_DELEGATE"
 
 require_file "$IOS_INFO_PLIST"
 require_pattern "CFBundleIdentifier" "$IOS_INFO_PLIST"
-require_pattern "Pine Native Demo" "$IOS_INFO_PLIST"
+require_pattern "Kumi Native Demo" "$IOS_INFO_PLIST"
 
 require_file "$IOS_XCCONFIG"
 require_pattern "SWIFT_INCLUDE_PATHS" "$IOS_XCCONFIG"
 require_pattern "LIBRARY_SEARCH_PATHS" "$IOS_XCCONFIG"
 require_pattern "OTHER_LDFLAGS" "$IOS_XCCONFIG"
-require_pattern "pine_ffi" "$IOS_XCCONFIG"
+require_pattern "kumi_ffi" "$IOS_XCCONFIG"
 
 require_file "$IOS_USAGE_SMOKE"
 require_pattern "runVisibleXhtmlFixtureSmoke" "$IOS_USAGE_SMOKE"
@@ -599,8 +599,8 @@ require_pattern "hasHostShaperCallbacks" "$ANDROID_RENDERER"
 require_pattern "CountingHostShaper" "$ANDROID_RENDERER"
 require_pattern "sectionId" "$ANDROID_RENDERER"
 require_pattern "chunkId" "$ANDROID_RENDERER"
-require_pattern "record.section_id" "$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp"
-require_pattern "record.chunk_id" "$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp"
+require_pattern "record.section_id" "$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp"
+require_pattern "record.chunk_id" "$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp"
 require_pattern "hasPositiveTextRunGeometry" "$ANDROID_RENDERER"
 require_pattern "hasPositiveRubyGeometry" "$ANDROID_RENDERER"
 require_pattern "hasPositiveInlineAtomGeometry" "$ANDROID_RENDERER"
@@ -617,23 +617,23 @@ require_pattern "hasExpectedFixtureGeometry" "$ANDROID_USAGE_SMOKE"
 require_pattern "hasExpectedFixtureStyles" "$ANDROID_USAGE_SMOKE"
 require_pattern "hasExpectedFixtureSourceMapping" "$ANDROID_USAGE_SMOKE"
 require_pattern "hasHostShaperCallbacks" "$ANDROID_USAGE_SMOKE"
-require_pattern "PINE_SOURCE_FORMAT_XHTML" "$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp"
-require_pattern "pine_ffi_abi_version" "$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp"
-require_pattern "Java_dev_pine_sample_PineNativeRendererSample_abiVersion" "$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp"
-require_pattern "DrawSinkMethods" "$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp"
-require_pattern "visible_buffer_resize_count" "$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp"
-require_pattern "last_visible_chunk_start_index" "$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp"
-require_pattern "last_visible_chunk_end_index" "$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp"
-require_pattern "last_visible_payload_slice_count" "$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp"
-require_pattern "ensure_sink_methods" "$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp"
-require_pattern "draw_image" "$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp"
-require_pattern "payload.image_len" "$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp"
-require_pattern "NewGlobalRef" "$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp"
-require_pattern "DeleteGlobalRef" "$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp"
-require_pattern "return static_cast<jint>(visible_len)" "$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp"
-require_pattern "PINE_FFI_LIB_DIR" "$ROOT_DIR/examples/native/android/CMakeLists.txt"
+require_pattern "KUMI_SOURCE_FORMAT_XHTML" "$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp"
+require_pattern "kumi_ffi_abi_version" "$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp"
+require_pattern "Java_dev_kumi_sample_KumiNativeRendererSample_abiVersion" "$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp"
+require_pattern "DrawSinkMethods" "$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp"
+require_pattern "visible_buffer_resize_count" "$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp"
+require_pattern "last_visible_chunk_start_index" "$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp"
+require_pattern "last_visible_chunk_end_index" "$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp"
+require_pattern "last_visible_payload_slice_count" "$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp"
+require_pattern "ensure_sink_methods" "$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp"
+require_pattern "draw_image" "$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp"
+require_pattern "payload.image_len" "$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp"
+require_pattern "NewGlobalRef" "$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp"
+require_pattern "DeleteGlobalRef" "$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp"
+require_pattern "return static_cast<jint>(visible_len)" "$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp"
+require_pattern "KUMI_FFI_LIB_DIR" "$ROOT_DIR/examples/native/android/CMakeLists.txt"
 require_pattern "IMPORTED_LOCATION" "$ROOT_DIR/examples/native/android/CMakeLists.txt"
-require_pattern "\${PINE_FFI_LIB_DIR}/\${ANDROID_ABI}/libpine_ffi.so" "$ROOT_DIR/examples/native/android/CMakeLists.txt"
+require_pattern "\${KUMI_FFI_LIB_DIR}/\${ANDROID_ABI}/libkumi_ffi.so" "$ROOT_DIR/examples/native/android/CMakeLists.txt"
 require_pattern "getLocalVisibleRect" "$ANDROID_VIEW"
 require_pattern "canvas.clipRect" "$ANDROID_VIEW"
 require_pattern "setBackgroundColor(Color.WHITE)" "$ANDROID_VIEW"
@@ -648,7 +648,7 @@ require_pattern "MAX_VERTICAL_LAYOUT_CACHE_ENTRIES" "$ANDROID_VIEW"
 require_pattern "verticalLayoutBuildCount" "$ANDROID_VIEW"
 require_pattern "fontFeatureSettings = \"'vert' 1\"" "$ANDROID_VIEW"
 require_pattern "private val verticalTextPaint" "$ANDROID_VIEW"
-require_pattern "PineVerticalTextLayout.create(text, height, textPaint, verticalTextPaint)" "$ANDROID_VIEW"
+require_pattern "KumiVerticalTextLayout.create(text, height, textPaint, verticalTextPaint)" "$ANDROID_VIEW"
 require_pattern "horizontal.measureText(glyph)" "$ANDROID_VERTICAL_LAYOUT"
 require_pattern "vertical.getTextBounds" "$ANDROID_VERTICAL_LAYOUT"
 require_pattern "canvas.rotate(90f" "$ANDROID_VIEW"
@@ -674,7 +674,7 @@ PY
 require_file "$ANDROID_VERTICAL_LAYOUT"
 require_pattern "private external fun segments" "$ANDROID_VERTICAL_LAYOUT"
 require_pattern "private external fun positions" "$ANDROID_VERTICAL_LAYOUT"
-require_pattern "PineVerticalGlyphCell" "$ANDROID_VERTICAL_LAYOUT"
+require_pattern "KumiVerticalGlyphCell" "$ANDROID_VERTICAL_LAYOUT"
 require_pattern "verticalXhtmlFixture" "$ANDROID_RENDERER"
 require_pattern "recordVisibleVerticalXhtmlFixture" "$ANDROID_RENDERER"
 require_pattern "data class AccessibilityItem" "$ANDROID_RENDERER"
@@ -684,7 +684,7 @@ require_pattern "external fun accessibilityVisible" "$ANDROID_RENDERER"
 require_pattern "val recordIndex: Int" "$ANDROID_RENDERER"
 require_pattern "accessibilityVisibleCallCount" "$ANDROID_RENDERER"
 require_file "$ANDROID_GOLDEN_TESTS"
-require_pattern "PineNativeGoldenDiff" "$ANDROID_GOLDEN_TESTS"
+require_pattern "KumiNativeGoldenDiff" "$ANDROID_GOLDEN_TESTS"
 require_pattern "CAPTURE_WIDTH = 390" "$ANDROID_GOLDEN_TESTS"
 require_pattern "nativeAccessibilityItems" "$ANDROID_GOLDEN_TESTS"
 require_pattern "imageCount" "$ANDROID_USAGE_SMOKE_TESTS"
@@ -694,13 +694,13 @@ require_pattern "nativeViewExposesRoleSpecificVirtualNodesAndFocus" "$ANDROID_US
 require_pattern "verticalViewExposesTateChuYokoGeometry" "$ANDROID_USAGE_SMOKE_TESTS"
 require_pattern "scrollingRefreshesVisibleAccessibilitySourceRanges" "$ANDROID_USAGE_SMOKE_TESTS"
 
-require_pattern "AccessibilitySinkMethods" "$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp"
-require_pattern "record_accessibility_action" "$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp"
-require_pattern "Java_dev_pine_sample_PineNativeRendererSample_accessibilityVisible" "$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp"
-require_pattern "payload.accessibility_offset" "$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp"
-require_pattern "payload.accessibility_len" "$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp"
-require_pattern "record.source_start" "$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp"
-require_pattern "record.source_end" "$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp"
+require_pattern "AccessibilitySinkMethods" "$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp"
+require_pattern "record_accessibility_action" "$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp"
+require_pattern "Java_dev_kumi_sample_KumiNativeRendererSample_accessibilityVisible" "$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp"
+require_pattern "payload.accessibility_offset" "$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp"
+require_pattern "payload.accessibility_len" "$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp"
+require_pattern "record.source_start" "$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp"
+require_pattern "record.source_end" "$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp"
 require_pattern "getAccessibilityNodeProvider" "$ANDROID_VIEW"
 require_pattern "AccessibilityNodeProvider" "$ANDROID_VIEW"
 require_pattern "AccessibilityEventSink" "$ANDROID_VIEW"
@@ -729,9 +729,9 @@ require_pattern "sendAccessibilityEventUncheckedToFramework" "$ANDROID_SCROLL_VI
 require_pattern_absent_between "TYPE_VIEW_SCROLLED" "override fun onScrollChanged" "override fun sendAccessibilityEventUnchecked" "$ANDROID_SCROLL_VIEW"
 
 require_file "$ANDROID_ACTIVITY"
-require_pattern "PineNativeDemoActivity" "$ANDROID_ACTIVITY"
-require_pattern "PineNativeScrollView" "$ANDROID_ACTIVITY"
-require_pattern "PineNativeRendererSample.longXhtmlFixture" "$ANDROID_ACTIVITY"
+require_pattern "KumiNativeDemoActivity" "$ANDROID_ACTIVITY"
+require_pattern "KumiNativeScrollView" "$ANDROID_ACTIVITY"
+require_pattern "KumiNativeRendererSample.longXhtmlFixture" "$ANDROID_ACTIVITY"
 require_pattern "setContentView" "$ANDROID_ACTIVITY"
 require_pattern "setXhtml" "$ANDROID_ACTIVITY"
 require_pattern "VERTICAL_DEMO_EXTRA" "$ANDROID_ACTIVITY"
@@ -749,7 +749,7 @@ require_file "$ROOT_DIR/examples/native/goldens/android-api36/android-api36-hori
 require_file "$ROOT_DIR/examples/native/goldens/android-api36/android-api36-vertical.png"
 
 require_file "$ANDROID_MANIFEST"
-require_pattern "PineNativeDemoActivity" "$ANDROID_MANIFEST"
+require_pattern "KumiNativeDemoActivity" "$ANDROID_MANIFEST"
 require_pattern "android.intent.action.MAIN" "$ANDROID_MANIFEST"
 require_pattern "android.intent.category.LAUNCHER" "$ANDROID_MANIFEST"
 
@@ -766,7 +766,7 @@ require_pattern "org.jetbrains.kotlin.android" "$ANDROID_ROOT_GRADLE"
 require_file "$ANDROID_APP_GRADLE"
 require_pattern "externalNativeBuild" "$ANDROID_APP_GRADLE"
 require_pattern "org.jetbrains.kotlin.android" "$ANDROID_APP_GRADLE"
-require_pattern "pineFfiLibDir" "$ANDROID_APP_GRADLE"
+require_pattern "kumiFfiLibDir" "$ANDROID_APP_GRADLE"
 require_pattern "CMakeLists.txt" "$ANDROID_APP_GRADLE"
 require_pattern "pickFirsts" "$ANDROID_APP_GRADLE"
 require_pattern "androidx.test.ext:junit" "$ANDROID_APP_GRADLE"
@@ -775,10 +775,10 @@ require_pattern 'flavorDimensions += "profile"' "$ANDROID_APP_GRADLE"
 require_pattern 'create("standard")' "$ANDROID_APP_GRADLE"
 require_pattern 'create("profile")' "$ANDROID_APP_GRADLE"
 require_pattern 'buildConfig = true' "$ANDROID_APP_GRADLE"
-require_pattern '"pineGitRevision"' "$ANDROID_APP_GRADLE"
-require_pattern '"pineGitTreeState"' "$ANDROID_APP_GRADLE"
-require_pattern '"pineFixtureSha256"' "$ANDROID_APP_GRADLE"
-require_pattern '"pineProfileHarnessVersion"' "$ANDROID_APP_GRADLE"
+require_pattern '"kumiGitRevision"' "$ANDROID_APP_GRADLE"
+require_pattern '"kumiGitTreeState"' "$ANDROID_APP_GRADLE"
+require_pattern '"kumiFixtureSha256"' "$ANDROID_APP_GRADLE"
+require_pattern '"kumiProfileHarnessVersion"' "$ANDROID_APP_GRADLE"
 require_pattern '"../../profile/schema"' "$ANDROID_APP_GRADLE"
 
 for profile_file in \
@@ -791,10 +791,10 @@ for profile_file in \
   "$ANDROID_PROFILE_CHECK"; do
   require_file "$profile_file"
 done
-require_pattern '@file:JvmName("PineNativeProfileProbe")' "$ANDROID_STANDARD_PROFILE_PROBE"
+require_pattern '@file:JvmName("KumiNativeProfileProbe")' "$ANDROID_STANDARD_PROFILE_PROBE"
 require_pattern 'System.nanoTime()' "$ANDROID_PROFILE_PROBE"
-require_pattern 'PineNativeProfileRecorder.current' "$ANDROID_PROFILE_PROBE"
-if grep -E 'System\.nanoTime|PineNativeProfileRecorder|PineNativeProfileController' "$ANDROID_STANDARD_PROFILE_PROBE" >/dev/null; then
+require_pattern 'KumiNativeProfileRecorder.current' "$ANDROID_PROFILE_PROBE"
+if grep -E 'System\.nanoTime|KumiNativeProfileRecorder|KumiNativeProfileController' "$ANDROID_STANDARD_PROFILE_PROBE" >/dev/null; then
   echo "standard Android profile probe contains profile-only work" >&2
   exit 1
 fi
@@ -805,11 +805,11 @@ if ! diff -u \
   echo "standard/profile Android probe signatures differ" >&2
   exit 1
 fi
-require_pattern 'PineNativeProfileStatistics' "$ANDROID_PROFILE_CONTRACT"
-require_pattern 'PineNativeProfileBufferCapacities' "$ANDROID_PROFILE_RECORDER"
-require_pattern 'PineNativeProfileOutput' "$ANDROID_PROFILE_RECORDER"
-require_pattern 'PineNativeProfileAtomicWriter.writeAtomically' "$ANDROID_PROFILE_RECORDER"
-require_pattern 'object PineNativeProfileAtomicWriter' "$ANDROID_PROFILE_ATOMIC_WRITER"
+require_pattern 'KumiNativeProfileStatistics' "$ANDROID_PROFILE_CONTRACT"
+require_pattern 'KumiNativeProfileBufferCapacities' "$ANDROID_PROFILE_RECORDER"
+require_pattern 'KumiNativeProfileOutput' "$ANDROID_PROFILE_RECORDER"
+require_pattern 'KumiNativeProfileAtomicWriter.writeAtomically' "$ANDROID_PROFILE_RECORDER"
+require_pattern 'object KumiNativeProfileAtomicWriter' "$ANDROID_PROFILE_ATOMIC_WRITER"
 require_pattern 'passing-scroll.json' "$ANDROID_PROFILE_TEST"
 require_pattern 'failed-layout.json' "$ANDROID_PROFILE_TEST"
 
@@ -831,15 +831,15 @@ require_pattern "hasMultiFrameFixturePayloads" "$ANDROID_USAGE_SMOKE"
 require_pattern "external fun drawVisible" "$ANDROID_RENDERER"
 require_pattern "): Int" "$ANDROID_RENDERER"
 require_pattern "external fun visibleBufferResizeCount" "$ANDROID_RENDERER"
-require_pattern "Java_dev_pine_sample_PineNativeRendererSample_visibleBufferResizeCount" "$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp"
+require_pattern "Java_dev_kumi_sample_KumiNativeRendererSample_visibleBufferResizeCount" "$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp"
 require_pattern "external fun lastVisibleChunkStartIndex" "$ANDROID_RENDERER"
 require_pattern "external fun lastVisibleChunkEndIndex" "$ANDROID_RENDERER"
 require_pattern "external fun lastVisiblePayloadSliceCount" "$ANDROID_RENDERER"
 require_pattern "external fun lastVisiblePayloadSourceMismatchCount" "$ANDROID_RENDERER"
-require_pattern "Java_dev_pine_sample_PineNativeRendererSample_lastVisibleChunkStartIndex" "$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp"
-require_pattern "Java_dev_pine_sample_PineNativeRendererSample_lastVisibleChunkEndIndex" "$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp"
-require_pattern "Java_dev_pine_sample_PineNativeRendererSample_lastVisiblePayloadSliceCount" "$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp"
-require_pattern "Java_dev_pine_sample_PineNativeRendererSample_lastVisiblePayloadSourceMismatchCount" "$ROOT_DIR/examples/native/android/app/src/main/cpp/pine_native_bridge_sample.cpp"
+require_pattern "Java_dev_kumi_sample_KumiNativeRendererSample_lastVisibleChunkStartIndex" "$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp"
+require_pattern "Java_dev_kumi_sample_KumiNativeRendererSample_lastVisibleChunkEndIndex" "$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp"
+require_pattern "Java_dev_kumi_sample_KumiNativeRendererSample_lastVisiblePayloadSliceCount" "$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp"
+require_pattern "Java_dev_kumi_sample_KumiNativeRendererSample_lastVisiblePayloadSourceMismatchCount" "$ROOT_DIR/examples/native/android/app/src/main/cpp/kumi_native_bridge_sample.cpp"
 
 require_file "$ANDROID_USAGE_SMOKE_TESTS"
 require_pattern "AndroidJUnit4" "$ANDROID_USAGE_SMOKE_TESTS"
@@ -863,5 +863,5 @@ require_pattern "hasVisiblePayloadSourceMapping" "$ANDROID_USAGE_SMOKE_TESTS"
 require_pattern "hasMultiFrameFixturePayloads" "$ANDROID_USAGE_SMOKE_TESTS"
 
 require_file "$ANDROID_SCROLL_VIEW"
-require_pattern "class PineNativeScrollView" "$ANDROID_SCROLL_VIEW"
-require_pattern "PineNativeTextView" "$ANDROID_SCROLL_VIEW"
+require_pattern "class KumiNativeScrollView" "$ANDROID_SCROLL_VIEW"
+require_pattern "KumiNativeTextView" "$ANDROID_SCROLL_VIEW"

@@ -1,6 +1,6 @@
-import Pine
+import Kumi
 import XCTest
-@testable import PineLibrary
+@testable import KumiLibrary
 
 /// 期待値は examples/aozora/tests/search.json にあり、Android のテストと共有する。
 private struct SearchFixture: Decodable {
@@ -96,7 +96,7 @@ final class SearchTests: XCTestCase {
                 let origin = try XCTUnwrap(view.position)
                 let stop = view.currentStop
                 func marks() -> [CGRect] {
-                    view.subviews.compactMap { $0 as? PineTextView }.flatMap { text in
+                    view.subviews.compactMap { $0 as? KumiTextView }.flatMap { text in
                         text.scrollView.subviews.compactMap { $0 as? MarkView }.map { $0.convert($0.bounds, to: view) }
                     }.filter { $0.intersects(view.bounds) }
                 }
@@ -108,7 +108,7 @@ final class SearchTests: XCTestCase {
                     // 四文字分の長さなら、段落全体や行全体に印が付いていない。
                     let length = marks().reduce(0) { $0 + (vertical ? $1.height : $1.width) }
                     XCTAssertEqual(length / 18, 4, accuracy: 0.3, note)
-                    let overlay = try XCTUnwrap(view.subviews.compactMap { $0 as? PineSelectionView }.first)
+                    let overlay = try XCTUnwrap(view.subviews.compactMap { $0 as? KumiSelectionView }.first)
                     let input = try XCTUnwrap(overlay.subviews.compactMap { $0 as? UITextInput }.first)
                     let text = marks().map { mark -> String in
                         let box = overlay.convert(mark, from: view)

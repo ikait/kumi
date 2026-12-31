@@ -26,43 +26,43 @@ cp "${SOURCE_ROOT}/examples/native/profile/schema/native-profile-v1.schema.json"
 cp "${SOURCE_ROOT}/examples/native/profile/schema/passing-scroll.json" \
   "${TEST_ROOT}/examples/native/profile/schema/"
 git -C "${TEST_ROOT}" init -q
-git -C "${TEST_ROOT}" config user.email pine-profile-test@example.invalid
-git -C "${TEST_ROOT}" config user.name "Pine Profile Test"
+git -C "${TEST_ROOT}" config user.email kumi-profile-test@example.invalid
+git -C "${TEST_ROOT}" config user.name "Kumi Profile Test"
 git -C "${TEST_ROOT}" add .
 git -C "${TEST_ROOT}" commit -qm "test fixture"
 
 cat >"${FAKE_BIN}/gradle" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ "${PINE_TEST_SCENARIO}" == "build_failure" ]]; then
+if [[ "${KUMI_TEST_SCENARIO}" == "build_failure" ]]; then
   echo "injected Gradle failure" >&2
   exit 44
 fi
-if [[ "${PINE_TEST_SCENARIO}" == "holder_sigkill" ]]; then
+if [[ "${KUMI_TEST_SCENARIO}" == "holder_sigkill" ]]; then
   holder_pid="$(ps -axo pid=,ppid=,command= | awk -v parent="${PPID}" \
     '$2 == parent && /native_profile_lock.py hold/ { print $1 }')"
   [[ -n "${holder_pid}" && "${holder_pid}" != *$'\n'* ]]
   kill -9 "${holder_pid}"
-  : >"${PINE_TEST_STATE}/holder-killed"
+  : >"${KUMI_TEST_STATE}/holder-killed"
 fi
-if [[ "${PINE_TEST_SCENARIO}" == "sigkill_lock" ]]; then
-  printf '%s\n' "$$" >"${PINE_TEST_STATE}/sigkill-foreground-pid"
+if [[ "${KUMI_TEST_SCENARIO}" == "sigkill_lock" ]]; then
+  printf '%s\n' "$$" >"${KUMI_TEST_STATE}/sigkill-foreground-pid"
   sh -c 'trap "" HUP INT TERM; while [ ! -e "$1" ]; do sleep 0.05; done' \
-    sh "${PINE_TEST_STATE}/sigkill-release" &
-  printf '%s\n' "$!" >"${PINE_TEST_STATE}/sigkill-background-pid"
+    sh "${KUMI_TEST_STATE}/sigkill-release" &
+  printf '%s\n' "$!" >"${KUMI_TEST_STATE}/sigkill-background-pid"
   trap '' HUP INT TERM
-  while [[ ! -e "${PINE_TEST_STATE}/sigkill-release" ]]; do sleep 0.05; done
+  while [[ ! -e "${KUMI_TEST_STATE}/sigkill-release" ]]; do sleep 0.05; done
   exit 91
 fi
-if [[ "${PINE_TEST_SCENARIO}" == "concurrent_lock" ]]; then
+if [[ "${KUMI_TEST_SCENARIO}" == "concurrent_lock" ]]; then
   sleep 1
 fi
-mkdir -p "${PINE_TEST_ROOT}/examples/native/android/app/build/outputs/apk/profile/debug"
-: >"${PINE_TEST_ROOT}/examples/native/android/app/build/outputs/apk/profile/debug/app-profile-debug.apk"
-if [[ "${PINE_TEST_SCENARIO}" == "build_dirty_race" ]]; then
-  printf '# changed during build\n' >>"${PINE_TEST_ROOT}/.gitignore"
-elif [[ "${PINE_TEST_SCENARIO}" == "build_head_race" ]]; then
-  git -C "${PINE_TEST_ROOT}" commit --allow-empty -qm "concurrent build input change"
+mkdir -p "${KUMI_TEST_ROOT}/examples/native/android/app/build/outputs/apk/profile/debug"
+: >"${KUMI_TEST_ROOT}/examples/native/android/app/build/outputs/apk/profile/debug/app-profile-debug.apk"
+if [[ "${KUMI_TEST_SCENARIO}" == "build_dirty_race" ]]; then
+  printf '# changed during build\n' >>"${KUMI_TEST_ROOT}/.gitignore"
+elif [[ "${KUMI_TEST_SCENARIO}" == "build_head_race" ]]; then
+  git -C "${KUMI_TEST_ROOT}" commit --allow-empty -qm "concurrent build input change"
 fi
 SH
 
@@ -73,16 +73,16 @@ set -euo pipefail
 if [[ "${1:-}" == "-s" ]]; then
   shift 2
 fi
-printf '%s\n' "$*" >>"${PINE_TEST_STATE}/adb-calls"
+printf '%s\n' "$*" >>"${KUMI_TEST_STATE}/adb-calls"
 case "${1:-}" in
   get-state)
-    if [[ "${PINE_TEST_SCENARIO}" == "adb_timeout" ]]; then
+    if [[ "${KUMI_TEST_SCENARIO}" == "adb_timeout" ]]; then
       sleep 2
     fi
     echo device
     ;;
   install)
-    if [[ "${PINE_TEST_SCENARIO}" == "install_failure" ]]; then
+    if [[ "${KUMI_TEST_SCENARIO}" == "install_failure" ]]; then
       exit 41
     fi
     ;;
@@ -90,49 +90,49 @@ case "${1:-}" in
     if [[ "${2:-}" == "-c" ]]; then
       exit 0
     fi
-    if [[ "${PINE_TEST_SCENARIO}" == "process_exit" || \
-          "${PINE_TEST_SCENARIO}" == "pidof_timeout" || \
-          "${PINE_TEST_SCENARIO}" == "pidof_error" || \
-          "${PINE_TEST_SCENARIO}" == "timeout" || \
-          "${PINE_TEST_SCENARIO}" == "marker_missing" ]]; then
-      if [[ "${PINE_TEST_SCENARIO}" == pidof_* || "${PINE_TEST_SCENARIO}" == "process_exit" ]]; then
-        trap ': >"${PINE_TEST_STATE}/logcat-reaped"; exit 0' TERM INT
-        : >"${PINE_TEST_STATE}/logcat-started"
+    if [[ "${KUMI_TEST_SCENARIO}" == "process_exit" || \
+          "${KUMI_TEST_SCENARIO}" == "pidof_timeout" || \
+          "${KUMI_TEST_SCENARIO}" == "pidof_error" || \
+          "${KUMI_TEST_SCENARIO}" == "timeout" || \
+          "${KUMI_TEST_SCENARIO}" == "marker_missing" ]]; then
+      if [[ "${KUMI_TEST_SCENARIO}" == pidof_* || "${KUMI_TEST_SCENARIO}" == "process_exit" ]]; then
+        trap ': >"${KUMI_TEST_STATE}/logcat-reaped"; exit 0' TERM INT
+        : >"${KUMI_TEST_STATE}/logcat-started"
         while true; do sleep 1; done
       fi
       exit 0
     fi
-    run_id="$(cat "${PINE_TEST_STATE}/run-id")"
+    run_id="$(cat "${KUMI_TEST_STATE}/run-id")"
     status=passed
     stage=none
-    if [[ "${PINE_TEST_SCENARIO}" == failed_* ]]; then
+    if [[ "${KUMI_TEST_SCENARIO}" == failed_* ]]; then
       status=failed
       stage=draw
     fi
-    printf 'PINE_PROFILE_RESULT runId=%s profile=scroll status=%s errorStage=%s path=pine-profile-result.json\n' \
+    printf 'KUMI_PROFILE_RESULT runId=%s profile=scroll status=%s errorStage=%s path=kumi-profile-result.json\n' \
       "${run_id}" "${status}" "${stage}"
     ;;
   shell)
     shift
     if [[ "${1:-}" == "pidof" ]]; then
-      if [[ "${PINE_TEST_SCENARIO}" == "pidof_timeout" ]]; then
+      if [[ "${KUMI_TEST_SCENARIO}" == "pidof_timeout" ]]; then
         sleep 2
-      elif [[ "${PINE_TEST_SCENARIO}" == "pidof_error" ]]; then
+      elif [[ "${KUMI_TEST_SCENARIO}" == "pidof_error" ]]; then
         echo "injected pidof adb failure" >&2
         exit 42
       fi
-      [[ "${PINE_TEST_SCENARIO}" != "process_exit" && ! -f "${PINE_TEST_STATE}/stopped" ]] && echo 4321
+      [[ "${KUMI_TEST_SCENARIO}" != "process_exit" && ! -f "${KUMI_TEST_STATE}/stopped" ]] && echo 4321
       exit 0
     fi
     if [[ "${1:-}" == "am" && "${2:-}" == "force-stop" ]]; then
-      : >"${PINE_TEST_STATE}/stopped"
+      : >"${KUMI_TEST_STATE}/stopped"
       exit 0
     fi
     if [[ "${1:-}" == "am" && "${2:-}" == "start" ]]; then
-      rm -f "${PINE_TEST_STATE}/stopped"
+      rm -f "${KUMI_TEST_STATE}/stopped"
       while [[ $# -gt 0 ]]; do
-        if [[ "$1" == "dev.pine.sample.RUN_ID" ]]; then
-          printf '%s' "$2" >"${PINE_TEST_STATE}/run-id"
+        if [[ "$1" == "dev.kumi.sample.RUN_ID" ]]; then
+          printf '%s' "$2" >"${KUMI_TEST_STATE}/run-id"
           break
         fi
         shift
@@ -140,23 +140,23 @@ case "${1:-}" in
     fi
     ;;
   exec-out)
-    if [[ "${PINE_TEST_SCENARIO}" == "success_copy_failure" ]]; then
+    if [[ "${KUMI_TEST_SCENARIO}" == "success_copy_failure" ]]; then
       exit 31
     fi
-    if [[ "${PINE_TEST_SCENARIO}" == "failed_malformed" || \
-          "${PINE_TEST_SCENARIO}" == "success_malformed" ]]; then
+    if [[ "${KUMI_TEST_SCENARIO}" == "failed_malformed" || \
+          "${KUMI_TEST_SCENARIO}" == "success_malformed" ]]; then
       printf '{malformed'
       exit 0
     fi
-    python3 - "${PINE_TEST_ROOT}/examples/native/profile/schema/passing-scroll.json" <<'PY'
+    python3 - "${KUMI_TEST_ROOT}/examples/native/profile/schema/passing-scroll.json" <<'PY'
 import json
 import os
 import pathlib
 import sys
 
 result = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-scenario = os.environ["PINE_TEST_SCENARIO"]
-result["runId"] = pathlib.Path(os.environ["PINE_TEST_STATE"], "run-id").read_text()
+scenario = os.environ["KUMI_TEST_SCENARIO"]
+result["runId"] = pathlib.Path(os.environ["KUMI_TEST_STATE"], "run-id").read_text()
 result["platform"] = {
     "name": "android",
     "osVersion": "16",
@@ -164,8 +164,8 @@ result["platform"] = {
     "isSimulatorOrEmulator": True,
 }
 result["build"].update({
-    "gitRevision": os.environ["PINE_TEST_REVISION"],
-    "gitTreeState": os.environ["PINE_TEST_FIXTURE_TREE_STATE"],
+    "gitRevision": os.environ["KUMI_TEST_REVISION"],
+    "gitTreeState": os.environ["KUMI_TEST_FIXTURE_TREE_STATE"],
     "buildConfiguration": "profileDebug",
     "ffiAbiVersion": 12,
     "profileHarnessVersion": 1,
@@ -192,7 +192,7 @@ result["footprint"]["metric"] = "pss"
 result["baselineEligibility"] = {
     "physicalDevice": False,
     "lowPowerModeDisabled": True,
-    "cleanGitTree": os.environ["PINE_TEST_FIXTURE_TREE_STATE"] == "clean",
+    "cleanGitTree": os.environ["KUMI_TEST_FIXTURE_TREE_STATE"] == "clean",
     "displayModeStable": True,
     "requestedOrScheduledCadenceAtLeast115Hz": True,
     "eligibleFor120HzBaseline": False,
@@ -234,14 +234,14 @@ cat >"${FAKE_BIN}/date" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ "$*" == "+%s" && \
-      ("${PINE_TEST_SCENARIO}" == "timeout" || "${PINE_TEST_SCENARIO}" == "marker_missing") ]]; then
-  count_file="${PINE_TEST_STATE}/date-count"
+      ("${KUMI_TEST_SCENARIO}" == "timeout" || "${KUMI_TEST_SCENARIO}" == "marker_missing") ]]; then
+  count_file="${KUMI_TEST_STATE}/date-count"
   count=0
   [[ -f "${count_file}" ]] && count="$(cat "${count_file}")"
   printf '%s' "$((count + 1))" >"${count_file}"
   if [[ ${count} -eq 0 ]]; then
     echo 100
-  elif [[ "${PINE_TEST_SCENARIO}" == "marker_missing" && ${count} -ge 2 ]]; then
+  elif [[ "${KUMI_TEST_SCENARIO}" == "marker_missing" && ${count} -ge 2 ]]; then
     echo 110
   else
     echo 121
@@ -254,11 +254,11 @@ SH
 chmod +x "${FAKE_BIN}/adb" "${FAKE_BIN}/date" "${FAKE_BIN}/gradle"
 
 export PATH="${FAKE_BIN}:${PATH}"
-export PINE_TEST_ROOT="${TEST_ROOT}"
-export PINE_TEST_STATE="${STATE_DIR}"
-export PINE_NATIVE_PROFILE_LOCK_ROOT="${TMP_DIR}/native-profile-locks"
-export PINE_TEST_REVISION
-PINE_TEST_REVISION="$(git -C "${TEST_ROOT}" rev-parse HEAD)"
+export KUMI_TEST_ROOT="${TEST_ROOT}"
+export KUMI_TEST_STATE="${STATE_DIR}"
+export KUMI_NATIVE_PROFILE_LOCK_ROOT="${TMP_DIR}/native-profile-locks"
+export KUMI_TEST_REVISION
+KUMI_TEST_REVISION="$(git -C "${TEST_ROOT}" rev-parse HEAD)"
 export GRADLE_BIN="${FAKE_BIN}/gradle"
 
 current_tree_state() {
@@ -283,12 +283,12 @@ run_failure_case() {
   local primary="$2"
   shift 2
   local output
-  export PINE_TEST_SCENARIO="${scenario}"
-  export PINE_TEST_FIXTURE_TREE_STATE
-  PINE_TEST_FIXTURE_TREE_STATE="$(current_tree_state)"
+  export KUMI_TEST_SCENARIO="${scenario}"
+  export KUMI_TEST_FIXTURE_TREE_STATE
+  KUMI_TEST_FIXTURE_TREE_STATE="$(current_tree_state)"
   rm -f "${STATE_DIR}/date-count" "${STATE_DIR}/run-id" "${STATE_DIR}/stopped" \
     "${STATE_DIR}/adb-calls" "${STATE_DIR}/logcat-started" "${STATE_DIR}/logcat-reaped"
-  if output="$(PINE_ADB_TIMEOUT_SECONDS="${PINE_TEST_ADB_TIMEOUT_SECONDS:-10}" \
+  if output="$(KUMI_ADB_TIMEOUT_SECONDS="${KUMI_TEST_ADB_TIMEOUT_SECONDS:-10}" \
       ANDROID_SERIAL=fixture-5554 "${TEST_ROOT}/scripts/run-android-native-profile.sh" \
       --profile scroll --warmup-ms 1 --measure-ms 1 2>&1)"; then
     echo "${scenario}: runner unexpectedly passed" >&2
@@ -309,15 +309,15 @@ run_failure_case() {
 }
 
 assert_collection_cleanup() {
-  local lock_file="${PINE_NATIVE_PROFILE_LOCK_ROOT}/android-fixture-5554-dev.pine.sample.lock"
+  local lock_file="${KUMI_NATIVE_PROFILE_LOCK_ROOT}/android-fixture-5554-dev.kumi.sample.lock"
   [[ -f "${STATE_DIR}/stopped" ]]
   [[ -f "${STATE_DIR}/logcat-started" && -f "${STATE_DIR}/logcat-reaped" ]]
   [[ -f "${lock_file}" && ! -s "${lock_file}" ]]
 }
 
 assert_no_force_stop() {
-  if [[ -f "${STATE_DIR}/adb-calls" ]] && grep -q 'shell am force-stop dev.pine.sample' "${STATE_DIR}/adb-calls"; then
-    echo "${PINE_TEST_SCENARIO}: cleanup stopped an app before runner ownership" >&2
+  if [[ -f "${STATE_DIR}/adb-calls" ]] && grep -q 'shell am force-stop dev.kumi.sample' "${STATE_DIR}/adb-calls"; then
+    echo "${KUMI_TEST_SCENARIO}: cleanup stopped an app before runner ownership" >&2
     cat "${STATE_DIR}/adb-calls" >&2
     exit 1
   fi
@@ -325,9 +325,9 @@ assert_no_force_stop() {
 
 run_preownership_failure_case() {
   local scenario="$1"
-  export PINE_TEST_SCENARIO="${scenario}"
-  export PINE_TEST_FIXTURE_TREE_STATE
-  PINE_TEST_FIXTURE_TREE_STATE="$(current_tree_state)"
+  export KUMI_TEST_SCENARIO="${scenario}"
+  export KUMI_TEST_FIXTURE_TREE_STATE
+  KUMI_TEST_FIXTURE_TREE_STATE="$(current_tree_state)"
   rm -f "${STATE_DIR}/adb-calls" "${STATE_DIR}/stopped"
   if ANDROID_SERIAL=fixture-5554 "${TEST_ROOT}/scripts/run-android-native-profile.sh" \
       --profile scroll --warmup-ms 1 --measure-ms 1 >/dev/null 2>&1; then
@@ -338,9 +338,9 @@ run_preownership_failure_case() {
 }
 
 assert_holder_death_fails_before_device_ownership() {
-  export PINE_TEST_SCENARIO=holder_sigkill
-  export PINE_TEST_FIXTURE_TREE_STATE
-  PINE_TEST_FIXTURE_TREE_STATE="$(current_tree_state)"
+  export KUMI_TEST_SCENARIO=holder_sigkill
+  export KUMI_TEST_FIXTURE_TREE_STATE
+  KUMI_TEST_FIXTURE_TREE_STATE="$(current_tree_state)"
   rm -f "${STATE_DIR}/adb-calls" "${STATE_DIR}/stopped" \
     "${STATE_DIR}/holder-killed"
   local output
@@ -360,9 +360,9 @@ assert_holder_death_fails_before_device_ownership() {
 
 run_owned_failure_case() {
   local scenario="$1"
-  export PINE_TEST_SCENARIO="${scenario}"
-  export PINE_TEST_FIXTURE_TREE_STATE
-  PINE_TEST_FIXTURE_TREE_STATE="$(current_tree_state)"
+  export KUMI_TEST_SCENARIO="${scenario}"
+  export KUMI_TEST_FIXTURE_TREE_STATE
+  KUMI_TEST_FIXTURE_TREE_STATE="$(current_tree_state)"
   rm -f "${STATE_DIR}/adb-calls" "${STATE_DIR}/stopped"
   if ANDROID_SERIAL=fixture-5554 "${TEST_ROOT}/scripts/run-android-native-profile.sh" \
       --profile scroll --warmup-ms 1 --measure-ms 1 >/dev/null 2>&1; then
@@ -378,9 +378,9 @@ run_owned_failure_case() {
 
 run_success_case() {
   local output
-  export PINE_TEST_SCENARIO=success
-  export PINE_TEST_FIXTURE_TREE_STATE
-  PINE_TEST_FIXTURE_TREE_STATE="$(current_tree_state)"
+  export KUMI_TEST_SCENARIO=success
+  export KUMI_TEST_FIXTURE_TREE_STATE
+  KUMI_TEST_FIXTURE_TREE_STATE="$(current_tree_state)"
   rm -f "${STATE_DIR}/date-count" "${STATE_DIR}/run-id" "${STATE_DIR}/stopped" "${STATE_DIR}/adb-calls"
   output="$(ANDROID_SERIAL=fixture-5554 "${TEST_ROOT}/scripts/run-android-native-profile.sh" \
       --profile scroll --warmup-ms 1 --measure-ms 1 2>&1)"
@@ -391,18 +391,18 @@ run_success_case() {
     echo "success: profile process was not force-stopped by cleanup" >&2
     exit 1
   }
-  [[ -z "$(PATH="${FAKE_BIN}:${PATH}" adb -s fixture-5554 shell pidof dev.pine.sample)" ]]
+  [[ -z "$(PATH="${FAKE_BIN}:${PATH}" adb -s fixture-5554 shell pidof dev.kumi.sample)" ]]
 }
 
 assert_device_locking_and_adb_timeout() {
-  local lock_file="${PINE_NATIVE_PROFILE_LOCK_ROOT}/android-fixture-5554-dev.pine.sample.lock"
+  local lock_file="${KUMI_NATIVE_PROFILE_LOCK_ROOT}/android-fixture-5554-dev.kumi.sample.lock"
   local ready="${STATE_DIR}/android-lock-ready"
   local complete="${STATE_DIR}/android-lock-complete"
   local completed="${STATE_DIR}/android-lock-completed"
   local release="${STATE_DIR}/android-lock-release"
   local output
-  mkdir -p "${PINE_NATIVE_PROFILE_LOCK_ROOT}"
-  chmod 700 "${PINE_NATIVE_PROFILE_LOCK_ROOT}"
+  mkdir -p "${KUMI_NATIVE_PROFILE_LOCK_ROOT}"
+  chmod 700 "${KUMI_NATIVE_PROFILE_LOCK_ROOT}"
   rm -f "${lock_file}" "${ready}" "${complete}" "${completed}" "${release}"
   python3 - "${lock_file}" "${ready}" "${complete}" "${completed}" "${release}" <<'PY' &
 import fcntl
@@ -426,7 +426,7 @@ os.close(fd)
 PY
   local owner_pid=$!
   while [[ ! -e "${ready}" ]]; do sleep 0.01; done
-  export PINE_TEST_SCENARIO=success
+  export KUMI_TEST_SCENARIO=success
   rm -f "${STATE_DIR}/adb-calls" "${STATE_DIR}/stopped"
   if output="$(ANDROID_SERIAL=fixture-5554 "${TEST_ROOT}/scripts/run-android-native-profile.sh" \
       --profile scroll --warmup-ms 1 --measure-ms 1 2>&1)"; then
@@ -451,12 +451,12 @@ PY
   touch "${release}"
   wait "${owner_pid}" 2>/dev/null || true
 
-  export PINE_TEST_FIXTURE_TREE_STATE
-  PINE_TEST_FIXTURE_TREE_STATE="$(current_tree_state)"
+  export KUMI_TEST_FIXTURE_TREE_STATE
+  KUMI_TEST_FIXTURE_TREE_STATE="$(current_tree_state)"
   run_success_case
 
-  export PINE_TEST_SCENARIO=adb_timeout
-  if PINE_ADB_TIMEOUT_SECONDS=0.1 ANDROID_SERIAL=fixture-5554 \
+  export KUMI_TEST_SCENARIO=adb_timeout
+  if KUMI_ADB_TIMEOUT_SECONDS=0.1 ANDROID_SERIAL=fixture-5554 \
       "${TEST_ROOT}/scripts/run-android-native-profile.sh" \
       --profile scroll --warmup-ms 1 --measure-ms 1 >/dev/null 2>&1; then
     echo "adb timeout: runner unexpectedly passed" >&2
@@ -472,9 +472,9 @@ assert_concurrent_device_locking() {
   local status_two="${STATE_DIR}/android-concurrent-two.status"
   rm -f "${barrier}" "${output_one}" "${output_two}" "${status_one}" "${status_two}" \
     "${STATE_DIR}/adb-calls"
-  export PINE_TEST_SCENARIO=concurrent_lock
-  export PINE_TEST_FIXTURE_TREE_STATE
-  PINE_TEST_FIXTURE_TREE_STATE="$(current_tree_state)"
+  export KUMI_TEST_SCENARIO=concurrent_lock
+  export KUMI_TEST_FIXTURE_TREE_STATE
+  KUMI_TEST_FIXTURE_TREE_STATE="$(current_tree_state)"
   (
     while [[ ! -e "${barrier}" ]]; do sleep 0.01; done
     set +e
@@ -501,9 +501,9 @@ assert_concurrent_device_locking() {
 assert_sigkill_releases_lock_with_children_alive() {
   rm -f "${STATE_DIR}/sigkill-foreground-pid" "${STATE_DIR}/sigkill-background-pid" \
     "${STATE_DIR}/sigkill-release" "${STATE_DIR}/sigkill-runner.log"
-  export PINE_TEST_FIXTURE_TREE_STATE
-  PINE_TEST_FIXTURE_TREE_STATE="$(current_tree_state)"
-  PINE_TEST_SCENARIO=sigkill_lock ANDROID_SERIAL=fixture-5554 \
+  export KUMI_TEST_FIXTURE_TREE_STATE
+  KUMI_TEST_FIXTURE_TREE_STATE="$(current_tree_state)"
+  KUMI_TEST_SCENARIO=sigkill_lock ANDROID_SERIAL=fixture-5554 \
     "${TEST_ROOT}/scripts/run-android-native-profile.sh" \
     --profile scroll --warmup-ms 1 --measure-ms 1 >"${STATE_DIR}/sigkill-runner.log" 2>&1 &
   local runner_pid=$!
@@ -525,7 +525,7 @@ assert_sigkill_releases_lock_with_children_alive() {
 
   local output
   local second_status=0
-  output="$(PINE_TEST_SCENARIO=success ANDROID_SERIAL=fixture-5554 \
+  output="$(KUMI_TEST_SCENARIO=success ANDROID_SERIAL=fixture-5554 \
     "${TEST_ROOT}/scripts/run-android-native-profile.sh" \
     --profile scroll --warmup-ms 1 --measure-ms 1 2>&1)" || second_status=$?
   touch "${STATE_DIR}/sigkill-release"
@@ -555,7 +555,7 @@ run_failure_case success_schema_shape schema_mismatch
 run_failure_case success_provenance_mismatch provenance_mismatch
 run_failure_case process_exit process_exit
 assert_collection_cleanup
-PINE_TEST_ADB_TIMEOUT_SECONDS=0.1 run_failure_case pidof_timeout timeout
+KUMI_TEST_ADB_TIMEOUT_SECONDS=0.1 run_failure_case pidof_timeout timeout
 assert_collection_cleanup
 run_failure_case pidof_error process_exit
 assert_collection_cleanup
@@ -573,7 +573,7 @@ git -C "${TEST_ROOT}" checkout -q -- .gitignore
 set_tree_state clean
 run_failure_case build_head_race provenance_race
 assert_no_force_stop
-PINE_TEST_REVISION="$(git -C "${TEST_ROOT}" rev-parse HEAD)"
+KUMI_TEST_REVISION="$(git -C "${TEST_ROOT}" rev-parse HEAD)"
 
 for tree_state in clean dirty; do
   set_tree_state "${tree_state}"

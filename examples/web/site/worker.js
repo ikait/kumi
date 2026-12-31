@@ -3,13 +3,13 @@
 let engine;
 
 function put(bytes) {
-  const pointer = engine.pine_alloc(bytes.length);
+  const pointer = engine.kumi_alloc(bytes.length);
   new Uint8Array(engine.memory.buffer).set(bytes, pointer);
   return [pointer, bytes.length];
 }
 
 function output(ok) {
-  const bytes = new Uint8Array(engine.memory.buffer, engine.pine_output(), engine.pine_output_length()).slice();
+  const bytes = new Uint8Array(engine.memory.buffer, engine.kumi_output(), engine.kumi_output_length()).slice();
   if (!ok) throw new Error(new TextDecoder().decode(bytes));
   return bytes;
 }
@@ -19,23 +19,23 @@ const actions = {
     engine = (await WebAssembly.instantiate(bytes, {})).instance.exports;
   },
   font({ slot, bytes, index = 0, weight = 0 }) {
-    output(engine.pine_add_font(slot, index, weight, ...put(new Uint8Array(bytes))));
+    output(engine.kumi_add_font(slot, index, weight, ...put(new Uint8Array(bytes))));
   },
   readFont({ bytes }) {
-    return JSON.parse(new TextDecoder().decode(output(engine.pine_read_font(...put(new Uint8Array(bytes))))));
+    return JSON.parse(new TextDecoder().decode(output(engine.kumi_read_font(...put(new Uint8Array(bytes))))));
   },
   image({ key, bytes }) {
-    output(engine.pine_add_image(...put(new TextEncoder().encode(key)), ...put(new Uint8Array(bytes))));
+    output(engine.kumi_add_image(...put(new TextEncoder().encode(key)), ...put(new Uint8Array(bytes))));
   },
   forget({ key }) {
-    engine.pine_remove_image(...put(new TextEncoder().encode(key)));
+    engine.kumi_remove_image(...put(new TextEncoder().encode(key)));
   },
   compose({ options }) {
-    const bytes = output(engine.pine_compose(...put(new TextEncoder().encode(JSON.stringify(options)))));
+    const bytes = output(engine.kumi_compose(...put(new TextEncoder().encode(JSON.stringify(options)))));
     return JSON.parse(new TextDecoder().decode(bytes));
   },
   pdf() {
-    return output(engine.pine_pdf());
+    return output(engine.kumi_pdf());
   },
 };
 

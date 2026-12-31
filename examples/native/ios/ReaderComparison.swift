@@ -38,7 +38,7 @@ final class ReaderComparison {
     var backend: String { metal ? "Metal" : "Core Graphics" }
     var operation: String { travel == 0 ? "静止画の再描画" : "スクロール" }
 
-    init(_ reader: PineReader, speed: ComparisonSpeed) {
+    init(_ reader: KumiReader, speed: ComparisonSpeed) {
         self.speed = speed
         originalDistance = reader.distance
         originalMetal = reader.usesMetal
@@ -50,7 +50,7 @@ final class ReaderComparison {
 
     func record(_ seconds: Double) { pending = seconds }
 
-    func beginPass(_ reader: PineReader) {
+    func beginPass(_ reader: KumiReader) {
         step = 0
         pending = nil
         timing = ComparisonTiming()
@@ -60,7 +60,7 @@ final class ReaderComparison {
         reader.redraw()
     }
 
-    func advance(_ reader: PineReader, interval: Double, nextBudget: Double) -> Bool {
+    func advance(_ reader: KumiReader, interval: Double, nextBudget: Double) -> Bool {
         defer { budget = nextBudget; pending = nil }
         if step < warmup {
             if pending != nil { step += 1 }

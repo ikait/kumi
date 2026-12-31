@@ -11,8 +11,8 @@ python3 examples/aozora/prepare.py
 scripts/build-sdk.sh "$platform"
 if [[ "$platform" == ios ]]; then
   (cd examples/aozora/ios && xcodegen generate)
-  echo "Xcode: examples/aozora/ios/PineLibrary.xcodeproj"
+  echo "Xcode: examples/aozora/ios/KumiLibrary.xcodeproj"
 else
   "${GRADLE_BIN:-gradle}" -p examples/aozora/android assembleDebug
-  echo "APK: examples/aozora/android/build/outputs/apk/debug/PineLibrary-debug.apk"
+  echo "APK: examples/aozora/android/build/outputs/apk/debug/KumiLibrary-debug.apk"
 fi

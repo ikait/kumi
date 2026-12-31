@@ -25,7 +25,7 @@ struct GallerySample: Decodable {
 }
 
 /// 描画側から渡されるのは文書内の出現順の番号だけなので、img の src を同じ順に並べておく。
-private final class GalleryImages: PineNativeImageProvider {
+private final class GalleryImages: KumiNativeImageProvider {
     private let images: [UIImage?]
 
     init(source: String) {
@@ -80,7 +80,7 @@ final class GalleryPage: UIViewController {
     private static var vertical = false
 
     let sample: GallerySample
-    let body = PineTextView()
+    let body = KumiTextView()
     private(set) var failure: Error?
     private let directions = UISegmentedControl(items: ["横書き", "縦書き"])
     private let message = UILabel()
@@ -153,7 +153,7 @@ final class GalleryPage: UIViewController {
         shownSize = body.bounds.size
         body.layoutIfNeeded()
         // 脚注を紙面の末尾に置く処理と改ページの指定は、紙面の寸法があるときだけ働く。
-        var style = PineTextStyle()
+        var style = KumiTextStyle()
         style.writingMode = vertical ? .verticalRL : .horizontal
         style.pageExtent = Double(vertical ? shownSize.width : shownSize.height)
         do {

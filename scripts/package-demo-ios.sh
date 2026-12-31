@@ -6,29 +6,29 @@ version=$(cat sdk/VERSION)
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
 out="$PWD/dist/demo"
 work="$PWD/.tmp/package-demo-ios"
-ipa="$out/Pine-$version-Demo-iOS-unsigned.ipa"
+ipa="$out/Kumi-$version-Demo-iOS-unsigned.ipa"
 rm -rf "$work"
 mkdir -p "$out" "$work/Payload"
 
 scripts/build-ios-ffi.sh
 tree=clean
 [[ -z "$(git status --porcelain)" ]] || tree=dirty
-xcodebuild archive -project examples/native/ios/PineNativeDemo.xcodeproj -scheme PineNativeDemo \
+xcodebuild archive -project examples/native/ios/KumiNativeDemo.xcodeproj -scheme KumiNativeDemo \
   -configuration Release -destination 'generic/platform=iOS' \
   -derivedDataPath "$work/derived" -archivePath "$work/demo.xcarchive" \
   CODE_SIGNING_ALLOWED=NO \
-  PINE_GIT_REVISION="$(git rev-parse HEAD)" PINE_GIT_TREE_STATE="$tree"
+  KUMI_GIT_REVISION="$(git rev-parse HEAD)" KUMI_GIT_TREE_STATE="$tree"
 
-cp -R "$work/demo.xcarchive/Products/Applications/PineNativeDemo.app" "$work/Payload/"
-app="$work/Payload/PineNativeDemo.app"
+cp -R "$work/demo.xcarchive/Products/Applications/KumiNativeDemo.app" "$work/Payload/"
+app="$work/Payload/KumiNativeDemo.app"
 plutil -replace CFBundleShortVersionString -string "$version" "$app/Info.plist"
 cp LICENSE "$app/"
 python3 scripts/sdk-notices.py > "$app/NOTICE.txt"
 
 # 実機用のアプリであることと、署名が付いていないことを確かめる。
-[[ "$(xcrun lipo -archs "$app/PineNativeDemo")" == arm64 ]]
-xcrun vtool -show-build "$app/PineNativeDemo" | grep -E 'platform IOS$'
-[[ "$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")" == dev.pine.sample.ios ]]
+[[ "$(xcrun lipo -archs "$app/KumiNativeDemo")" == arm64 ]]
+xcrun vtool -show-build "$app/KumiNativeDemo" | grep -E 'platform IOS$'
+[[ "$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")" == dev.kumi.sample.ios ]]
 if [[ -e "$app/_CodeSignature" || -e "$app/embedded.mobileprovision" ]]; then
   echo '署名のない ipa に、署名の情報が入っています' >&2
   exit 1

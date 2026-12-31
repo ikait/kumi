@@ -1,21 +1,21 @@
 # SDK とデモの配布
 
-次のファイルを [GitHub Releases](https://github.com/ikait/pine/releases) で配布する。
+次のファイルを [GitHub Releases](https://github.com/ikait/kumi/releases) で配布する。
 
 | ファイル | 内容 |
 |---|---|
-| `Pine-<版>-Swift.zip` | iOS 用の SDK（Swift Package） |
-| `Pine-<版>-Maven.zip` | Android 用の SDK（Maven リポジトリ） |
-| `Pine-<版>-Demo-iOS-unsigned.ipa` | 署名していない iOS のデモ |
-| `Pine-<版>-Demo-Android.apk` | 署名した Android のデモ |
+| `Kumi-<版>-Swift.zip` | iOS 用の SDK（Swift Package） |
+| `Kumi-<版>-Maven.zip` | Android 用の SDK（Maven リポジトリ） |
+| `Kumi-<版>-Demo-iOS-unsigned.ipa` | 署名していない iOS のデモ |
+| `Kumi-<版>-Demo-Android.apk` | 署名した Android のデモ |
 | `SHA256SUMS` | 上のファイルの SHA-256 |
 
 ## 版の付け方
 
-- 版は `sdk/VERSION`、`crates/pine-core/Cargo.toml`、`crates/pine-ffi/Cargo.toml` の三つでそろえる。Git のタグは、版の前に `v` を付ける。
+- 版は `sdk/VERSION`、`crates/kumi-core/Cargo.toml`、`crates/kumi-ffi/Cargo.toml` の三つでそろえる。Git のタグは、版の前に `v` を付ける。
 - 公開した版の内容は変更しない。修正するときは新しい版を作る。
 - 1.0 より前は、同じマイナー版の間、利用するアプリのソースコードが変更なしでビルドできるようにする。互換性のない変更ではマイナー版を上げ、変更前と変更後の呼び出し方を説明する。
-- 互換性の対象は [SDK の使い方](../sdk/README.md)に記載した部品とする。`PineDeveloper` SPI、サンプルアプリの型、Rust の型は対象にしない。
+- 互換性の対象は [SDK の使い方](../sdk/README.md)に記載した部品とする。`KumiDeveloper` SPI、サンプルアプリの型、Rust の型は対象にしない。
 - C ABI の版は SDK の版とは別に管理する。ヘッダーとライブラリは、同じビルドで作られたものを組み合わせる。
 
 ## リリースの手順
@@ -46,7 +46,7 @@
 
 配布に関わるファイルを変えた PR では、`package` と `android` が動く。できたファイルは、実行結果のページから14日の間ダウンロードできる。このときの APK には署名がない。
 
-ZIP とデモのアプリには、Pine の MIT ライセンスと、組み込んだライブラリの著作権表示（`NOTICE.txt`）が入る。ビルドスクリプトは、ビルドに使ったフォルダーの名前が Rust のライブラリに残らないように置き換える。
+ZIP とデモのアプリには、Kumi の MIT ライセンスと、組み込んだライブラリの著作権表示（`NOTICE.txt`）が入る。ビルドスクリプトは、ビルドに使ったフォルダーの名前が Rust のライブラリに残らないように置き換える。
 
 <a id="android-の署名の鍵"></a>
 
@@ -57,21 +57,21 @@ Android は、入っているアプリと同じ鍵で署名した APK でなけ�
 最初に一度だけ、`openssl` と `gh` がある環境で、リポジトリの管理者が実行する。
 
 ```sh
-mkdir -p ~/pine-signing && cd ~/pine-signing && umask 077
+mkdir -p ~/kumi-signing && cd ~/kumi-signing && umask 077
 openssl rand -hex 24 > password.txt
 openssl req -x509 -newkey rsa:4096 -sha256 -days 10950 -nodes \
-  -subj '/CN=Pine Native Demo' -keyout key.pem -out cert.pem
+  -subj '/CN=Kumi Native Demo' -keyout key.pem -out cert.pem
 openssl pkcs12 -export -name demo -inkey key.pem -in cert.pem \
   -out demo.p12 -passout file:password.txt
 rm key.pem cert.pem
 
-gh api -X PUT repos/ikait/pine/environments/release \
+gh api -X PUT repos/ikait/kumi/environments/release \
   -F 'deployment_branch_policy[protected_branches]=false' \
   -F 'deployment_branch_policy[custom_branch_policies]=true'
-gh api -X POST repos/ikait/pine/environments/release/deployment-branch-policies \
+gh api -X POST repos/ikait/kumi/environments/release/deployment-branch-policies \
   -f name='v*' -f type=tag
-base64 < demo.p12 | gh secret set PINE_DEMO_KEYSTORE_BASE64 -R ikait/pine --env release
-gh secret set PINE_DEMO_KEYSTORE_PASSWORD -R ikait/pine --env release < password.txt
+base64 < demo.p12 | gh secret set KUMI_DEMO_KEYSTORE_BASE64 -R ikait/kumi --env release
+gh secret set KUMI_DEMO_KEYSTORE_PASSWORD -R ikait/kumi --env release < password.txt
 ```
 
 `demo.p12` と `password.txt` は、パスワード管理ツールなどの安全な場所に保管する。GitHub に登録した値は後から取り出せない。登録も控えも失うと、同じ鍵で署名した更新を配布できなくなる。

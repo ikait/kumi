@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Pine Native Demo</string>
+	<string>Kumi Native Demo</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -20,16 +20,16 @@
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
-	<key>PineBuildConfiguration</key>
+	<key>KumiBuildConfiguration</key>
 	<string>$(CONFIGURATION)</string>
-	<key>PineFixtureSHA256</key>
-	<string>$(PINE_FIXTURE_SHA256)</string>
-	<key>PineGitRevision</key>
-	<string>$(PINE_GIT_REVISION)</string>
-	<key>PineGitTreeState</key>
-	<string>$(PINE_GIT_TREE_STATE)</string>
-	<key>PineProfileHarnessVersion</key>
-	<string>$(PINE_PROFILE_HARNESS_VERSION)</string>
+	<key>KumiFixtureSHA256</key>
+	<string>$(KUMI_FIXTURE_SHA256)</string>
+	<key>KumiGitRevision</key>
+	<string>$(KUMI_GIT_REVISION)</string>
+	<key>KumiGitTreeState</key>
+	<string>$(KUMI_GIT_TREE_STATE)</string>
+	<key>KumiProfileHarnessVersion</key>
+	<string>$(KUMI_PROFILE_HARNESS_VERSION)</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

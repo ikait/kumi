@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
-PINE_NATIVE_ACTION_MAX_SAFE_INTEGER=9007199254740991
-PINE_NATIVE_ACTION_MAX_SCALABLE_INTEGER=6004799503160660
+KUMI_NATIVE_ACTION_MAX_SAFE_INTEGER=9007199254740991
+KUMI_NATIVE_ACTION_MAX_SCALABLE_INTEGER=6004799503160660
 
 native_action_normalize_integer() {
   local key="$1"
@@ -15,9 +15,9 @@ native_action_normalize_integer() {
   while [[ "${#normalized}" -gt 1 && "${normalized:0:1}" == "0" ]]; do
     normalized="${normalized:1}"
   done
-  if [[ "${#normalized}" -gt "${#PINE_NATIVE_ACTION_MAX_SAFE_INTEGER}" ]] ||
-    [[ "${#normalized}" -eq "${#PINE_NATIVE_ACTION_MAX_SAFE_INTEGER}" && "${normalized}" -gt "${PINE_NATIVE_ACTION_MAX_SAFE_INTEGER}" ]]; then
-    echo "integer value for ${key} exceeds safe maximum ${PINE_NATIVE_ACTION_MAX_SAFE_INTEGER}: ${value}" >&2
+  if [[ "${#normalized}" -gt "${#KUMI_NATIVE_ACTION_MAX_SAFE_INTEGER}" ]] ||
+    [[ "${#normalized}" -eq "${#KUMI_NATIVE_ACTION_MAX_SAFE_INTEGER}" && "${normalized}" -gt "${KUMI_NATIVE_ACTION_MAX_SAFE_INTEGER}" ]]; then
+    echo "integer value for ${key} exceeds safe maximum ${KUMI_NATIVE_ACTION_MAX_SAFE_INTEGER}: ${value}" >&2
     return 2
   fi
 
@@ -106,8 +106,8 @@ native_action_require_scalable_integer() {
   local key="$1"
   local value="$2"
 
-  if [[ "${#value}" -gt "${#PINE_NATIVE_ACTION_MAX_SCALABLE_INTEGER}" ]] ||
-    [[ "${#value}" -eq "${#PINE_NATIVE_ACTION_MAX_SCALABLE_INTEGER}" && "${value}" -gt "${PINE_NATIVE_ACTION_MAX_SCALABLE_INTEGER}" ]]; then
+  if [[ "${#value}" -gt "${#KUMI_NATIVE_ACTION_MAX_SCALABLE_INTEGER}" ]] ||
+    [[ "${#value}" -eq "${#KUMI_NATIVE_ACTION_MAX_SCALABLE_INTEGER}" && "${value}" -gt "${KUMI_NATIVE_ACTION_MAX_SCALABLE_INTEGER}" ]]; then
     echo "integer value for ${key} cannot be scaled safely by 150%: ${value}" >&2
     return 2
   fi

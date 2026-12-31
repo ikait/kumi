@@ -1,7 +1,7 @@
 //! ブラウザーを使わずに紙面を PDF で確かめる。
 //! cargo run --release --example render -- フォントのフォルダー 設定.json 原稿.txt 出力.pdf 画像…
 
-use pine_web_engine::Engine;
+use kumi_web_engine::Engine;
 
 const FONTS: [&str; 4] = [
     "NotoSerifJP-Regular",

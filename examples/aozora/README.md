@@ -1,8 +1,8 @@
-# Pine文庫
+# Kumi文庫
 
-青空文庫の作品を探し、縦書きまたは横書きで読むサンプルアプリ。Pine の SDK だけで読書アプリを作る方法を示す。iOS と Android に対応する。
+青空文庫の作品を探し、縦書きまたは横書きで読むサンプルアプリ。Kumi の SDK だけで読書アプリを作る方法を示す。iOS と Android に対応する。
 
-描画と組版を細かく確かめるアプリは [Pine Native Demo](../native/README.md) にある。
+描画と組版を細かく確かめるアプリは [Kumi Native Demo](../native/README.md) にある。
 
 ## Android で動かす
 
@@ -12,15 +12,15 @@
 scripts/build-aozora.sh android
 ```
 
-`examples/aozora/android/build/outputs/apk/debug/PineLibrary-debug.apk` ができる。動作を確かめるための APK で、デバッグ用の鍵で署名される。
+`examples/aozora/android/build/outputs/apk/debug/KumiLibrary-debug.apk` ができる。動作を確かめるための APK で、デバッグ用の鍵で署名される。
 
 エミュレーターか、USB デバッグを有効にした Android 7.0 以上の端末に入れる。接続した端末の名前は `adb devices -l` で確認する。
 
 ```sh
 SERIAL=emulator-5554
 adb -s "$SERIAL" install -r \
-  examples/aozora/android/build/outputs/apk/debug/PineLibrary-debug.apk
-adb -s "$SERIAL" shell am start -n dev.pine.aozora/.LibraryActivity
+  examples/aozora/android/build/outputs/apk/debug/KumiLibrary-debug.apk
+adb -s "$SERIAL" shell am start -n dev.kumi.aozora/.LibraryActivity
 ```
 
 - 端末の状態が `unauthorized` の場合は、端末側で USB デバッグを許可する。
@@ -136,9 +136,9 @@ iOS 版のソースは `examples/aozora/ios` にある。Xcode のプロジェ�
 | 検索 | `ios/Sources/SearchIndex.swift` | `SearchIndex.kt` |
 | 挿絵 | `ios/Sources/Illustration.swift` | `Illustration.kt` |
 
-Android のファイルは `android/src/main/java/dev/pine/aozora` にある。
+Android のファイルは `android/src/main/java/dev/kumi/aozora` にある。
 
-検索としおりの規則は両 OS で同じものを実装し、[検索](tests/search.json)と[しおりとメモ](tests/annotations.json)の共通データで調べる。規則を変えるときは、両 OS のコードとデータを一緒に更新する。設計の理由は[設計判断](../../docs/design-decisions.md#pine文庫)に示す。
+検索としおりの規則は両 OS で同じものを実装し、[検索](tests/search.json)と[しおりとメモ](tests/annotations.json)の共通データで調べる。規則を変えるときは、両 OS のコードとデータを一緒に更新する。設計の理由は[設計判断](../../docs/design-decisions.md#kumi文庫)に示す。
 
 ## 自動検査
 

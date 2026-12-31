@@ -27,7 +27,7 @@ export class Engine {
   }
 
   #put(bytes) {
-    const pointer = this.#wasm.pine_alloc(bytes.length);
+    const pointer = this.#wasm.kumi_alloc(bytes.length);
     new Uint8Array(this.#wasm.memory.buffer).set(bytes, pointer);
     return [pointer, bytes.length];
   }
@@ -35,8 +35,8 @@ export class Engine {
   #call(name, ...values) {
     try {
       const ok = this.#wasm[name](...values);
-      const { memory, pine_output, pine_output_length } = this.#wasm;
-      const bytes = Buffer.from(new Uint8Array(memory.buffer, pine_output(), pine_output_length()));
+      const { memory, kumi_output, kumi_output_length } = this.#wasm;
+      const bytes = Buffer.from(new Uint8Array(memory.buffer, kumi_output(), kumi_output_length()));
       if (!ok) throw new Error(bytes.toString());
       return bytes;
     } catch (error) {
@@ -51,19 +51,19 @@ export class Engine {
   checkImage(bytes) {
     this.#start();
     const key = Buffer.from('check');
-    this.#call('pine_add_image', ...this.#put(key), ...this.#put(bytes));
-    this.#wasm.pine_remove_image(...this.#put(key));
+    this.#call('kumi_add_image', ...this.#put(key), ...this.#put(bytes));
+    this.#wasm.kumi_remove_image(...this.#put(key));
   }
 
   /** 書体のファイルに入っている書体の名前や太さを返す。使えない書体では例外を投げる。 */
   readFont(bytes) {
     this.#start();
-    return JSON.parse(this.#call('pine_read_font', ...this.#put(bytes)).toString());
+    return JSON.parse(this.#call('kumi_read_font', ...this.#put(bytes)).toString());
   }
 
   #font(slot, key, path, index = 0, weight = 0) {
     if (this.#fonts.get(slot) === key) return;
-    this.#call('pine_add_font', slot, index, weight, ...this.#put(readFileSync(path)));
+    this.#call('kumi_add_font', slot, index, weight, ...this.#put(readFileSync(path)));
     this.#fonts.set(slot, key);
   }
 
@@ -79,25 +79,25 @@ export class Engine {
     const keys = new Map([...images].map(([name, bytes]) => [name, createHash('sha256').update(bytes).digest('hex')]));
     for (const key of this.#images) {
       if ([...keys.values()].includes(key)) continue;
-      this.#wasm.pine_remove_image(...this.#put(Buffer.from(key)));
+      this.#wasm.kumi_remove_image(...this.#put(Buffer.from(key)));
       this.#images.delete(key);
     }
     for (const [name, key] of keys) {
       if (this.#images.has(key)) continue;
-      this.#call('pine_add_image', ...this.#put(Buffer.from(key)), ...this.#put(images.get(name)));
+      this.#call('kumi_add_image', ...this.#put(Buffer.from(key)), ...this.#put(images.get(name)));
       this.#images.add(key);
     }
-    this.#call('pine_compose', ...this.#put(Buffer.from(JSON.stringify({ ...options, images: Object.fromEntries(keys) }))));
-    return JSON.parse(this.#call('pine_check').toString());
+    this.#call('kumi_compose', ...this.#put(Buffer.from(JSON.stringify({ ...options, images: Object.fromEntries(keys) }))));
+    return JSON.parse(this.#call('kumi_check').toString());
   }
 
   /** 最後に組んだ紙面の、1 から数えたページを PNG にする。 */
   png(page, width) {
-    return this.#call('pine_png', page, width);
+    return this.#call('kumi_png', page, width);
   }
 
   /** 最後に組んだ紙面を PDF にする。 */
   pdf() {
-    return this.#call('pine_pdf');
+    return this.#call('kumi_pdf');
   }
 }

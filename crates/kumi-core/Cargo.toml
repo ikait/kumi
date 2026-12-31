@@ -1,0 +1,17 @@
+[package]
+name = "kumi-core"
+version = "0.1.0"
+license = "MIT"
+edition = "2021"
+
+[dependencies]
+icu_properties = { version = "2.4", default-features = false, features = ["compiled_data"] }
+miniz_oxide = "0.9.1"
+roxmltree = "0.20"
+serde = { version = "1", features = ["derive"] }
+thiserror = "1"
+unicode-segmentation = "1.12"
+
+[dev-dependencies]
+insta = { version = "1", features = ["json"] }
+serde_json = "1"

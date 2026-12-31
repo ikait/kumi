@@ -10,11 +10,11 @@ mkdir -p "$out"
 scripts/build-android-ffi.sh
 "${GRADLE_BIN:-gradle}" -p examples/native/android \
     :app:assembleStandardDebug :app:assembleStandardDebugAndroidTest \
-    "-PpineFfiLibDir=$PWD/dist/android/jniLibs" "$@"
+    "-PkumiFfiLibDir=$PWD/dist/android/jniLibs" "$@"
 adb install -r -t "$apk/standard/debug/app-standard-debug.apk"
 adb install -r -t "$apk/androidTest/standard/debug/app-standard-debug-androidTest.apk"
-adb shell am instrument -w -e class dev.pine.sample.TypographyGalleryTest \
-    dev.pine.sample.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/result.txt"
-adb pull /sdcard/Android/data/dev.pine.sample/files/gallery "$out/screens" >/dev/null || true
+adb shell am instrument -w -e class dev.kumi.sample.TypographyGalleryTest \
+    dev.kumi.sample.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/result.txt"
+adb pull /sdcard/Android/data/dev.kumi.sample/files/gallery "$out/screens" >/dev/null || true
 grep -q '^OK (1 test)' "$out/result.txt"
 echo "Android の組版見本を確認しました（$out/screens）"

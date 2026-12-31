@@ -11,7 +11,7 @@ target=wasm32-unknown-unknown
 scripts/fetch-web-fonts.sh "$cache"
 
 # ビルドしたフォルダーの名前を配布物に残さない。
-RUSTFLAGS="--remap-path-prefix=$PWD=/pine --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo" \
+RUSTFLAGS="--remap-path-prefix=$PWD=/kumi --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo" \
   CARGO_TARGET_DIR=target/web cargo build --release --locked --lib --target "$target" --manifest-path "$manifest"
 
 rm -rf "$out"
@@ -19,10 +19,10 @@ mkdir -p "$out/fonts"
 cp -R examples/web/site/. "$out/"
 cp "$cache"/*.otf "$out/fonts/"
 cp "$cache/OFL.txt" "$out/"
-cp "target/web/$target/release/pine_web_engine.wasm" "$out/engine.wasm"
+cp "target/web/$target/release/kumi_web_engine.wasm" "$out/engine.wasm"
 python3 examples/web/notices.py "$target" > "$out/NOTICE.txt"
 
 if [[ "${1:-}" == --single ]]; then
-  python3 examples/web/single_file.py "$out" dist/pine-web-demo.html
+  python3 examples/web/single_file.py "$out" dist/kumi-web-demo.html
 fi
 echo "$out"

@@ -9,8 +9,8 @@ import { z } from 'zod';
 import { applyEdits, Documents, engineOptions, Name, PARTS, SomeSettings, TEMPLATES, unsupported } from './documents.js';
 import { Engine } from './engine.js';
 
-const documents = new Documents(resolve(process.argv[2] || process.env.PINE_DOCUMENTS || join(homedir(), 'Documents', 'Pine')));
-const engine = new Engine(process.env.PINE_ASSETS || dirname(fileURLToPath(import.meta.url)));
+const documents = new Documents(resolve(process.argv[2] || process.env.KUMI_DOCUMENTS || join(homedir(), 'Documents', 'Kumi')));
+const engine = new Engine(process.env.KUMI_ASSETS || dirname(fileURLToPath(import.meta.url)));
 
 const NOTATION = `原稿の記法:
 - 改行ごとに一つの段落になる。空の行は無視する。段落の先頭の字下げは自動で付くので、全角の空白を入れない
@@ -73,7 +73,7 @@ const inOrder = (action) => (input) => {
 };
 
 function createServer() {
-  const server = new McpServer({ name: 'pine', title: 'Pine 組版', version: '0.1.0' }, { instructions: INSTRUCTIONS });
+  const server = new McpServer({ name: 'kumi', title: 'Kumi 組版', version: '0.1.0' }, { instructions: INSTRUCTIONS });
   const tool = (name, config, action) => server.registerTool(name, {
     ...config,
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false, ...config.annotations },
