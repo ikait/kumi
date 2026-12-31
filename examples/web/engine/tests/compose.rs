@@ -559,3 +559,71 @@ fn front_matter_never_leaves_a_small_sheet() {
         }
     }
 }
+
+/// 紙面の文字の場所から、原稿の同じ文字を引ける。
+#[test]
+fn spots_lead_back_to_the_manuscript() {
+    let marked =
+        "# A&B《》の<題>\r\n前**太&字**と[赤い<A>]{赤}12月、漢字《かんじ》と｜ＡＢ《えー》。\n\n\
+        - 一つ&目\n  1. 二つ<目>\n|見出し|a\\|b| |\n|---|--:|---|\n|**太**&| 12 |\n\
+        ![説明の&漢字《かんじ》](a.png)\n===\n### 終わり😀か\u{3099}\n　字下げ";
+    for text in [BOOKLET, REPORT, marked] {
+        for vertical in [true, false] {
+            for (columns, indent) in [(1, true), (2, false)] {
+                let changes = json!({ "vertical": vertical, "columns": columns, "indent": indent,
+                    "spots": true, "contents": true, "runningHead": "both" });
+                let composed = pages_with(text, changes);
+                let mut found = vec![];
+                for page in &composed.pages {
+                    for spot in &page.spots {
+                        let source = &text[spot.start as usize..spot.end as usize];
+                        let [x, y, width, height] = spot.rect;
+                        assert!(x > 0. && x + width < composed.width + 10., "{spot:?}");
+                        assert!(y > 0. && y + height < composed.height + 10., "{spot:?}");
+                        if source.is_empty() {
+                            continue;
+                        }
+                        let shown = source.replace("\\|", "|");
+                        let near = |glyph: &&pine_web_engine::compose::Placed| {
+                            (glyph.x - x - width / 2.).abs() < width.max(height) * 1.5
+                                && (glyph.y - y - height / 2.).abs() < width.max(height) * 1.5
+                                && glyph.text == shown
+                        };
+                        assert!(
+                            page.glyphs.iter().any(|glyph| near(&glyph)),
+                            "{source} {spot:?}"
+                        );
+                        found.push((spot.start, shown));
+                    }
+                }
+                if text == marked {
+                    // 縦中横は、行のほかの文字より後に出る。
+                    found.sort();
+                    let found: String = found.into_iter().map(|spot| spot.1).collect();
+                    let expected = "A&Bの<題>前太&字と赤い<A>12月、漢字とＡＢ。一つ&目二つ<目>見出しa|b太&12説明の&漢字終わり😀か\u{3099}字下げ";
+                    // 字下げしない設定では、原稿の空白も文字として残る。
+                    let found = found.replace('　', "").replace("《》", "");
+                    assert_eq!(found, expected.replace("《》", ""));
+                }
+            }
+        }
+    }
+}
+
+/// カーソルのある行は、書きかけでも一行分の場所を取る。
+#[test]
+fn unfinished_lines_hold_the_caret() {
+    let count = |text: &str, caret: usize| {
+        let composed = pages_with(text, json!({ "spots": true, "caret": caret }));
+        let spots = composed.pages[0].spots.iter();
+        let at = spots.filter(|spot| spot.start as usize == spot.end as usize);
+        at.map(|spot| spot.start).collect::<Vec<_>>()
+    };
+    assert_eq!(count("ab\n\ncd", 3), [3]);
+    assert!(count("ab\n\ncd", 1).is_empty());
+    assert_eq!(count("ab\n", 3), [3]);
+    assert_eq!(count("", 0), [0]);
+    assert_eq!(count("ab\n## \ncd", 6), [6]);
+    assert_eq!(count("- a\n- \ncd", 6), [6]);
+    assert_eq!(count("|a||", 0), [3]);
+}

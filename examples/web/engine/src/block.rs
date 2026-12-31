@@ -3,15 +3,18 @@
 //! 本文の中では同じ大きさの画像として扱わせる。改ページの位置は pine-core が決め、
 //! 中身は決まった場所に後から描く。
 
+use std::rc::Rc;
+
 use pine_core::display_list::DisplayItem;
 use pine_core::geometry::Rect;
 use pine_core::import::{DocumentAdapter, XhtmlAdapter};
 use pine_core::layout::{LayoutEngine, ViewportSpec};
 use pine_core::pagination::PaginatedChapter;
 
-use crate::compose::{cell_stylesheet, Options, Sheet, BODY};
-use crate::markup::{inset_mark, Align, Inset, Shown, Table};
+use crate::compose::{cell_stylesheet, Options, PlacedImage, Sheet, BODY};
+use crate::markup::{inset_mark, Align, Inset, Place, Shown, Table, Text};
 use crate::picture::Pictures;
+use crate::place::Origins;
 use crate::text::Faces;
 
 /// 表の文字の、本文に対する大きさ。
@@ -41,8 +44,14 @@ pub(crate) const WIDE: f32 = 100_000.;
 
 /// 縦書きでは行が右から左へ進むので、寸法は「行の向き」と「行の進む向き」で表す。
 struct Row {
-    cells: Vec<PaginatedChapter>,
+    cells: Vec<Small>,
     extent: f32,
+}
+
+/// 短い文章を組んだものと、その文字の原稿の中の位置。
+struct Small {
+    chapter: PaginatedChapter,
+    origins: Rc<Origins>,
 }
 
 struct Grid {
@@ -67,7 +76,10 @@ struct Framed {
     start: f32,
     along: f32,
     across: f32,
-    caption: Option<PaginatedChapter>,
+    caption: Option<Small>,
+    /// 原稿の中の記述と、大きさを 100% にしたときの幅。
+    place: Place,
+    full: f32,
 }
 
 /// 本文に差し込む一まとまり。ページの境目では分かれない。
@@ -184,18 +196,21 @@ fn column_widths(natural: &[f32], least: &[f32], room: f32) -> Option<Vec<f32>> 
 fn small(
     faces: &Faces,
     options: &Options,
-    text: &str,
+    text: &Text,
     bold: bool,
     align: Align,
     along: f32,
-) -> Result<PaginatedChapter, String> {
-    XhtmlAdapter
-        .import(&cell_stylesheet(options, options.sans, bold, align, text))
+) -> Result<Small, String> {
+    let html = cell_stylesheet(options, options.sans, bold, align, &text.html);
+    let chapter = XhtmlAdapter
+        .import(&html)
         .and_then(|publication| {
             LayoutEngine::new(faces)
                 .layout_chapter(&publication, viewport(options.vertical, along, WIDE))
         })
-        .map_err(|error| format!("表か画像の説明を組めませんでした（{error}）。"))
+        .map_err(|error| format!("表か画像の説明を組めませんでした（{error}）。"))?;
+    let origins = Rc::new(Origins::new(&html, &text.places));
+    Ok(Small { chapter, origins })
 }
 
 impl Figure {
@@ -243,7 +258,7 @@ impl Figure {
                 }
             })
             .collect();
-        let captions = images.iter().any(|image| !image.caption.is_empty());
+        let captions = images.iter().any(|image| !image.caption.html.is_empty());
         let caption_room = if captions { 4. * BODY } else { 0. };
         let used: f32 = sizes.iter().map(|size| size.0).sum();
         let tallest = sizes.iter().map(|size| size.1).fold(0., f32::max);
@@ -259,14 +274,14 @@ impl Figure {
         for ((image, (key, _)), (along, across)) in images.iter().zip(found).zip(sizes) {
             // 小さな画像の説明は、画像より長くしてよい。
             let room = if images.len() == 1 { line } else { along };
-            let caption = (!image.caption.is_empty())
+            let caption = (!image.caption.html.is_empty())
                 .then(|| {
                     let room = (room / CAPTION_SCALE).max(BODY * 2.);
                     small(faces, options, &image.caption, false, Align::Center, room)
                 })
                 .transpose()?;
             let below = caption.as_ref().map_or(0., |caption| {
-                CAPTION_GAP * BODY + self::across(caption, vertical) * CAPTION_SCALE
+                CAPTION_GAP * BODY + self::across(&caption.chapter, vertical) * CAPTION_SCALE
             });
             extent = extent.max(across + below);
             framed.push(Framed {
@@ -276,6 +291,8 @@ impl Figure {
                 along,
                 across,
                 caption,
+                place: image.place,
+                full: if vertical { page } else { line },
             });
             start += along + PICTURE_GAP * BODY;
         }
@@ -293,9 +310,7 @@ impl Figure {
 impl Grid {
     fn new(table: &Table, faces: &Faces, options: &Options, along: f32) -> Result<Self, String> {
         let columns = table.align.len();
-        let compose = |cell: &str, bold: bool, align: Align, along: f32| {
-            // 空のセルも一行分の高さを持たせる。
-            let cell = if cell.is_empty() { "　" } else { cell };
+        let compose = |cell: &Text, bold: bool, align: Align, along: f32| {
             small(faces, options, cell, bold, align, along)
         };
         // 見出しだけの表は、見出しを本文の行として扱う。
@@ -307,11 +322,11 @@ impl Grid {
         let mut least = vec![BODY; columns];
         let all = header.map(|row| (row, true));
         for (row, bold) in all.into_iter().chain(rows.iter().map(|row| (row, false))) {
-            for (column, cell) in row.iter().enumerate().filter(|(_, cell)| !cell.is_empty()) {
+            for (column, cell) in row.iter().enumerate() {
                 let line = compose(cell, bold, Align::Start, WIDE)?;
-                let length = natural(&line, options.vertical) + 0.5;
+                let length = natural(&line.chapter, options.vertical) + 0.5;
                 lengths[column] = lengths[column].max(length);
-                let word = longest_word(cell).max(4. * BODY).min(length);
+                let word = longest_word(&cell.html).max(4. * BODY).min(length);
                 least[column] = least[column].max(word);
             }
         }
@@ -324,7 +339,7 @@ impl Grid {
         for width in &widths {
             edges.push(edges[edges.len() - 1] + width + pad);
         }
-        let row = |cells: &Vec<String>, bold: bool| -> Result<Row, String> {
+        let row = |cells: &Vec<Text>, bold: bool| -> Result<Row, String> {
             let cells: Vec<_> = cells
                 .iter()
                 .enumerate()
@@ -332,7 +347,7 @@ impl Grid {
                 .collect::<Result<_, _>>()?;
             let tallest = cells
                 .iter()
-                .map(|cell| across(cell, options.vertical))
+                .map(|cell| across(&cell.chapter, options.vertical))
                 .fold(0., f32::max);
             Ok(Row {
                 cells,
@@ -549,17 +564,29 @@ impl<'a> Blocks<'a> {
             } else {
                 [x, y, along, across]
             };
-            sheet.picture(picture.key.as_deref(), &picture.name, rect);
+            sheet.picture(PlacedImage {
+                key: picture.key.clone(),
+                name: picture.name.clone(),
+                rect,
+                place: picture.place,
+                full: picture.full * scale,
+            });
             let Some(caption) = &picture.caption else {
                 continue;
             };
             // 説明は、画像の中央にそろえる。
-            let page = caption.pages.first().map(|page| page.clip.size);
+            let page = caption.chapter.pages.first().map(|page| page.clip.size);
             let room = page.map_or(0., |size| sides(vertical, size.width, size.height).0);
             let start = picture.start + (picture.along - room * CAPTION_SCALE) / 2.;
             let below = begin + picture.across + CAPTION_GAP * BODY;
             let corner = point(start * scale, below * scale);
-            sheet.place(caption, corner, scale * CAPTION_SCALE, self.options);
+            sheet.origins = Some(caption.origins.clone());
+            sheet.place(
+                &caption.chapter,
+                corner,
+                scale * CAPTION_SCALE,
+                self.options,
+            );
         }
     }
 
@@ -604,7 +631,8 @@ impl<'a> Blocks<'a> {
                     (edge + PAD_ALONG * BODY) * unit,
                     position + PAD_ACROSS * BODY * unit,
                 );
-                sheet.place(cell, corner, unit, self.options);
+                sheet.origins = Some(cell.origins.clone());
+                sheet.place(&cell.chapter, corner, unit, self.options);
             }
             position += row.extent * unit;
             line(sheet, position, weight);

@@ -8,6 +8,7 @@ mod front;
 pub mod markup;
 pub mod pdf;
 pub mod picture;
+pub mod place;
 pub mod text;
 
 use std::collections::HashSet;
@@ -63,6 +64,7 @@ impl Engine {
             .ok_or("書体がまだ読み込まれていません。")?;
         let composed = compose::compose(&options, faces, &self.pictures)?;
         let round = |value: f32| (f64::from(value) * 1000.).round() / 1000.;
+        let units = options.spots.then(|| place::units(&options.text));
         let mut outlines = vec![];
         for (index, face) in faces.0.iter().enumerate() {
             let Some(font) = face
@@ -145,10 +147,40 @@ impl Engine {
                         Some(json!([rect, composed.headings.get(*heading)?.page]))
                     })
                     .collect();
-                json!({
+                let mut result = json!({
                     "glyphs": glyphs, "colors": colors, "rules": rules, "links": links,
                     "images": images, "text": text,
-                })
+                });
+                if let Some(units) = &units {
+                    let unit = |at: u32| units.get(at as usize).copied().unwrap_or(0);
+                    // 一つの文字を、原稿の中の始まりと終わり、左、上、幅、高さの 6 個の数で表す。
+                    let spots: Vec<f64> = page
+                        .spots
+                        .iter()
+                        .flat_map(|spot| {
+                            let [x, y, width, height] = spot
+                                .rect
+                                .map(|value| (f64::from(value) * 100.).round() / 100.);
+                            let places = [spot.start, spot.end].map(|at| f64::from(unit(at)));
+                            [places[0], places[1], x, y, width, height]
+                        })
+                        .collect();
+                    let frames: Vec<_> = page
+                        .images
+                        .iter()
+                        .map(|image| {
+                            json!([
+                                unit(image.place.0),
+                                unit(image.place.1),
+                                image.rect,
+                                image.full
+                            ])
+                        })
+                        .collect();
+                    result["spots"] = json!(spots);
+                    result["frames"] = json!(frames);
+                }
+                result
             })
             .collect();
         let result = json!({
