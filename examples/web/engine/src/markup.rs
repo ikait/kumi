@@ -373,10 +373,25 @@ fn measure(value: &str) -> Option<Measure> {
     Some(Measure::Millimetres(number(value)?.clamp(-600., 600.)))
 }
 
+/// `=` の前後と `%` の前の空白を除き、一つの記述を一つの語にする。
+fn joined(inside: &str) -> String {
+    let mut out = String::new();
+    for c in inside.chars() {
+        if matches!(c, '=' | '%') {
+            out.truncate(out.trim_end().len());
+        } else if c.is_whitespace() && out.ends_with('=') {
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
 impl Placement {
     /// `{` と `}` の間を読む。枠の置き方を書いたものでなければ None とする。
     fn read(inside: &str) -> Option<Self> {
         let mut placement = Self::default();
+        let inside = joined(inside);
         let words = inside.split([' ', '　', '\t', ',', '、']);
         for word in words.filter(|word| !word.is_empty()) {
             if matches!(word, "全面" | "full") {
@@ -1494,7 +1509,7 @@ mod tests {
     #[test]
     fn lines_of_images_make_figures() {
         let source =
-            "![海《うみ》](海 1.jpg){width=60%}\n![](a.png) ![b](b.png)\n文![c](c.png)\n![d](d.png){width=x%}";
+            "![海《うみ》](海 1.jpg){width= 60 %}\n![](a.png) ![b](b.png)\n文![c](c.png)\n![d](d.png){width=x%}";
         let doc = parse(source, false, true, 30.);
         let shown = |name: &str, caption: &str, width| Shown {
             name: name.into(),
@@ -1516,7 +1531,7 @@ mod tests {
         assert_eq!(
             marks,
             [
-                "![海《うみ》](海 1.jpg){width=60%}",
+                "![海《うみ》](海 1.jpg){width= 60 %}",
                 "![](a.png)",
                 "![b](b.png)"
             ]

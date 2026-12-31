@@ -836,6 +836,15 @@ impl<S: Shaper> LayoutEngine<S> {
         // よける場所があるときは、圏点の分だけ広げる行の送りを、段落の中でそろえる。
         // 行の位置が先に決まり、行ごとの長さを改行の前に求められる。
         let around = !area.is_open();
+        // 画像は分けられないので、いちばん長い画像が入る場所にだけ行を置く。
+        let widest = paragraph.image_lengths().fold(0., f32::max);
+        let wide;
+        let area = if around && widest > 0. {
+            wide = area.widened(widest + (style.text_indent * style.font_size).max(0.));
+            &wide
+        } else {
+            area
+        };
         let whole = paragraph.emphasis_space(0..shaped.text.chars().count(), style.writing_mode);
         let raised = (whole - metrics.inset).max(0.);
         let extra_of = |emphasis: f32| {
@@ -865,7 +874,7 @@ impl<S: Shaper> LayoutEngine<S> {
             thick: body + side + style.font_size - inset,
             indent: horizontal_indent,
         };
-        if paragraph.images().next().is_some() {
+        if widest > 0. {
             // 行内の画像は、行の送りと同じ高さで描く。
             line_box.inset = line_box.inset.min(raised);
             line_box.thick = line_box.pitch - line_box.inset;
@@ -1680,6 +1689,13 @@ impl FlattenedParagraph {
     fn images(&self) -> impl Iterator<Item = Range<usize>> + '_ {
         self.segments.iter().filter_map(|segment| match segment {
             InlineSegment::Image { text_start, .. } => Some(*text_start..text_start + 1),
+            _ => None,
+        })
+    }
+
+    fn image_lengths(&self) -> impl Iterator<Item = f32> + '_ {
+        self.segments.iter().filter_map(|segment| match segment {
+            InlineSegment::Image { size, .. } => Some(size.width),
             _ => None,
         })
     }

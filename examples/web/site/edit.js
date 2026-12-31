@@ -116,7 +116,8 @@ const BOX_END = /^\s*(?:\[囲み終わり\]|［囲み終わり］)\s*$/;
 
 /** `{x=右 width=40%}` の中を、名前と値の並びにする。枠の置き方を書いたものでなければ null を返す。 */
 function readWords(inside) {
-  const words = inside.split(/[ 　\t,、]+/).filter(Boolean).map((word) => {
+  const joined = inside.replace(/\s*=\s*/g, '=').replace(/\s+%/g, '%');
+  const words = joined.split(/[ 　\t,、]+/).filter(Boolean).map((word) => {
     if (word === '全面' || word === 'full') return { key: 'full', word };
     const at = word.indexOf('=');
     return at < 0 ? null : { key: word.slice(0, at), value: word.slice(at + 1), word };

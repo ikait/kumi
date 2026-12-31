@@ -116,6 +116,15 @@ impl Area {
         self
     }
 
+    /// 分けられない長さが必ず入るように、行を置く最小の長さを広げる。
+    pub fn widened(&self, least: f32) -> Self {
+        let least = self.least.max(least).min(self.length);
+        Self {
+            least,
+            ..self.clone()
+        }
+    }
+
     pub fn is_open(&self) -> bool {
         self.bands.is_empty() && self.sheets.is_empty()
     }

@@ -338,6 +338,42 @@ fn inline_images_do_not_touch_the_frame() {
     }
 }
 
+/// 画像は分けられないので、枠の横に入らなければ枠の先へ送る。
+#[test]
+fn wide_inline_images_move_past_the_frame() {
+    for vertical in [false, true] {
+        for step in 0..30 {
+            let width = 28 + step * 9;
+            for body in [
+                format!("<p><img src=\"a.png\" alt=\"\" width=\"{width}\" height=\"28\"/>。印は、夜間も開いている館を表します。</p>"),
+                format!("<p>夜間も開いている館を表す<img src=\"a.png\" alt=\"\" width=\"{width}\" height=\"28\"/>、の印。</p>"),
+            ] {
+                let frame = frame(vertical, (PAGE.0 / 2., PAGE.0), (0., LINE * 4.));
+                let pages = compose(&body, vertical, &[vec![frame]]);
+                let clip = pages.pages[0].clip;
+                let items = pages.layout.chunks.iter().flat_map(|c| &c.items);
+                let images: Vec<_> = items
+                    .filter_map(|item| match item {
+                        DisplayItem::Image { rect, .. } => Some(*rect),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(images.len(), 1);
+                let mut rect = images[0];
+                let end = if vertical {
+                    rect.origin.x += PAGE.1 - clip.right();
+                    rect.bottom()
+                } else {
+                    rect.origin.y -= clip.origin.y;
+                    rect.right()
+                };
+                assert!(!overlaps(&rect, &frame), "{vertical} {width} {rect:?}");
+                assert!(end < PAGE.0 + 0.1, "{vertical} {width} {rect:?}");
+            }
+        }
+    }
+}
+
 /// ルビと傍点は、親文字の前の行側に出る。
 #[test]
 fn readings_and_dots_do_not_touch_the_frame() {
