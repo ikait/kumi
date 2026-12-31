@@ -1,4 +1,4 @@
-package dev.kumi.sample
+package dev.kumi
 
 import android.annotation.TargetApi
 import android.graphics.Paint

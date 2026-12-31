@@ -1,4 +1,4 @@
-package dev.kumi.sample
+package dev.kumi
 
 import android.graphics.Paint
 import android.graphics.Rect

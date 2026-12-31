@@ -1,4 +1,4 @@
-package dev.kumi.sample
+package dev.kumi
 
 import android.content.Context
 import android.util.AttributeSet

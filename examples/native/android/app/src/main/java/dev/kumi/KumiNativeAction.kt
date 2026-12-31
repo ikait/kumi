@@ -1,4 +1,4 @@
-package dev.kumi.sample
+package dev.kumi
 
 import android.graphics.PointF
 
@@ -61,7 +61,7 @@ internal fun nativeDocumentPoint(
     )
 }
 
-fun KumiNativeRendererSample.nativeActionFromJni(
+fun KumiNativeRenderer.nativeActionFromJni(
     sourceGenerationBits: Long,
     documentVersionBits: Long,
     actionIdBits: Long,

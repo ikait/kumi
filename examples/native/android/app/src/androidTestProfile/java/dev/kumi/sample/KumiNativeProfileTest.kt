@@ -18,6 +18,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import dev.kumi.KumiNativeRenderer
 
 class KumiNativeProfileTest {
     private companion object {
@@ -367,13 +368,13 @@ class KumiNativeProfileTest {
         val failures = mutableListOf<KumiNativeProfileFailureStage>()
         KumiNativeProfileFailureChannel.listener = KumiNativeProfileFailureListener { stage, _ -> failures += stage }
         KumiNativeProfileRecorder.current = recorder
-        val renderer = KumiNativeRendererSample()
+        val renderer = KumiNativeRenderer()
         val layout = renderer.layoutXhtml(
-            KumiNativeRendererSample.longXhtmlFixture(64).toByteArray(),
+            KumiNativeRenderer.longXhtmlFixture(64).toByteArray(),
             320f,
             240f,
         )
-        val sink = KumiNativeRendererSample.RecordingDrawSink()
+        val sink = KumiNativeRenderer.RecordingDrawSink()
         try {
             KumiNativeProfileClock.nativePrepareProfileRecorder(layout, recorder)
             kumiProfileViewDraw {
@@ -459,9 +460,9 @@ class KumiNativeProfileTest {
 
     @Test
     fun profiledJniRecordsEveryVisibleLookupAttempt() {
-        val renderer = KumiNativeRendererSample()
+        val renderer = KumiNativeRenderer()
         val layout = renderer.layoutXhtml(
-            KumiNativeRendererSample.longXhtmlFixture(64).toByteArray(),
+            KumiNativeRenderer.longXhtmlFixture(64).toByteArray(),
             320f,
             240f,
         )
@@ -480,7 +481,7 @@ class KumiNativeProfileTest {
                         0f,
                         10_000f,
                         10_000f,
-                        KumiNativeRendererSample.RecordingDrawSink(),
+                        KumiNativeRenderer.RecordingDrawSink(),
                     )
                     assertTrue("fixture produced no visible chunks", visibleCount > 0)
                 } finally {
@@ -501,7 +502,7 @@ class KumiNativeProfileTest {
             val recorder = KumiNativeProfileRecorder(
                 KumiNativeProfileBufferCapacities(8).copy(lookupStart = 1, lookupDuration = 1),
             )
-            val sink = KumiNativeRendererSample.RecordingDrawSink()
+            val sink = KumiNativeRenderer.RecordingDrawSink()
             assertTrue(recorder.beginWarmup())
             assertTrue(recorder.beginMeasurement(System.nanoTime()))
             KumiNativeProfileClock.nativePrepareProfileRecorder(layout, recorder)
@@ -524,9 +525,9 @@ class KumiNativeProfileTest {
 
     @Test
     fun profiledJniCachesRecorderLookupBeforeDrawAndRejectsWrongClass() {
-        val renderer = KumiNativeRendererSample()
+        val renderer = KumiNativeRenderer()
         val layout = renderer.layoutXhtml(
-            KumiNativeRendererSample.longXhtmlFixture(64).toByteArray(),
+            KumiNativeRenderer.longXhtmlFixture(64).toByteArray(),
             320f,
             240f,
         )
@@ -550,7 +551,7 @@ class KumiNativeProfileTest {
                         0f,
                         10_000f,
                         10_000f,
-                        KumiNativeRendererSample.RecordingDrawSink(),
+                        KumiNativeRenderer.RecordingDrawSink(),
                     )
                 }
             } finally {
@@ -744,7 +745,7 @@ class KumiNativeProfileTest {
             "non-v1 UUID runId" to { it.put("runId", "00000000-0000-0000-0000-000000000000") },
             "short git revision" to { it.getJSONObject("build").put("gitRevision", "abc") },
             "wrong harness version" to { it.getJSONObject("build").put("profileHarnessVersion", 2) },
-            "wrong ABI" to { it.getJSONObject("build").put("ffiAbiVersion", KumiNativeRendererSample.EXPECTED_ABI_VERSION - 1) },
+            "wrong ABI" to { it.getJSONObject("build").put("ffiAbiVersion", KumiNativeRenderer.EXPECTED_ABI_VERSION - 1) },
             "wrong canonical fixture digest" to {
                 it.getJSONObject("fixture").put("utf8Sha256", "0".repeat(64))
             },
@@ -1229,14 +1230,14 @@ class KumiNativeProfileTest {
         assertEquals("injected view draw failure", draw.error?.message)
 
         val nativeOverflow = runControllerFailure(KumiNativeProfileKind.SCROLL) {
-            val renderer = KumiNativeRendererSample()
+            val renderer = KumiNativeRenderer()
             val layout = renderer.layoutXhtml(
-                KumiNativeRendererSample.longXhtmlFixture(64).toByteArray(),
+                KumiNativeRenderer.longXhtmlFixture(64).toByteArray(),
                 320f,
                 240f,
             )
             val recorder = requireNotNull(KumiNativeProfileRecorder.current)
-            val sink = KumiNativeRendererSample.RecordingDrawSink()
+            val sink = KumiNativeRenderer.RecordingDrawSink()
             try {
                 KumiNativeProfileClock.nativePrepareProfileRecorder(layout, recorder)
                 repeat(controllerSampleCapacity(KumiNativeProfileKind.SCROLL)) {
@@ -1434,7 +1435,7 @@ class KumiNativeProfileTest {
         }
         ActivityScenario.launch<KumiNativeDemoActivity>(intent).use { scenario ->
             scenario.onActivity { activity ->
-                activity.scrollView.setXhtml(KumiNativeRendererSample.longXhtmlFixture(64))
+                activity.scrollView.setXhtml(KumiNativeRenderer.longXhtmlFixture(64))
                 val controller = KumiNativeProfileController(activity, activity.scrollView, testLaunch(runId, profile))
                 controller.start()
                 controller.doFrame(System.nanoTime())
@@ -1469,7 +1470,7 @@ class KumiNativeProfileTest {
         }
         ActivityScenario.launch<KumiNativeDemoActivity>(intent).use { scenario ->
             scenario.onActivity { activity ->
-                activity.scrollView.setXhtml(KumiNativeRendererSample.longXhtmlFixture(64))
+                activity.scrollView.setXhtml(KumiNativeRenderer.longXhtmlFixture(64))
                 val controller = KumiNativeProfileController(
                     activity,
                     activity.scrollView,
@@ -1540,7 +1541,7 @@ class KumiNativeProfileTest {
         ActivityScenario.launch<KumiNativeDemoActivity>(intent).use { scenario ->
             scenario.onActivity { activity ->
                 if (afterReadyFrame) {
-                    activity.scrollView.setXhtml(KumiNativeRendererSample.longXhtmlFixture(64))
+                    activity.scrollView.setXhtml(KumiNativeRenderer.longXhtmlFixture(64))
                     assertTrue(activity.scrollView.width > 0)
                     assertTrue(activity.scrollView.textView.contentHeight > activity.scrollView.height)
                 }
@@ -1728,7 +1729,7 @@ class KumiNativeProfileTest {
                 gitTreeState = metadata.gitTreeState,
                 appVersion = BuildConfig.VERSION_NAME,
                 buildConfiguration = currentBuildConfiguration(),
-                ffiAbiVersion = KumiNativeRendererSample().abiVersion(),
+                ffiAbiVersion = KumiNativeRenderer().abiVersion(),
                 profileHarnessVersion = metadata.harnessVersion,
             ),
             configuration = KumiNativeProfileConfigurationObservation(

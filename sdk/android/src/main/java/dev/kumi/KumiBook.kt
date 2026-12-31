@@ -1,7 +1,5 @@
 package dev.kumi
 
-import dev.kumi.sample.KumiNativeRendererSample
-
 /**
  * 章をまたぐ通しページ。番号はすべて 0 始まり。
  *
@@ -152,7 +150,7 @@ class KumiBook(
         // 書式の渡し方を表示と同じにしないと、改ページの位置がずれる。
         val (content, format) = style.copy(pageExtent = null).input(source, document.format.native)
         return KumiBookIndex.layoutPages(content.toByteArray(), format, width / density, height / density,
-            KumiNativeRendererSample.AndroidPaintHostShaper(density))
+            KumiNativeRenderer.AndroidPaintHostShaper(density))
     }
 
     private fun pageLocked(index: Long, number: Int): Page? {
@@ -168,21 +166,21 @@ class KumiBook(
 
 internal val KumiDocument.Format.native: Int
     get() = when (this) {
-        KumiDocument.Format.TEXT -> KumiNativeRendererSample.SOURCE_FORMAT_PLAIN_TEXT
-        KumiDocument.Format.MARKDOWN -> KumiNativeRendererSample.SOURCE_FORMAT_MARKDOWN
-        KumiDocument.Format.XHTML -> KumiNativeRendererSample.SOURCE_FORMAT_XHTML
+        KumiDocument.Format.TEXT -> KumiNativeRenderer.SOURCE_FORMAT_PLAIN_TEXT
+        KumiDocument.Format.MARKDOWN -> KumiNativeRenderer.SOURCE_FORMAT_MARKDOWN
+        KumiDocument.Format.XHTML -> KumiNativeRenderer.SOURCE_FORMAT_XHTML
     }
 
 /** C ABI の本。渡すポインターの有効性と排他は [KumiBook] が守る。 */
 internal object KumiBookIndex {
     init {
-        KumiNativeRendererSample().validateAbiVersion()
+        KumiNativeRenderer().validateAbiVersion()
     }
 
     external fun create(): Long
     external fun free(book: Long)
     external fun layoutPages(content: ByteArray, format: Int, width: Float, height: Float,
-                             host: KumiNativeRendererSample.HostShaper): IntArray
+                             host: KumiNativeRenderer.HostShaper): IntArray
     external fun setChapter(book: Long, chapter: Int, pages: IntArray): Boolean
     external fun pageCount(book: Long): Int
     external fun page(book: Long, number: Int): IntArray?

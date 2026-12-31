@@ -1,6 +1,7 @@
 package dev.kumi.sample
 
 import android.app.Activity
+import dev.kumi.KumiNativeScrollView
 
 object KumiNativeProfileLaunch {
     fun start(activity: Activity, scrollView: KumiNativeScrollView) = Unit

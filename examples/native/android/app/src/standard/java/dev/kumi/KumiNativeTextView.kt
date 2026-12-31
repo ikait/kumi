@@ -1,4 +1,4 @@
-package dev.kumi.sample
+package dev.kumi
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -70,7 +70,7 @@ internal class PositiveVirtualIdAllocator(initialNext: Int = 1) {
 class KumiNativeTextView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
-) : View(context, attrs), KumiNativeRendererSample.DrawSink {
+) : View(context, attrs), KumiNativeRenderer.DrawSink {
     fun interface ImageProvider {
         fun bitmapForAsset(assetId: Int): Bitmap?
     }
@@ -83,7 +83,7 @@ class KumiNativeTextView @JvmOverloads constructor(
             eventType: Int,
             virtualId: Int,
             contentChangeTypes: Int,
-            item: KumiNativeRendererSample.AccessibilityItem?,
+            item: KumiNativeRenderer.AccessibilityItem?,
         )
     }
 
@@ -94,7 +94,7 @@ class KumiNativeTextView @JvmOverloads constructor(
             viewportY: Float,
             viewportWidth: Float,
             viewportHeight: Float,
-            sink: KumiNativeRendererSample.AccessibilitySink,
+            sink: KumiNativeRenderer.AccessibilitySink,
         ): Int
     }
 
@@ -109,7 +109,7 @@ class KumiNativeTextView @JvmOverloads constructor(
 
     private val displayDensity = resources.displayMetrics.density.coerceAtLeast(1f)
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-    private val renderer = KumiNativeRendererSample()
+    private val renderer = KumiNativeRenderer()
     internal var accessibilityExtractor = AccessibilityExtractor {
             layoutHandle, viewportX, viewportY, viewportWidth, viewportHeight, sink ->
         renderer.accessibilityVisible(
@@ -121,7 +121,7 @@ class KumiNativeTextView @JvmOverloads constructor(
             sink,
         )
     }
-    private val hostShaper = KumiNativeRendererSample.AndroidPaintHostShaper(displayDensity)
+    private val hostShaper = KumiNativeRenderer.AndroidPaintHostShaper(displayDensity)
     // 漢字の字形は端末の言語設定で変わる。計測と同じく、本文の言語を指定する。
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textLocale = Locale.JAPANESE }
     private val verticalTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -158,9 +158,9 @@ class KumiNativeTextView @JvmOverloads constructor(
     internal var actionQueryInvocationCount = 0
         private set
     private var sourceText: String = ""
-    private var sourceFormat: Int = KumiNativeRendererSample.SOURCE_FORMAT_PLAIN_TEXT
+    private var sourceFormat: Int = KumiNativeRenderer.SOURCE_FORMAT_PLAIN_TEXT
     private var layoutSourceText: String = ""
-    private var layoutSourceFormat: Int = KumiNativeRendererSample.SOURCE_FORMAT_PLAIN_TEXT
+    private var layoutSourceFormat: Int = KumiNativeRenderer.SOURCE_FORMAT_PLAIN_TEXT
     private var layoutViewportWidth: Int = 0
     private var layoutViewportHeight: Int = 0
     private var drawingCanvas: Canvas? = null
@@ -177,10 +177,10 @@ class KumiNativeTextView @JvmOverloads constructor(
         }
     }
     private var contentHeightPx: Int = 0
-    private var accessibilityItems: List<KumiNativeRendererSample.AccessibilityItem> = emptyList()
+    private var accessibilityItems: List<KumiNativeRenderer.AccessibilityItem> = emptyList()
     private var accessibilityVirtualIds: List<Int> = emptyList()
     private var accessibilityItemsByVirtualId:
-        Map<Int, KumiNativeRendererSample.AccessibilityItem> = emptyMap()
+        Map<Int, KumiNativeRenderer.AccessibilityItem> = emptyMap()
     private var accessibilityVirtualIdsByKey: Map<AccessibilityNodeKey, Int> = emptyMap()
     private var accessibilityCachedNodesByVirtualId: Map<Int, AccessibilityCachedNode> = emptyMap()
     private var accessibilityVirtualIdAllocator = PositiveVirtualIdAllocator()
@@ -296,11 +296,11 @@ class KumiNativeTextView @JvmOverloads constructor(
         get() = layoutHandle == 0L
 
     fun setPlainText(text: String) {
-        setSource(text, KumiNativeRendererSample.SOURCE_FORMAT_PLAIN_TEXT)
+        setSource(text, KumiNativeRenderer.SOURCE_FORMAT_PLAIN_TEXT)
     }
 
     fun setXhtml(text: String) {
-        setSource(text, KumiNativeRendererSample.SOURCE_FORMAT_XHTML)
+        setSource(text, KumiNativeRenderer.SOURCE_FORMAT_XHTML)
     }
 
     fun setSource(text: String, sourceFormat: Int) {
@@ -710,7 +710,7 @@ class KumiNativeTextView @JvmOverloads constructor(
         }
     }
 
-    internal fun visitSelectionRuns(x: Int, y: Int, width: Int, height: Int, sink: KumiNativeRendererSample.SelectionSink) {
+    internal fun visitSelectionRuns(x: Int, y: Int, width: Int, height: Int, sink: KumiNativeRenderer.SelectionSink) {
         if (layoutHandle != 0L) renderer.visitSelectionRuns(layoutHandle,
             x / displayDensity, y / displayDensity, (x + width) / displayDensity, (y + height) / displayDensity, sink)
     }
@@ -729,7 +729,7 @@ class KumiNativeTextView @JvmOverloads constructor(
         )
     }
 
-    val nativeAccessibilityItems: List<KumiNativeRendererSample.AccessibilityItem>
+    val nativeAccessibilityItems: List<KumiNativeRenderer.AccessibilityItem>
         get() {
             ensureAccessibilityItemsCurrent()
             return accessibilityItems
@@ -995,7 +995,7 @@ class KumiNativeTextView @JvmOverloads constructor(
         y + (height - textPaint.ascent() - textPaint.descent()) * 0.5f
 
     private fun typeface(fontFamily: String, fontWeight: Int): Typeface {
-        val family = KumiNativeRendererSample.resolveFamily(fontFamily)
+        val family = KumiNativeRenderer.resolveFamily(fontFamily)
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             Typeface.create(Typeface.create(family, Typeface.NORMAL), fontWeight, false)
         } else {
@@ -1040,7 +1040,7 @@ class KumiNativeTextView @JvmOverloads constructor(
         accessibilityCachedNodesByVirtualId = emptyMap()
         accessibilityItemsDirty = !accessibilityVirtualTreeStopped
         layoutSourceText = ""
-        layoutSourceFormat = KumiNativeRendererSample.SOURCE_FORMAT_PLAIN_TEXT
+        layoutSourceFormat = KumiNativeRenderer.SOURCE_FORMAT_PLAIN_TEXT
         layoutViewportWidth = 0
         layoutViewportHeight = 0
         contentHeightPx = 0
@@ -1072,7 +1072,7 @@ class KumiNativeTextView @JvmOverloads constructor(
 
     private data class AccessibilityCachedNode(
         val key: AccessibilityNodeKey,
-        val item: KumiNativeRendererSample.AccessibilityItem,
+        val item: KumiNativeRenderer.AccessibilityItem,
         val action: NativeAction?,
     )
 
@@ -1091,10 +1091,10 @@ class KumiNativeTextView @JvmOverloads constructor(
     )
 
     private inner class AccessibilityBuildSink(
-        private val items: MutableList<KumiNativeRendererSample.AccessibilityItem>,
+        private val items: MutableList<KumiNativeRenderer.AccessibilityItem>,
         private val actionRecords: MutableMap<ULong, AccessibilityActionRecord>,
         private val invalidActionIds: MutableSet<ULong>,
-    ) : KumiNativeRendererSample.AccessibilitySink {
+    ) : KumiNativeRenderer.AccessibilitySink {
         override fun recordAccessibilityAction(
             documentVersionBits: Long,
             actionIdBits: Long,
@@ -1140,7 +1140,7 @@ class KumiNativeTextView @JvmOverloads constructor(
             actionIdBits: Long,
         ) {
             items.add(
-                KumiNativeRendererSample.AccessibilityItem(
+                KumiNativeRenderer.AccessibilityItem(
                     recordIndex,
                     sectionId,
                     chunkId,
@@ -1197,7 +1197,7 @@ class KumiNativeTextView @JvmOverloads constructor(
         val buildLayoutHandle = buildInstalledLayout?.handle ?: 0L
         val buildVisibleRect = Rect(accessibilityVisibleRect)
         accessibilityItemsBuildInProgress = true
-        val next = ArrayList<KumiNativeRendererSample.AccessibilityItem>()
+        val next = ArrayList<KumiNativeRenderer.AccessibilityItem>()
         val nextActionRecords = LinkedHashMap<ULong, AccessibilityActionRecord>()
         val invalidActionIds = HashSet<ULong>()
         try {
@@ -1251,7 +1251,7 @@ class KumiNativeTextView @JvmOverloads constructor(
         }
         val reservedIterator = reservedVirtualIds.iterator()
         val nextVirtualIds = ArrayList<Int>(next.size)
-        val nextByVirtualId = LinkedHashMap<Int, KumiNativeRendererSample.AccessibilityItem>(next.size)
+        val nextByVirtualId = LinkedHashMap<Int, KumiNativeRenderer.AccessibilityItem>(next.size)
         val nextVirtualIdsByKey = LinkedHashMap<AccessibilityNodeKey, Int>(next.size)
         val nextCachedNodesByVirtualId = LinkedHashMap<Int, AccessibilityCachedNode>(next.size)
         for (index in next.indices) {
@@ -1328,7 +1328,7 @@ class KumiNativeTextView @JvmOverloads constructor(
     }
 
     private fun buildAccessibilityActions(
-        items: List<KumiNativeRendererSample.AccessibilityItem>,
+        items: List<KumiNativeRenderer.AccessibilityItem>,
         actionRecords: Map<ULong, AccessibilityActionRecord>,
         invalidActionIds: Set<ULong>,
         installed: InstalledLayout,
@@ -1364,9 +1364,9 @@ class KumiNativeTextView @JvmOverloads constructor(
                     item.sectionId.toUInt() == action.sectionId &&
                     item.sourceStart.toUInt() == action.sourceStart &&
                     item.sourceEnd.toUInt() == action.sourceEnd &&
-                    ((item.role == KumiNativeRendererSample.ACCESSIBILITY_ROLE_LINK &&
+                    ((item.role == KumiNativeRenderer.ACCESSIBILITY_ROLE_LINK &&
                         action.kind is NativeAction.Kind.Link) ||
-                        (item.role == KumiNativeRendererSample.ACCESSIBILITY_ROLE_NOTE &&
+                        (item.role == KumiNativeRenderer.ACCESSIBILITY_ROLE_NOTE &&
                             action.kind is NativeAction.Kind.Note))
             }
         }
@@ -1404,7 +1404,7 @@ class KumiNativeTextView @JvmOverloads constructor(
         token.virtualIdsByKey[node.key] == virtualId
 
     private fun stopVirtualAccessibilityTree(
-        oldItemsByVirtualId: Map<Int, KumiNativeRendererSample.AccessibilityItem>,
+        oldItemsByVirtualId: Map<Int, KumiNativeRenderer.AccessibilityItem>,
     ) {
         accessibilityVirtualTreeStopped = true
         val cleanupFailure = clearAccessibilityFocusAndHover(oldItemsByVirtualId)
@@ -1512,7 +1512,7 @@ class KumiNativeTextView @JvmOverloads constructor(
     }
 
     private fun clearAccessibilityFocusAndHover(
-        itemsByVirtualId: Map<Int, KumiNativeRendererSample.AccessibilityItem>,
+        itemsByVirtualId: Map<Int, KumiNativeRenderer.AccessibilityItem>,
     ): Throwable? {
         val snapshot = captureAccessibilitySnapshotToken()
         var cleanupFailure: Throwable? = null
@@ -1557,7 +1557,7 @@ class KumiNativeTextView @JvmOverloads constructor(
     private fun sendVirtualAccessibilityEvent(
         virtualId: Int,
         eventType: Int,
-        item: KumiNativeRendererSample.AccessibilityItem?,
+        item: KumiNativeRenderer.AccessibilityItem?,
     ) {
         if (item == null) {
             return
@@ -1569,7 +1569,7 @@ class KumiNativeTextView @JvmOverloads constructor(
         eventType: Int,
         virtualId: Int,
         contentChangeTypes: Int,
-        item: KumiNativeRendererSample.AccessibilityItem?,
+        item: KumiNativeRenderer.AccessibilityItem?,
     ) {
         if (accessibilityEventSink.isEnabled) {
             accessibilityEventSink.send(eventType, virtualId, contentChangeTypes, item)
@@ -1577,9 +1577,9 @@ class KumiNativeTextView @JvmOverloads constructor(
     }
 
     private fun accessibilityClassName(role: Int): String = when (role) {
-        KumiNativeRendererSample.ACCESSIBILITY_ROLE_LINK -> "android.widget.TextView"
-        KumiNativeRendererSample.ACCESSIBILITY_ROLE_IMAGE -> "android.widget.ImageView"
-        KumiNativeRendererSample.ACCESSIBILITY_ROLE_NOTE -> "android.widget.Button"
+        KumiNativeRenderer.ACCESSIBILITY_ROLE_LINK -> "android.widget.TextView"
+        KumiNativeRenderer.ACCESSIBILITY_ROLE_IMAGE -> "android.widget.ImageView"
+        KumiNativeRenderer.ACCESSIBILITY_ROLE_NOTE -> "android.widget.Button"
         else -> "android.widget.TextView"
     }
 
@@ -1601,7 +1601,7 @@ class KumiNativeTextView @JvmOverloads constructor(
                 setParent(this@KumiNativeTextView)
                 packageName = context.packageName
                 className = accessibilityClassName(item.role)
-                if (item.role == KumiNativeRendererSample.ACCESSIBILITY_ROLE_IMAGE) {
+                if (item.role == KumiNativeRenderer.ACCESSIBILITY_ROLE_IMAGE) {
                     contentDescription = item.label
                 } else {
                     text = item.label
@@ -1794,7 +1794,7 @@ class KumiNativeTextView @JvmOverloads constructor(
             eventType: Int,
             virtualId: Int,
             contentChangeTypes: Int,
-            item: KumiNativeRendererSample.AccessibilityItem?,
+            item: KumiNativeRenderer.AccessibilityItem?,
         ) {
             val event = AccessibilityEvent.obtain(eventType)
             event.packageName = context.packageName
@@ -1810,7 +1810,7 @@ class KumiNativeTextView @JvmOverloads constructor(
         }
     }
 
-    private fun itemBounds(item: KumiNativeRendererSample.AccessibilityItem): Rect = Rect(
+    private fun itemBounds(item: KumiNativeRenderer.AccessibilityItem): Rect = Rect(
         (item.x * displayDensity).toInt(),
         (item.y * displayDensity).toInt(),
         ceil((item.x + item.width) * displayDensity).toInt(),
@@ -1825,7 +1825,7 @@ class KumiNativeTextView @JvmOverloads constructor(
         }
     }
 
-    private fun isItemVisible(item: KumiNativeRendererSample.AccessibilityItem): Boolean =
+    private fun isItemVisible(item: KumiNativeRenderer.AccessibilityItem): Boolean =
         Rect.intersects(itemBounds(item), accessibilityVisibleRect)
 
     private companion object {

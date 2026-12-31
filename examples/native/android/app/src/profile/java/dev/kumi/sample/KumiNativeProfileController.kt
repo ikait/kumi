@@ -8,6 +8,8 @@ import android.os.PowerManager
 import android.util.Log
 import android.view.Choreographer
 import android.view.Display
+import dev.kumi.KumiNativeRenderer
+import dev.kumi.KumiNativeScrollView
 import kotlin.math.roundToInt
 
 fun interface KumiNativeProfileAccessibilityCountProvider {
@@ -500,7 +502,7 @@ class KumiNativeProfileController(
                 buildMetadata.gitTreeState,
                 BuildConfig.VERSION_NAME,
                 BuildConfig.FLAVOR + BuildConfig.BUILD_TYPE.replaceFirstChar { it.uppercaseChar() },
-                KumiNativeRendererSample().abiVersion(),
+                KumiNativeRenderer().abiVersion(),
                 buildMetadata.harnessVersion,
             ),
             configuration = KumiNativeProfileConfigurationObservation(

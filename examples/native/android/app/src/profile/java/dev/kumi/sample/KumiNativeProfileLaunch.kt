@@ -3,6 +3,7 @@ package dev.kumi.sample
 import android.app.Activity
 import android.content.Intent
 import android.util.Log
+import dev.kumi.KumiNativeScrollView
 
 object KumiNativeProfileLaunch {
     private const val PROFILE_EXTRA = KumiNativeDemoActivity.PROFILE_EXTRA

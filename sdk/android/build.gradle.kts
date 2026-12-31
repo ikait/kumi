@@ -36,14 +36,14 @@ android {
 // 画面・計測用の実装を除外し、デモで検査した描画と同じコードを利用する。
 val rendererSources = tasks.register<Sync>("rendererSources") {
     val root = "../../examples/native/android/app/src/"
-    from(root + "standard/java/dev/kumi/sample") {
-        include("KumiNativeRendererSample.kt", "KumiNativeTextView.kt")
+    from(root + "standard/java/dev/kumi") {
+        include("KumiNativeRenderer.kt", "KumiNativeTextView.kt")
     }
-    from(root + "main/java/dev/kumi/sample") {
+    from(root + "main/java/dev/kumi") {
         include("KumiNativeAction.kt", "KumiNativeScrollView.kt", "KumiVerticalTextLayout.kt",
             "KumiProportionalMetrics.kt")
     }
-    into(layout.buildDirectory.dir("generated/kumi/dev/kumi/sample"))
+    into(layout.buildDirectory.dir("generated/kumi/dev/kumi"))
 }
 tasks.named("preBuild") { dependsOn(rendererSources) }
 

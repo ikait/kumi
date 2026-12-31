@@ -1188,7 +1188,7 @@ bool draw_images(JNIEnv *env,
 }  // namespace
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_dev_kumi_sample_KumiNativeRendererSample_layoutSource(JNIEnv *env,
+Java_dev_kumi_KumiNativeRenderer_layoutSource(JNIEnv *env,
                                                            jobject,
                                                            jbyteArray content,
                                                            jint source_format,
@@ -1281,7 +1281,7 @@ Java_dev_kumi_sample_KumiNativeRendererSample_layoutSource(JNIEnv *env,
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_dev_kumi_sample_KumiNativeRendererSample_abiVersion(JNIEnv *, jobject) noexcept {
+Java_dev_kumi_KumiNativeRenderer_abiVersion(JNIEnv *, jobject) noexcept {
   return static_cast<jint>(kumi_ffi_abi_version());
 }
 
@@ -1440,7 +1440,7 @@ static inline __attribute__((always_inline)) jint draw_visible_impl(
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_dev_kumi_sample_KumiNativeRendererSample_drawVisible(JNIEnv *env,
+Java_dev_kumi_KumiNativeRenderer_drawVisible(JNIEnv *env,
                                                           jobject,
                                                           jlong layout_handle,
                                                           jfloat viewport_x,
@@ -1462,7 +1462,7 @@ Java_dev_kumi_sample_KumiNativeRendererSample_drawVisible(JNIEnv *env,
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_dev_kumi_sample_KumiNativeRendererSample_actionAtNative(
+Java_dev_kumi_KumiNativeRenderer_actionAtNative(
     JNIEnv *env,
     jobject,
     jlong layout_handle,
@@ -1589,14 +1589,14 @@ Java_dev_kumi_sample_KumiNativeRendererSample_actionAtNative(
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_dev_kumi_sample_KumiNativeRendererSample_debugRoundTripU64(JNIEnv *,
+Java_dev_kumi_KumiNativeRenderer_debugRoundTripU64(JNIEnv *,
                                                                 jobject,
                                                                 jlong bits) noexcept {
   return kumi::uint64_to_jlong(kumi::jlong_to_uint64(bits));
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_dev_kumi_sample_KumiNativeRendererSample_debugSelectActionCandidate(
+Java_dev_kumi_KumiNativeRenderer_debugSelectActionCandidate(
     JNIEnv *env,
     jobject,
     jfloatArray areas,
@@ -1641,7 +1641,7 @@ Java_dev_kumi_sample_KumiNativeRendererSample_debugSelectActionCandidate(
 
 #if KUMI_NATIVE_PROFILE
 extern "C" JNIEXPORT jint JNICALL
-Java_dev_kumi_sample_KumiNativeRendererSample_drawVisibleProfiled(
+Java_dev_kumi_KumiNativeRenderer_drawVisibleProfiled(
     JNIEnv *env,
     jobject,
     jlong layout_handle,
@@ -1965,7 +1965,7 @@ static jint accessibility_visible_impl(JNIEnv *env,
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_dev_kumi_sample_KumiNativeRendererSample_accessibilityVisibleNative(JNIEnv *env,
+Java_dev_kumi_KumiNativeRenderer_accessibilityVisibleNative(JNIEnv *env,
                                                                          jobject,
                                                                          jlong layout_handle,
                                                                          jfloat viewport_x,
@@ -1986,7 +1986,7 @@ Java_dev_kumi_sample_KumiNativeRendererSample_accessibilityVisibleNative(JNIEnv 
 
 // 原文のタグやルビの読みを含めず、再組版せずに本文と縦中横を選択する。
 extern "C" JNIEXPORT void JNICALL
-Java_dev_kumi_sample_KumiNativeRendererSample_visitSelectionRuns(
+Java_dev_kumi_KumiNativeRenderer_visitSelectionRuns(
     JNIEnv *env, jobject, jlong layout_handle, jfloat left, jfloat top,
     jfloat right, jfloat bottom, jobject sink) noexcept {
   jni_exception_boundary<bool>(env, false, [&] {
@@ -2024,7 +2024,7 @@ Java_dev_kumi_sample_KumiNativeRendererSample_visitSelectionRuns(
 // リンクの操作範囲は全行で共通なので、保存には表示行ごとの描画範囲を使う。
 // 復元時は指定位置を越えない最後の描画単位の右上を返す。
 extern "C" JNIEXPORT jint JNICALL
-Java_dev_kumi_sample_KumiNativeRendererSample_readingAnchor(
+Java_dev_kumi_KumiNativeRenderer_readingAnchor(
     JNIEnv *env, jobject, jlong layout_handle, jfloat left, jfloat top,
     jfloat right, jfloat bottom, jint offset, jfloatArray coordinates) noexcept {
   auto *handle = reinterpret_cast<NativeLayoutHandle *>(layout_handle);
@@ -2059,7 +2059,7 @@ Java_dev_kumi_sample_KumiNativeRendererSample_readingAnchor(
 }
 
 extern "C" JNIEXPORT jfloat JNICALL
-Java_dev_kumi_sample_KumiNativeRendererSample_leftOverflow(JNIEnv *, jobject,
+Java_dev_kumi_KumiNativeRenderer_leftOverflow(JNIEnv *, jobject,
                                                           jlong layout_handle) noexcept {
   auto *handle = reinterpret_cast<NativeLayoutHandle *>(layout_handle);
   if (handle == nullptr) {
@@ -2074,7 +2074,7 @@ Java_dev_kumi_sample_KumiNativeRendererSample_leftOverflow(JNIEnv *, jobject,
 }
 
 extern "C" JNIEXPORT jfloat JNICALL
-Java_dev_kumi_sample_KumiNativeRendererSample_contentWidth(JNIEnv *, jobject,
+Java_dev_kumi_KumiNativeRenderer_contentWidth(JNIEnv *, jobject,
                                                            jlong layout_handle) noexcept {
   auto *handle = reinterpret_cast<NativeLayoutHandle *>(layout_handle);
   if (handle == nullptr || handle->layout.chunks.len == 0) {
@@ -2091,7 +2091,7 @@ Java_dev_kumi_sample_KumiNativeRendererSample_contentWidth(JNIEnv *, jobject,
 }
 
 extern "C" JNIEXPORT jfloat JNICALL
-Java_dev_kumi_sample_KumiNativeRendererSample_contentHeight(JNIEnv *,
+Java_dev_kumi_KumiNativeRenderer_contentHeight(JNIEnv *,
                                                             jobject,
                                                             jlong layout_handle) noexcept {
   auto *handle = reinterpret_cast<NativeLayoutHandle *>(layout_handle);
@@ -2103,7 +2103,7 @@ Java_dev_kumi_sample_KumiNativeRendererSample_contentHeight(JNIEnv *,
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_dev_kumi_sample_KumiNativeRendererSample_visibleBufferResizeCount(JNIEnv *env,
+Java_dev_kumi_KumiNativeRenderer_visibleBufferResizeCount(JNIEnv *env,
                                                                        jobject,
                                                                        jlong layout_handle) noexcept {
   auto *handle = reinterpret_cast<NativeLayoutHandle *>(layout_handle);
@@ -2115,7 +2115,7 @@ Java_dev_kumi_sample_KumiNativeRendererSample_visibleBufferResizeCount(JNIEnv *e
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_dev_kumi_sample_KumiNativeRendererSample_lastVisibleChunkStartIndex(JNIEnv *env,
+Java_dev_kumi_KumiNativeRenderer_lastVisibleChunkStartIndex(JNIEnv *env,
                                                                          jobject,
                                                                          jlong layout_handle) noexcept {
   auto *handle = reinterpret_cast<NativeLayoutHandle *>(layout_handle);
@@ -2127,7 +2127,7 @@ Java_dev_kumi_sample_KumiNativeRendererSample_lastVisibleChunkStartIndex(JNIEnv 
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_dev_kumi_sample_KumiNativeRendererSample_lastVisibleChunkEndIndex(JNIEnv *env,
+Java_dev_kumi_KumiNativeRenderer_lastVisibleChunkEndIndex(JNIEnv *env,
                                                                        jobject,
                                                                        jlong layout_handle) noexcept {
   auto *handle = reinterpret_cast<NativeLayoutHandle *>(layout_handle);
@@ -2139,7 +2139,7 @@ Java_dev_kumi_sample_KumiNativeRendererSample_lastVisibleChunkEndIndex(JNIEnv *e
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_dev_kumi_sample_KumiNativeRendererSample_lastVisiblePayloadSliceCount(JNIEnv *env,
+Java_dev_kumi_KumiNativeRenderer_lastVisiblePayloadSliceCount(JNIEnv *env,
                                                                            jobject,
                                                                            jlong layout_handle) noexcept {
   auto *handle = reinterpret_cast<NativeLayoutHandle *>(layout_handle);
@@ -2151,7 +2151,7 @@ Java_dev_kumi_sample_KumiNativeRendererSample_lastVisiblePayloadSliceCount(JNIEn
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_dev_kumi_sample_KumiNativeRendererSample_lastVisiblePayloadSourceMatchCount(JNIEnv *env,
+Java_dev_kumi_KumiNativeRenderer_lastVisiblePayloadSourceMatchCount(JNIEnv *env,
                                                                                  jobject,
                                                                                  jlong layout_handle) noexcept {
   auto *handle = reinterpret_cast<NativeLayoutHandle *>(layout_handle);
@@ -2163,7 +2163,7 @@ Java_dev_kumi_sample_KumiNativeRendererSample_lastVisiblePayloadSourceMatchCount
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_dev_kumi_sample_KumiNativeRendererSample_lastVisiblePayloadSourceMismatchCount(JNIEnv *env,
+Java_dev_kumi_KumiNativeRenderer_lastVisiblePayloadSourceMismatchCount(JNIEnv *env,
                                                                                     jobject,
                                                                                     jlong layout_handle) noexcept {
   auto *handle = reinterpret_cast<NativeLayoutHandle *>(layout_handle);
@@ -2175,7 +2175,7 @@ Java_dev_kumi_sample_KumiNativeRendererSample_lastVisiblePayloadSourceMismatchCo
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_dev_kumi_sample_KumiNativeRendererSample_freeLayout(JNIEnv *env,
+Java_dev_kumi_KumiNativeRenderer_freeLayout(JNIEnv *env,
                                                          jobject,
                                                          jlong layout_handle) noexcept {
   jni_exception_boundary<bool>(env, false, [&] {
@@ -2249,7 +2249,7 @@ Java_dev_kumi_sample_ReaderSelection_fragments(JNIEnv *env, jobject, jbyteArray 
 }
 
 extern "C" JNIEXPORT jintArray JNICALL
-Java_dev_kumi_sample_KumiVerticalTextLayout_segments(JNIEnv *env, jobject, jstring text) {
+Java_dev_kumi_KumiVerticalTextLayout_segments(JNIEnv *env, jobject, jstring text) {
   return jni_exception_boundary<jintArray>(env, nullptr, [&]() -> jintArray {
     const jsize len = env->GetStringLength(text);
     if (len > std::numeric_limits<jsize>::max() / 5) {
@@ -2279,7 +2279,7 @@ Java_dev_kumi_sample_KumiVerticalTextLayout_segments(JNIEnv *env, jobject, jstri
 }
 
 extern "C" JNIEXPORT jfloatArray JNICALL
-Java_dev_kumi_sample_KumiProportionalMetrics_trims(
+Java_dev_kumi_KumiProportionalMetrics_trims(
     JNIEnv *env, jobject, jobject font, jint index, jint glyph, jstring text, jboolean vertical) {
   return jni_exception_boundary<jfloatArray>(env, nullptr, [&]() -> jfloatArray {
     const auto *file = static_cast<const uint8_t *>(env->GetDirectBufferAddress(font));
@@ -2316,7 +2316,7 @@ Java_dev_kumi_sample_KumiProportionalMetrics_trims(
 }
 
 extern "C" JNIEXPORT jfloatArray JNICALL
-Java_dev_kumi_sample_KumiVerticalTextLayout_positions(
+Java_dev_kumi_KumiVerticalTextLayout_positions(
     JNIEnv *env, jobject, jfloatArray input, jfloat height, jfloat em) {
   return jni_exception_boundary<jfloatArray>(env, nullptr, [&]() -> jfloatArray {
     constexpr jsize stride = 5;

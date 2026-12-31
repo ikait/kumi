@@ -3,7 +3,6 @@ package dev.kumi
 import android.graphics.PointF
 import android.util.DisplayMetrics
 import android.util.TypedValue
-import dev.kumi.sample.KumiNativeRendererSample
 import java.util.Locale
 
 /** 未指定の項目には文書の設定を使う。長さは本文の文字サイズに対する倍率。 */
@@ -69,10 +68,10 @@ data class KumiTextStyle(
     fun measureXhtml(source: String, widthDp: Float, heightDp: Float, density: Float): PointF {
         // ビューがないと端末の設定を確定できない。等倍で測ると表示と寸法が食い違うため受け付けない。
         require(!followsSystemTextSize) { "resolvingSystemTextSize を先に呼んでください" }
-        val probe = KumiNativeRendererSample()
-        val (value, format) = input(source, KumiNativeRendererSample.SOURCE_FORMAT_XHTML)
+        val probe = KumiNativeRenderer()
+        val (value, format) = input(source, KumiNativeRenderer.SOURCE_FORMAT_XHTML)
         val handle = probe.layoutSource(value.toByteArray(), format, widthDp, heightDp,
-            KumiNativeRendererSample.AndroidPaintHostShaper(density.coerceAtLeast(1f)))
+            KumiNativeRenderer.AndroidPaintHostShaper(density.coerceAtLeast(1f)))
         check(handle != 0L)
         return try {
             PointF(widthDp + probe.leftOverflow(handle), probe.contentHeight(handle))
@@ -113,8 +112,8 @@ data class KumiTextStyle(
         add("widows", widows)
         add("orphans", orphans)
         val kind = when (format) {
-            KumiNativeRendererSample.SOURCE_FORMAT_XHTML -> "xhtml"
-            KumiNativeRendererSample.SOURCE_FORMAT_MARKDOWN -> "markdown"
+            KumiNativeRenderer.SOURCE_FORMAT_XHTML -> "xhtml"
+            KumiNativeRenderer.SOURCE_FORMAT_MARKDOWN -> "markdown"
             else -> "text"
         }
         val sheet = escape(styleSheet.orEmpty())
@@ -124,6 +123,6 @@ data class KumiTextStyle(
         val sizes = systemTextSizes?.withIndex()
             ?.joinToString(" ", "text-sizes=\"", "\" ") { "${it.index + 12}:${it.value}" }.orEmpty()
         return """<kumi-source ${query}${sizes}format="$kind" sheet="$sheet" style="$values"/>$source""" to
-            KumiNativeRendererSample.SOURCE_FORMAT_XHTML
+            KumiNativeRenderer.SOURCE_FORMAT_XHTML
     }
 }

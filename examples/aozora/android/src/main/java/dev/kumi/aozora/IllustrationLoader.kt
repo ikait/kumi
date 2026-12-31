@@ -18,7 +18,7 @@ import android.text.TextUtils
 import android.text.style.AbsoluteSizeSpan
 import android.text.style.ForegroundColorSpan
 import android.util.LruCache
-import dev.kumi.sample.KumiNativeTextView
+import dev.kumi.KumiNativeTextView
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException

@@ -1,11 +1,14 @@
-package dev.kumi.sample
+package dev.kumi
 
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.Build
+import dev.kumi.sample.KumiNativeProfileRecorder
+import dev.kumi.sample.KumiNativeProfileRecorderState
+import dev.kumi.sample.kumiProfileHostShapeRun
 import java.util.Locale
 
-class KumiNativeRendererSample {
+class KumiNativeRenderer {
     data class AccessibilityItem(
         val recordIndex: Int,
         val sectionId: Int,
