@@ -232,6 +232,8 @@ pub(crate) fn cover(
             (left, at)
         };
         sheet.place(&piece.chapter, corner, scale, options);
+        let used = piece.across * scale;
+        at += if vertical { -used } else { used };
     }
     // 日付と作成者は、紙面の終わりにそろえる。
     let scale = options.font_size * 1.15 / BODY;
@@ -264,6 +266,13 @@ pub(crate) fn cover(
             (left, end)
         };
         sheet.place(&piece.chapter, corner, scale, options);
+    }
+    // 縦書きの作成者と日付は紙面の下に、横書きでは題名の後に置くので、重なり方が違う。
+    if at < if vertical { left } else { 0. } || (!vertical && at > end) {
+        return Err(
+            "表紙の文字が紙面に収まりません。題名か副題を短くするか、余白を小さくしてください。"
+                .into(),
+        );
     }
     sheet.page.fill = 1.;
     Ok(sheet.page)
@@ -352,6 +361,11 @@ impl Contents {
                 heading,
             });
         }
+        if title.across * CONTENTS_TITLE > room {
+            return Err(
+                "「目次」の見出しが紙面に収まりません。余白か文字を小さくしてください。".into(),
+            );
+        }
         let mut pages: Vec<Vec<Entry>> = vec![];
         let mut used = title.across * CONTENTS_TITLE + CONTENTS_TITLE_GAP * BODY;
         let mut rest = entries.into_iter().peekable();
@@ -360,10 +374,18 @@ impl Contents {
             let next = rest.peek().filter(|next| next.depth > entry.depth);
             let needed = entry.gap + entry.piece.across;
             let with_next = needed + next.map_or(0., |next| next.piece.across);
-            if pages.is_empty() || used + with_next > room && !pages[pages.len() - 1].is_empty() {
-                if !pages.is_empty() {
-                    used = 0.;
+            let empty = pages.last().is_none_or(Vec::is_empty);
+            if used + if empty { needed } else { with_next } > room {
+                // 「目次」の見出しだけで紙面が埋まるときは、項目を次のページから置く。
+                if pages.is_empty() {
+                    pages.push(vec![]);
                 }
+                used = 0.;
+                pages.push(vec![]);
+                if needed > room {
+                    return Err("目次の一つの行が、一ページに収まりません。見出しを短くするか、文字を小さくしてください。".into());
+                }
+            } else if pages.is_empty() {
                 pages.push(vec![]);
             }
             used += needed;

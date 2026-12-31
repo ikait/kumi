@@ -520,3 +520,41 @@ fn running_heads_follow_the_first_line() {
     };
     assert_eq!([head(0), head(page), head(page + 1)], ["", "甲", "乙"]);
 }
+
+/// 小さな紙面でも、目次と表紙を紙面の外に描かない。
+#[test]
+fn front_matter_never_leaves_a_small_sheet() {
+    let long = "長い見出し".repeat(12);
+    for vertical in [true, false] {
+        for size in [50, 70, 148] {
+            for font in [8, 20, 30] {
+                for heading in ["章", &long] {
+                    let changes = json!({ "vertical": vertical, "contents": true, "cover": true,
+                        "width": if vertical { size } else { 148 },
+                        "height": if vertical { 148 } else { size },
+                        "marginTop": 0, "marginBottom": 0, "marginSide": 0,
+                        "fontSize": font, "lineHeight": 1.5, "title": heading,
+                        "subtitle": heading, "author": "作成者", "date": "日付" });
+                    let options =
+                        serde_json::from_value(options(&format!("## {heading}\n本文"), changes))
+                            .unwrap();
+                    // 収まらないときは、理由を示す。
+                    let composed = match compose(&options, &faces(), &Default::default()) {
+                        Ok(composed) => composed,
+                        Err(error) => {
+                            assert!(error.contains("収まりません"), "{error}");
+                            continue;
+                        }
+                    };
+                    for glyph in composed.pages.iter().flat_map(|page| &page.glyphs) {
+                        let inside = |at: f32, end: f32| at > -1. && at < end + 1.;
+                        assert!(
+                            inside(glyph.x, composed.width) && inside(glyph.y, composed.height),
+                            "{vertical} {size} {font} {glyph:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
