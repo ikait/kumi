@@ -390,6 +390,22 @@ test('紙面の上で、段落の種類、太字、色、表を変える', async
   await expect(page.locator('#text')).toHaveValue('あかう\nえお');
   await page.keyboard.press('ControlOrMeta+z');
   await expect(page.locator('#text')).toHaveValue('あいう\nえお');
+  // 書式の変更は、直前に打った文字とは別に取り消す。組み合わせた絵文字は、一度に消す。
+  await settled(page);
+  await page.mouse.click(...await spotOf(page, 'い'));
+  await page.keyboard.type('👩‍💻');
+  await page.keyboard.press('Backspace');
+  await expect(page.locator('#text')).toHaveValue('あいう\nえお');
+  await page.evaluate(() => {
+    insert('x');
+    select(0, 1);
+    toggleBold();
+  });
+  await expect(page.locator('#text')).toHaveValue('**あ**xいう\nえお');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('#text')).toHaveValue('あxいう\nえお');
+  await page.fill('#text', 'あいう\nえお');
+
   await settled(page);
   await page.mouse.click(...await spotOf(page, 'あ'));
   for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowRight');

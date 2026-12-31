@@ -5,8 +5,6 @@
 
 const KANJI = /[々〆〇ヶ㐀-鿿豈-﫿\u{20000}-\u{323af}]/u;
 const COLOR = /^\s*(赤|青|緑|橙|紫|茶|灰|red|blue|green|orange|purple|brown|gray|#[0-9a-f]{6})\s*$/i;
-/** 前の文字と組み合わせて、一つに見える文字。 */
-const JOINED = /[\p{M}\u200d\ufe0f\uff9e\uff9f]/u;
 
 function wrappedPart(text) {
   const enclosed = (open, close) => {
@@ -183,6 +181,19 @@ function charsOf(text, block) {
   return readInline(raw.replaceAll('\\|', '\u0001\u0002'), block.from)
     .filter(({ c }) => c !== '\u0002')
     .map((char) => (char.c === '\u0001' ? { ...char, c: '|', end: char.end + 1 } : char));
+}
+
+const LETTERS = new Intl.Segmenter('ja', { granularity: 'grapheme' });
+
+/** `index` に最も近い、`direction` の側の文字の境目。絵文字や濁点のように、組み合わせて一つに見える文字は分けない。 */
+function edgeFrom(chars, index, direction) {
+  let [before, at] = [0, 0];
+  for (const { segment } of LETTERS.segment(chars.map(({ c }) => c).join(''))) {
+    if (at >= index) break;
+    before = at;
+    at += [...segment].length;
+  }
+  return at === index || direction > 0 ? at : before;
 }
 
 /** カーソルより前にある文字の数。 */
@@ -382,7 +393,7 @@ function positionIn(row, along) {
   if (!block) return { at: spot.start };
   const chars = charsOf(text, block);
   if (!chars.length) return { at: block.from };
-  const count = indexIn(chars, index ? spot.end : spot.start);
+  const count = edgeFrom(chars, indexIn(chars, index ? spot.end : spot.start), 1);
   return { at: placeIn(text, block, chars, count), leansNext: index === 0 };
 }
 
@@ -487,8 +498,8 @@ function insert(string) {
   const block = blockAt(text, at);
   if (!block) return applyEdit(at, at, string, at + string.length);
   if (!isPlain(block)) string = string.replace(/\n+$/, '').replace(/\s*\n\s*/g, ' ');
-  // 一文字ずつ打った記法は、そのまま原稿に入れる。
-  else if (/^[*《》[|｜]$/.test(string)) return applyEdit(at, at, string, at + 1);
+  past.typed = true;
+  if (isPlain(block) && /^[*《》[|｜]$/.test(string)) return applyEdit(at, at, string, at + 1);
   const chars = charsOf(text, block);
   const index = indexIn(chars, at);
   if (isPlain(block) && /[\n*《》[|｜]/.test(string)) {
@@ -544,11 +555,10 @@ function remove(direction) {
   const { line } = block;
   const chars = charsOf(text, block);
   const index = indexIn(chars, start);
-  let [from, to] = direction < 0 ? [index - 1, index] : [index, index + 1];
+  const [from, to] = direction < 0 ? [index - 1, index] : [index, index + 1];
   if (from >= 0 && to <= chars.length) {
-    while (from > 0 && direction < 0 && JOINED.test(chars[from].c)) from--;
-    while (to < chars.length && direction > 0 && JOINED.test(chars[to].c)) to++;
-    return rewrite(block, [...chars.slice(0, from), ...chars.slice(to)], from);
+    past.typed = true;
+    return rewrite(block, [...chars.slice(0, edgeFrom(chars, from, -1)), ...chars.slice(edgeFrom(chars, to, 1))], edgeFrom(chars, from, -1));
   }
   if (!isPlain(block)) return;
   if (direction < 0 && line.prefix) return applyEdit(line.from, block.from, '', line.from);
@@ -841,10 +851,9 @@ function step(direction, extend) {
   if (start !== end && !extend) return select(direction < 0 ? start : end);
   const block = blockAt(text, focus);
   const chars = block ? charsOf(text, block) : [];
-  let index = indexIn(chars, focus) + direction;
+  const index = indexIn(chars, focus) + direction;
   if (block && index >= 0 && index <= chars.length) {
-    while (index > 0 && index < chars.length && JOINED.test(chars[index].c)) index += direction;
-    const at = placeIn(text, block, chars, index);
+    const at = placeIn(text, block, chars, edgeFrom(chars, index, direction));
     return select(extend ? anchor : at, at);
   }
   // 段落の端では、紙面で隣にある段落に移る。
@@ -1176,20 +1185,24 @@ function unfinishedAt() {
 // ---- 取り消し。「文章」の欄と紙面で同じ履歴を使う。
 
 const HISTORY = 200;
-const past = { texts: [], now: -1, time: 0, kind: null, during: null, replacing: false };
+const past = { texts: [], now: -1, time: 0, kind: null, during: null, replacing: false, typed: false };
 
 /** 続けて打った文字は、まとめて一回で取り消す。 */
 function keepHistory() {
   const text = $('text').value;
   const { texts, now } = past;
-  if (text === texts[now]) return;
+  if (text === texts[now]) {
+    past.typed = false;
+    return;
+  }
   const { from, to, grown } = difference(texts[now] ?? '', text);
   const line = text.slice(from, to + grown).includes('\n');
-  const kind = Math.abs(grown) > 4 || line ? null : grown < 0 ? 'remove' : 'add';
+  // 書式を変えるなどの操作は、打った文字とまとめない。
+  const kind = !past.typed || Math.abs(grown) > 4 || line ? null : grown < 0 ? 'remove' : 'add';
   const joins = now > 0 && now === texts.length - 1 && (past.replacing || (composing ? composing === past.during : kind && kind === past.kind && Date.now() - past.time < 1000));
   texts.splice(joins ? now : now + 1, Infinity, text);
   if (texts.length > HISTORY) texts.shift();
-  Object.assign(past, { now: texts.length - 1, time: Date.now(), kind, during: composing, replacing: false });
+  Object.assign(past, { now: texts.length - 1, time: Date.now(), kind, during: composing, replacing: false, typed: false });
 }
 
 function travel(step) {

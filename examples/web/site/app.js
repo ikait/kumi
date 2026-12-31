@@ -178,11 +178,14 @@ function insertLines(lines) {
   replaceText(at, at, `${at ? '\n' : ''}${lines}`);
 }
 
+let replacing = false;
 function replaceText(start, end, added) {
   const { text } = form.elements;
   text.focus();
   text.setSelectionRange(start, end);
+  replacing = true;
   if (!document.execCommand('insertText', false, added)) text.setRangeText(added, start, end, 'end');
+  replacing = false;
   changed(0);
 }
 
@@ -593,7 +596,10 @@ function changed(delay) {
 }
 
 form.addEventListener('submit', (event) => event.preventDefault());
-form.addEventListener('input', (event) => changed(event.target.name === 'text' ? 150 : 60));
+form.addEventListener('input', (event) => {
+  past.typed = event.target.name === 'text' && !replacing;
+  changed(event.target.name === 'text' ? 150 : 60);
+});
 
 const samples = {};
 async function choose(name) {
