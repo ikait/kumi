@@ -200,7 +200,7 @@ function followText() {
   const { from, to, grown } = difference(located, text);
   const starts = (at) => (at >= to ? at + grown : Math.min(at, from));
   const ends = (at) => (at <= from ? at : at >= to ? at + grown : from);
-  for (const spot of spots) [spot.start, spot.end] = [starts(spot.start), ends(spot.end)];
+  for (const spot of rows.flatMap(({ spots }) => spots)) [spot.start, spot.end] = [starts(spot.start), ends(spot.end)];
   for (const { frames } of sheet.pages) for (const frame of frames) [frame[0], frame[1]] = [starts(frame[0]), ends(frame[1])];
   located = text;
 }
@@ -227,14 +227,16 @@ function readSpots() {
       list.push({ start, end, page: index, along, length, across, size });
     }
     list.sort((a, b) => a.start - b.start);
+    // 次のページで繰り返す表の見出しは、押せるように行には加え、カーソルの場所を引く並びには入れない。
+    const shown = spots.at(-1)?.start ?? -1;
     for (const spot of list) {
       const row = rows.at(-1);
       const last = row?.spots.at(-1);
-      if (last && last.page === index && Math.abs(last.across - spot.across) < spot.size * 0.6 && spot.along > last.along - 1 && !apart(last.end, spot.start, located)) row.spots.push(spot);
-      else rows.push({ page: index, across: spot.across, size: spot.size, spots: [spot] });
+      if (last && last.page === index && Math.abs(last.across - spot.across) < spot.size * 0.6 && spot.along > last.along - 1 && row.repeated === spot.start <= shown && !apart(last.end, spot.start, located)) row.spots.push(spot);
+      else rows.push({ page: index, across: spot.across, size: spot.size, repeated: spot.start <= shown, spots: [spot] });
       spot.row = rows.length - 1;
     }
-    for (const spot of list) spots.push(spot);
+    for (const spot of list) if (spot.start > shown) spots.push(spot);
   });
   followText();
 }
@@ -443,7 +445,8 @@ function styleAt(text, at, chars, index) {
   const outside = before && /\*\*|\}|》》/.test(text.slice(before.end, at));
   const near = outside ? {} : before ?? after ?? {};
   const style = Object.fromEntries(STYLES.map((name) => [name, near[name]]));
-  if (before?.ruby && before.ruby === after?.ruby) style.ruby = before.ruby;
+  // 一つのルビの中では書式を分けられない。
+  if (before?.ruby && before.ruby === after?.ruby) return { ...style, ruby: before.ruby };
   return { ...style, ...pending };
 }
 
@@ -582,7 +585,9 @@ function setStyle(style) {
   let at = first.block.from;
   const sizes = [];
   for (const { block, chars, range } of parts) {
-    const changedChars = chars.map((char, i) => (i >= range[0] && i < range[1] ? { ...char, ...style } : char));
+    // ルビの親文字の一部を選んだときは、読みが分かれないよう、親文字の全体を変える。
+    const rubies = new Set(chars.slice(...range).map(({ ruby }) => ruby).filter(Boolean));
+    const changedChars = chars.map((char, i) => ((i >= range[0] && i < range[1]) || rubies.has(char.ruby) ? { ...char, ...style } : char));
     const written = writeInline(changedChars, block.line.kind === 'table').text;
     out += text.slice(at, block.from);
     sizes.push({ from: first.block.from + out.length, written });
@@ -816,7 +821,7 @@ function changeRow(direction, extend) {
   const ahead = (row) => (row.across - found.spot.across) * direction * (sheet.vertical ? -1 : 1);
   let best = null;
   for (const row of rows) {
-    if (row.page !== found.spot.page || ahead(row) < row.size * 0.6) continue;
+    if (row.repeated || row.page !== found.spot.page || ahead(row) < row.size * 0.6) continue;
     // 横に並ぶ段やセルでは、今の位置を含むほうを選ぶ。
     const offset = along - row.spots[0].along;
     const distance = ahead(row) + (offset < 0 ? -offset * 0.1 : offset * 0.001);
@@ -824,7 +829,7 @@ function changeRow(direction, extend) {
   }
   // 段やページの端では、原稿の順で次の行に移る。
   const others = direction > 0 ? rows.slice(found.spot.row + 1) : rows.slice(0, found.spot.row).reverse();
-  const row = best?.row ?? others.find(({ page, across, size }) => page !== found.spot.page || Math.abs(across - found.spot.across) > size * 0.6);
+  const row = best?.row ?? others.find(({ repeated, page, across, size }) => !repeated && (page !== found.spot.page || Math.abs(across - found.spot.across) > size * 0.6));
   if (!row) return;
   const { at, leansNext: leans } = positionIn(row, along);
   goal = along;

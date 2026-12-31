@@ -407,6 +407,36 @@ test('紙面の上で、段落の種類、太字、色、表を変える', async
   expect(problems).toEqual([]);
 });
 
+test('ルビの一部と、ページをまたぐ表の見出しを、紙面で直す', async ({ page }) => {
+  const problems = await ready(page);
+  await page.click('[data-preset=report]');
+  await page.fill('#text', '東京《とうきょう》へ');
+  await settled(page);
+  await page.mouse.click(...await spotOf(page, '東'));
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.click('#page-bold');
+  await expect(page.locator('#text')).toHaveValue('**東京《とうきょう》**へ');
+
+  await page.fill('#text', `| 品名 | 数 |\n|---|--:|\n${Array.from({ length: 80 }, (_, i) => `| 品${i} | ${i} |`).join('\n')}`);
+  await settled(page);
+  expect(await page.locator('.page').count()).toBeGreaterThan(1);
+  await page.mouse.click(...await spotOf(page, '品3 '));
+  await expect(page.locator('.caret')).toHaveCount(1);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.type('あ');
+  expect(await around(page)).toBe('| あ〔〕品4 | 4 |');
+  // 次のページの最初の行から上に動くと、繰り返した見出しを飛ばして前のページに移る。
+  await settled(page);
+  const first = await page.evaluate(() => {
+    const row = rows.find((row) => row.page === 1 && !row.repeated);
+    select(row.spots[0].start);
+    return Number($('text').value.slice(row.spots[0].start).match(/\d+/)[0]);
+  });
+  await page.keyboard.press('ArrowUp');
+  expect(await around(page)).toContain(`品${first - 1} |`);
+  expect(problems).toEqual([]);
+});
+
 test('紙面の画像を選び、端を動かして大きさを変える', async ({ page }) => {
   const problems = await ready(page);
   for (const preset of ['report', 'booklet']) {
