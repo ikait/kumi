@@ -95,6 +95,9 @@ struct Choice {
     density: f32,
 }
 
+/// 行によって長さが違う段落で、一つの位置に残す組み方の数。
+const MOST_CHOICES: usize = 16;
+
 impl LineBreaker {
     pub fn break_run(&self, run: &ShapedRun, constraints: LineConstraints) -> Vec<LineLayout> {
         self.break_run_with_rules(run, constraints, &LineBreakRules::none())
@@ -176,17 +179,29 @@ impl LineBreaker {
         // 行によって長さが違う段落では、同じ位置でも何行目かによって続きが変わる。
         // 長さが同じになった後の行は、番号を区別しない。
         let kinds = spacing.kinds();
-        let slot = |at: usize, line: usize| at * kinds + line.min(kinds - 1);
-        // その位置までを組んだときの最も見やすい組み方。
-        let mut best: Vec<Option<Choice>> = vec![None; (count + 1) * kinds];
+        // その位置までを組んだときの最も見やすい組み方を、次の行の番号ごとに持つ。
+        // 長い段落でも場所を取りすぎないよう、組めた番号だけを残す。
+        let mut best: Vec<Vec<(usize, Choice)>> = vec![vec![]; count + 1];
+        let improve = |choices: &mut Vec<(usize, Choice)>, choice: Choice| {
+            let next = (choice.line + 1).min(kinds - 1);
+            match choices.iter_mut().find(|(line, _)| *line == next) {
+                Some((_, least)) if choice.cost < least.cost => *least = choice,
+                Some(_) => {}
+                None => choices.push((next, choice)),
+            }
+        };
         let mut allowed: Vec<Option<bool>> = vec![None; count];
-        best[0] = Some(Choice::default());
+        best[0].push((0, Choice::default()));
         let mut reaches = vec![0; kinds];
         for start in 0..count {
-            for line in 0..kinds {
-                let Some(before) = best[slot(start, line)] else {
-                    continue;
-                };
+            // ここより前からの組み方はすべて調べたので、見やすいものだけを残す。
+            if best[start].len() > MOST_CHOICES {
+                best[start].sort_by(|a, b| a.1.cost.total_cmp(&b.1.cost));
+                best[start].truncate(MOST_CHOICES);
+                best[start].shrink_to_fit();
+            }
+            for index in 0..best[start].len() {
+                let (line, before) = best[start][index];
                 // 入らなくなる位置は、行の先頭より前には戻らない。
                 let reach = &mut reaches[line];
                 *reach = (*reach).max(start + 1);
@@ -214,15 +229,15 @@ impl LineBreaker {
                         (fit.density - before.density).powi(2) * CONTRAST_COST
                     };
                     let cost = before.cost + fit.cost + contrast + LINE_COST;
-                    let next = &mut best[slot(end, line + 1)];
-                    if next.is_none_or(|least| cost < least.cost) {
-                        *next = Some(Choice {
+                    improve(
+                        &mut best[end],
+                        Choice {
                             cost,
                             start,
                             line,
                             density: fit.density,
-                        });
-                    }
+                        },
+                    );
                 }
                 if !found {
                     // 一行に収まらない語やルビは、行ごとに決めるときと同じ位置で分ける。
@@ -236,25 +251,26 @@ impl LineBreaker {
                         choose(start, end)
                     };
                     let cost = before.cost + OVERFLOW_COST;
-                    let next = &mut best[slot(end, line + 1)];
-                    if next.is_none_or(|least| cost < least.cost) {
-                        *next = Some(Choice {
+                    improve(
+                        &mut best[end],
+                        Choice {
                             cost,
                             start,
                             line,
                             density: 0.,
-                        });
-                    }
+                        },
+                    );
                 }
             }
         }
         let mut lines = Vec::new();
-        let last = (0..kinds)
-            .filter_map(|line| Some((line, best[slot(count, line)]?.cost)))
-            .min_by(|a, b| a.1.total_cmp(&b.1));
+        let last = best[count]
+            .iter()
+            .min_by(|a, b| a.1.cost.total_cmp(&b.1.cost));
         let (mut end, mut line) = (count, last.map_or(0, |last| last.0));
         while end > 0 {
-            let Some(choice) = best[slot(end, line)] else {
+            let found = best[end].iter().find(|(number, _)| *number == line);
+            let Some((_, choice)) = found else {
                 break;
             };
             let start = choice.start;

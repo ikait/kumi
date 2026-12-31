@@ -412,6 +412,28 @@ fn list_markers_stay_with_the_first_line() {
     }
 }
 
+/// 長い段落の途中に枠があっても、文字数と行数の積に比例する場所は取らない。
+#[test]
+fn long_paragraphs_flow_around_a_late_frame() {
+    let text = "夜間開館は、来月から始まります。「声」を集めて、時間を決めました。".repeat(600);
+    let mut frames = vec![vec![]; 61];
+    frames[60].push(frame(false, (PAGE.0 / 2., PAGE.0), (0., LINE * 4.)));
+    let pages = compose(&format!("<p>{text}</p>"), false, &frames);
+    let runs = runs(&pages, false);
+    let joined: String = runs
+        .iter()
+        .flatten()
+        .map(|(_, text)| text.as_str())
+        .collect();
+    assert_eq!(joined, text);
+    assert!(runs[60].len() > 4);
+    for (rect, text) in &runs[60] {
+        // 行末の約物の後ろ半分は空きなので、枠にかかってよい。
+        let ink = Rect::new(rect.origin.x, rect.origin.y, rect.size.width - EM / 2., EM);
+        assert!(!overlaps(&ink, &frames[60][0]), "{text} {rect:?}");
+    }
+}
+
 /// 全体をふさいだページは、原文の位置から探すページにしない。
 #[test]
 fn searching_skips_blank_pages() {
