@@ -658,7 +658,7 @@ test('書体と色を加え、ひな形として保存し、ほかの文章に�
 });
 
 test('ひな形を使うと、定型の用紙も、保存したときの設定に戻る', async ({ page }) => {
-  await ready(page);
+  const problems = await ready(page);
   await page.click('#template-tools summary');
   for (const preset of ['booklet', 'report']) {
     await page.click(`[data-preset=${preset}]`);
@@ -679,11 +679,14 @@ test('ひな形を使うと、定型の用紙も、保存したときの設定�
     await expect(page.locator('#save')).toBeEnabled();
   }
   // 選択肢にない値は使わず、今の設定を残す。
-  const broken = { format: 'pine-template', version: 1, name: '壊れた', settings: { paper: 'A0', direction: '斜め', columns: 9, fontSize: '大', runningHead: 1, colors: [null, { name: '[', value: '#000000' }] } };
+  const broken = { format: 'pine-template', version: 1, name: 5, settings: { paper: 'A0', direction: '斜め', columns: 9, fontSize: '大', runningHead: 1, colors: [null, 1, { name: 2, value: '#000000' }, { name: '[', value: '#000000' }, { name: '色', value: 3 }] } };
   const before = await page.evaluate(() => readForm());
   await page.setInputFiles('#template-file', { name: '壊れた.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(broken)) });
   await settled(page);
+  await page.getByRole('button', { name: 'ひな形 を使う' }).click();
+  await settled(page);
   expect(await page.evaluate(() => readForm())).toEqual(before);
+  expect(problems).toEqual([]);
 });
 
 test('使えない設定は理由を示し、直すと元に戻る', async ({ page }) => {

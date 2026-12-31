@@ -303,7 +303,7 @@ function valuesOf(settings) {
     values[name] = NUMBERS.includes(name) ? `${value}` : value;
   }
   if (Array.isArray(settings.colors)) {
-    values.colors = settings.colors.filter((color, index, all) => COLOR_NAME.test(color?.name) && HEX.test(color.value) && all.findIndex((other) => other?.name === color.name) === index).slice(0, COLOR_LIMIT);
+    values.colors = settings.colors.filter((color, index, all) => typeof color?.name === 'string' && COLOR_NAME.test(color.name) && typeof color.value === 'string' && HEX.test(color.value) && all.findIndex((other) => other?.name === color.name) === index).slice(0, COLOR_LIMIT);
   }
   return values;
 }
@@ -344,7 +344,7 @@ async function openTemplate(file) {
   if (template?.format !== 'pine-template' || template.version !== 1 || typeof template.settings !== 'object' || !template.settings) {
     return showWarning(`「${file.name}」は、ひな形のファイルではありません。`);
   }
-  const base = TEMPLATE_NAME.test(template.name ?? '') ? template.name : 'ひな形';
+  const base = typeof template.name === 'string' && TEMPLATE_NAME.test(template.name) ? template.name : 'ひな形';
   let name = base;
   for (let i = 2; templates.some((other) => other.name === name); i++) name = `${base.slice(0, 55)}-${i}`;
   templates.push(makeTemplate(name, template.settings));
