@@ -138,6 +138,20 @@ test('表と画像を入れる', async () => {
   assert.deepEqual(readdirSync(join(folder, `${name}.images`)), [image]);
 });
 
+test('表の列の幅を決め、セルをつなぎ、つなげないセルを知らせる', async () => {
+  // 説明にある例が、そのまま使えることも確かめる。
+  const { notation } = await value('list_templates', {});
+  const [example] = notation.match(/「\| 区分 .+?「\|---.+?」/);
+  const header = [...example.matchAll(/「(.+?)」/g)].map(([, row]) => row).join('\n').replace('|---|', '|--- 40%|');
+  const kinds = async (name, text) => (await value('create_document', { name, template: 'report', text })).issues.map(({ kind }) => kind).filter((kind) => kind !== 'short_last_page');
+  assert.deepEqual(await kinds('結合', `${header}\n| 本館 | 3,210 | 3,480 |\n| ^ | 記号 | \\< |`), []);
+  const { path } = await value('export_pdf', { name: '結合' });
+  const text = execFileSync('pdftotext', ['-layout', path, '-']).toString();
+  assert.match(text, /記号 +</);
+  assert.doesNotMatch(text, /\^|%|---/);
+  assert.deepEqual(await kinds('つなげない', '| 品 | 数 |\n|---|--:|\n| ^ | 1 |'), ['broken_merge']);
+});
+
 test('表紙、目次、柱を付ける', async () => {
   const name = '年次報告';
   const text = `# 年次報告\n## 概要\n${'本文です。\n'.repeat(60)}### 数字\n本文。\n## 課題\n本文。\n===\n## 付録\n本文。`;

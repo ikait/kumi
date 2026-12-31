@@ -293,6 +293,121 @@ fn tables_keep_every_cell_and_repeat_the_heading_row() {
     }
 }
 
+/// 表の縦の境と、線の始まりと終わり（表の幅に対する割合）を調べる。横書きだけに使う。
+fn edges(text: &str, changes: Value) -> (Vec<f32>, f32) {
+    let mut changes = changes;
+    changes["vertical"] = json!(false);
+    changes["spots"] = json!(true);
+    let composed = pages_with(text, changes);
+    let table = &composed.pages[0].tables[0];
+    let share = |edge: &f32| (edge / table.full * 100.).round();
+    (table.edges.iter().map(share).collect(), table.full)
+}
+
+#[test]
+fn columns_take_the_written_widths() {
+    let table = |rule: &str| format!("| 項目 | 内容 | 数 |\n|{rule}|\n| あ | い | う |");
+    let shares = |rule: &str| edges(&table(rule), json!({})).0;
+    assert_eq!(shares("--- 20%|--- 50%|--: 30%"), [0., 20., 70., 100.]);
+    // 合計が 100% に満たなければ、表も狭くする。
+    assert_eq!(shares("--- 10%|--- 20%|--- 20%"), [0., 10., 30., 50.]);
+    // 指定がない列は、残りを分ける。
+    let found = shares("---|---|--- 40%");
+    assert_eq!((found[2], found[3]), (60., 100.));
+    // 大きすぎる指定は縮め、ほかの列の場所を残す。
+    let found = shares("--- 90%|--- 90%|---");
+    assert!(found[3] == 100. && found[2] > 90. && found[1] == found[2] / 2.);
+    let narrow = |rule: &str| {
+        let text = format!("|項目|内容|\n|{rule}|\n|international|い|");
+        pages_with(&text, json!({ "vertical": false })).pages[0].narrow_table
+    };
+    assert!(narrow("--- 10%|---") && !narrow("---|---"));
+}
+
+#[test]
+fn joined_cells_share_their_place() {
+    let text = "|年度|来館者|<|\n|^|本館|分館|\n|---|--:|--:|\n|甲|1|2|\n|^|3|4|\n|乙|<|5|";
+    for vertical in [false, true] {
+        for filled in [false, true] {
+            let composed = pages_with(
+                text,
+                json!({ "vertical": vertical, "spots": true, "filledHeader": filled }),
+            );
+            let page = &composed.pages[0];
+            assert!(!page.broken_table);
+            // 行の向きと、行の進む向きの位置。
+            let at = |text: &str| {
+                let glyph = page.glyphs.iter().find(|glyph| glyph.text == text).unwrap();
+                match vertical {
+                    true => (glyph.y, -glyph.x),
+                    false => (glyph.x, glyph.y),
+                }
+            };
+            let table = &page.tables[0];
+            let begin = if vertical {
+                table.rect[1]
+            } else {
+                table.rect[0]
+            };
+            // まとめた見出しは二つの列の中央に、行をまたぐ見出しは二つの行の中央に置く。
+            let middle = begin + (table.edges[1] + table.edges[3]) / 2.;
+            assert!((at("館").0 - middle).abs() < 25., "{:?} {middle}", at("館"));
+            assert!(at("来").1 < at("年").1 && at("年").1 < at("本").1);
+            assert!((at("甲").1 - at("1").1).abs() < 6. && at("甲").1 < at("3").1);
+            // 行の間の線は、つながったセルの中に引かない。
+            let length = |rect: &[f32; 4]| if vertical { rect[3] } else { rect[2] };
+            let whole = length(&table.rect);
+            let thin = page
+                .rules
+                .iter()
+                .filter(|(rect, _)| rect[2].min(rect[3]) < 1.);
+            let short = thin.filter(|(rect, _)| length(rect) < whole - 1.).count();
+            assert_eq!(short, 2);
+        }
+    }
+    let broken = pages_with("|A|B|\n|---|---|\n|^|C|", json!({}));
+    assert!(broken.pages[0].broken_table);
+}
+
+/// 長く続く結合は途中で分け、次のページにも同じ文章を置く。
+#[test]
+fn long_joined_cells_continue_on_the_next_page() {
+    let rows = |name: &str, count: usize| -> String {
+        let row = |i: usize| format!("|{}|値{i:03}|\n", if i == 0 { name } else { "^" });
+        (0..count).map(row).collect()
+    };
+    for vertical in [true, false] {
+        let text = format!(
+            "|区分|内容|\n|---|---|\n{}{}",
+            rows("甲の組", 70),
+            rows("乙の組", 3)
+        );
+        let pages = pages(&text, json!({ "vertical": vertical })).unwrap();
+        assert!(pages.len() > 1);
+        for page in &pages {
+            assert_eq!(page.matches("区分").count(), 1);
+        }
+        for page in &pages[..pages.len() - 1] {
+            assert_eq!(page.matches("甲の組").count(), 1, "{page}");
+        }
+        let all = pages.concat();
+        assert_eq!(
+            (all.matches("値").count(), all.matches("乙の組").count()),
+            (73, 1)
+        );
+    }
+    // 短い結合は、ページの境目で分けない。
+    for lines in 0..12 {
+        let text = "文。\n".repeat(lines * 2) + &rows("短い組", 4).repeat(12);
+        let pages = pages(&text, json!({ "vertical": false })).unwrap();
+        let all = pages.concat();
+        assert_eq!(all.matches("短い組").count(), 12);
+        for page in &pages {
+            assert_eq!(page.matches("値").count() % 4, 0);
+        }
+    }
+}
+
 #[test]
 fn a_small_table_stays_on_one_page() {
     for lines in 0..40 {

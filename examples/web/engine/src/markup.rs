@@ -276,10 +276,25 @@ pub enum Align {
 /// 表。セルの中身は、段落の中に置ける XHTML。
 #[derive(Debug, Default, PartialEq)]
 pub struct Table {
-    pub header: Option<Vec<Text>>,
-    pub rows: Vec<Vec<Text>>,
+    /// 次のページでも繰り返す見出しの行。
+    pub header: Vec<Vec<Spanned>>,
+    pub rows: Vec<Vec<Spanned>>,
     /// 列ごとのそろえ方。列の数と同じ長さ。
     pub align: Vec<Align>,
+    /// 列ごとの、表の幅に対する割合。指定がない列は、内容に合わせて決める。
+    pub widths: Vec<Option<f32>>,
+    /// 結合の記号のうち、つなぐ相手がないか、長方形にならないものがある。
+    pub broken: bool,
+    /// 原稿の中の始まり。
+    pub start: u32,
+}
+
+/// 表のセルと、結合して占める行と列の数。ほかのセルに含まれる場所では、どちらも 0 とする。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spanned {
+    pub text: Text,
+    pub rows: usize,
+    pub columns: usize,
 }
 
 /// 紙面に置く画像。
@@ -517,6 +532,14 @@ struct Cell {
     origin: Vec<Place>,
     /// 文字がないときに、カーソルを置く位置。
     at: u32,
+    joins: Option<Joins>,
+}
+
+/// 左か上のセルとの結合。
+#[derive(Clone, Copy, PartialEq)]
+enum Joins {
+    Left,
+    Up,
 }
 
 impl Cell {
@@ -555,8 +578,12 @@ fn table_cells(line: &str, start: usize) -> Option<Vec<Cell>> {
         let mut chars = content.char_indices().peekable();
         while let Some((at, mut c)) = chars.next() {
             let mut length = c.len_utf8();
-            if c == '\\' && chars.next_if(|next| next.1 == '|').is_some() {
-                (c, length) = ('|', 2);
+            let marker = matches!(content, "\\<" | "\\^");
+            if let Some((_, next)) = (c == '\\')
+                .then(|| chars.next_if(|next| marker || next.1 == '|'))
+                .flatten()
+            {
+                (c, length) = (next, 2);
             }
             let place = ((first + at) as u32, (first + at + length) as u32);
             text.push(c);
@@ -566,29 +593,114 @@ fn table_cells(line: &str, start: usize) -> Option<Vec<Cell>> {
             text,
             origin,
             at: at as u32,
+            joins: match content {
+                "<" => Some(Joins::Left),
+                "^" => Some(Joins::Up),
+                _ => None,
+            },
         });
         from = end + 1;
     }
     Some(cells)
 }
 
-/// 見出しの行とそろえ方を示す、`|---|:--:|--:|` のような行を読む。
-fn alignment(cells: &[Cell]) -> Option<Vec<Align>> {
-    cells
-        .iter()
-        .map(|cell| {
-            let cell = cell.text.as_str();
-            let line = cell.trim_matches(':');
-            if line.is_empty() || line.bytes().any(|b| b != b'-') {
-                return None;
+/// 先頭の「:」と「-」の並び。
+fn mark(cell: &str) -> &str {
+    &cell[..cell.find(|c| !matches!(c, ':' | '-')).unwrap_or(cell.len())]
+}
+
+/// 見出しとの境で、そろえ方と幅を示す `|---|:--:|--: 30%|` のような行を読む。
+fn alignment(cells: &[Cell]) -> Option<Vec<(Align, Option<f32>)>> {
+    let read = |cell: &Cell| {
+        let cell = cell.text.as_str();
+        let mark = mark(cell);
+        let width = &cell[mark.len()..];
+        let line = mark.trim_matches(':');
+        if line.is_empty() || line.contains(':') {
+            return None;
+        }
+        let width = match width.trim() {
+            "" => None,
+            width => {
+                let share: f32 = width.strip_suffix(['%', '％'])?.trim_end().parse().ok()?;
+                Some((0. ..=100.).contains(&share).then_some(share / 100.)?)
             }
-            Some(match (cell.starts_with(':'), cell.ends_with(':')) {
-                (true, true) => Align::Center,
-                (false, true) => Align::End,
-                _ => Align::Start,
-            })
-        })
-        .collect()
+        };
+        let align = match (mark.starts_with(':'), mark.ends_with(':')) {
+            (true, true) => Align::Center,
+            (false, true) => Align::End,
+            _ => Align::Start,
+        };
+        Some((align, width.filter(|width| *width > 0.)))
+    };
+    cells.iter().map(read).collect()
+}
+
+/// 見出しとの境になる行の番号。境が最初の行にあれば、見出しのない表とする。
+/// 二行目のほかでは、表の中身の「-」と読み違えないよう、どのセルにも `---` か `--:` のような三文字以上が要る。
+fn rule_row(lines: &[Vec<Cell>]) -> Option<usize> {
+    let rule = |(index, cells): (usize, &Vec<Cell>)| {
+        alignment(cells).is_some()
+            && (index == 1 || cells.iter().all(|cell| mark(&cell.text).len() > 2))
+            && lines.len() > 1
+    };
+    lines.iter().enumerate().position(rule)
+}
+
+/// 結合の記号を読み、セルが占める行と列の数を決める。長方形にならない結合では、記号を文字のまま残す。
+fn spans(lines: &[Vec<Cell>], columns: usize, notation: Notation) -> (Vec<Vec<Spanned>>, bool) {
+    let joins = |row: usize, column: usize| lines[row].get(column).and_then(|cell| cell.joins);
+    let mut owners: Vec<Vec<(usize, usize)>> = vec![];
+    for row in 0..lines.len() {
+        owners.push(vec![]);
+        for column in 0..columns {
+            let owner = match joins(row, column) {
+                Some(Joins::Left) if column > 0 => owners[row][column - 1],
+                Some(Joins::Up) if row > 0 => owners[row - 1][column],
+                _ => (row, column),
+            };
+            owners[row].push(owner);
+        }
+    }
+    let places = || (0..lines.len()).flat_map(|row| (0..columns).map(move |column| (row, column)));
+    // 結合した範囲の、右下のセルと、含むセルの数。
+    let mut areas = std::collections::HashMap::new();
+    for (row, column) in places() {
+        let area = areas.entry(owners[row][column]).or_insert((row, column, 0));
+        *area = (area.0.max(row), area.1.max(column), area.2 + 1);
+    }
+    let whole = |owner: (usize, usize)| {
+        let (bottom, right, count) = areas[&owner];
+        (bottom + 1).saturating_sub(owner.0) * (right + 1).saturating_sub(owner.1) == count
+    };
+    let mut broken = false;
+    let mut rows: Vec<Vec<Spanned>> = vec![];
+    for (row, column) in places() {
+        if column == 0 {
+            rows.push(vec![]);
+        }
+        let owner = owners[row][column];
+        let whole = whole(owner);
+        let own = owner == (row, column);
+        broken |= joins(row, column).is_some() && (own || !whole);
+        let (bottom, right, _) = areas[&owner];
+        let (rows_count, columns_count) = match (own, whole) {
+            (true, true) => (bottom + 1 - row, right + 1 - column),
+            (false, true) => (0, 0),
+            _ => (1, 1),
+        };
+        let text = match lines[row].get(column) {
+            _ if rows_count == 0 => Text::default(),
+            Some(cell) => cell.xhtml(notation),
+            None => Text::from("　"),
+        };
+        rows[row].push(Spanned {
+            text,
+            rows: rows_count,
+            columns: columns_count,
+        });
+    }
+    (rows, broken)
 }
 
 /// `![説明](画像の名前){width=60%}` だけでできた行を読む。並べて書くと、横に並べる。
@@ -672,22 +784,25 @@ fn chart(
     Chart::new(kind, out.text, name, width, rows, ruled, place)
 }
 
-fn table(mut lines: Vec<Vec<Cell>>, notation: Notation) -> Table {
-    let mut table = Table::default();
+fn table(mut lines: Vec<Vec<Cell>>, start: u32, notation: Notation) -> Table {
     let columns = lines.iter().map(Vec::len).max().unwrap_or(0);
-    let row = |cells: &[Cell]| {
-        let mut row: Vec<_> = cells.iter().map(|cell| cell.xhtml(notation)).collect();
-        row.resize(columns, Text::from("　"));
-        row
-    };
-    if let Some(align) = lines.get(1).and_then(|cells| alignment(cells)) {
-        table.align = align;
-        table.header = Some(row(&lines[0]));
-        lines.drain(..2);
+    let place = rule_row(&lines);
+    let count = place.unwrap_or(0);
+    let rule = place.and_then(|place| alignment(&lines.remove(place)));
+    let mut rule = rule.unwrap_or_default();
+    rule.resize(columns, Default::default());
+    let (align, widths) = rule.into_iter().unzip();
+    let body = lines.split_off(count);
+    let (header, broken) = spans(&lines, columns, notation);
+    let (rows, broken_rows) = spans(&body, columns, notation);
+    Table {
+        header,
+        rows,
+        align,
+        widths,
+        broken: broken || broken_rows,
+        start,
     }
-    table.align.resize(columns, Align::Start);
-    table.rows = lines.iter().map(|cells| row(cells)).collect();
-    table
 }
 
 /// 箇条書きの項目。`body` の中では `ITEM` で始まる段落になる。
@@ -1222,7 +1337,8 @@ impl Story<'_> {
                     lines.next();
                 }
                 body.push_str(&inset_mark(insets.len()));
-                insets.push(Inset::Table(table(rows, notation)));
+                let start = offset(text, line) as u32;
+                insets.push(Inset::Table(table(rows, start, notation)));
                 continue;
             }
             // 続く行が表でなければ、書いた文字のまま段落にする。
@@ -1486,24 +1602,83 @@ mod tests {
             doc.body,
             format!("<p>前</p>{}{}<p>後|</p>", inset_mark(0), inset_mark(1))
         );
-        let row = |cells: [&str; 3]| cells.map(Text::from).to_vec();
+        let cell = |text: &str| Spanned {
+            text: text.into(),
+            rows: 1,
+            columns: 1,
+        };
+        let row = |cells: [&str; 3]| cells.map(cell).to_vec();
         assert_eq!(
             doc.insets[0],
             Inset::Table(Table {
-                header: Some(row(["<ruby>品<rt>しな</rt></ruby>", "数", "　"])),
+                header: vec![row(["<ruby>品<rt>しな</rt></ruby>", "数", "　"])],
                 rows: vec![
                     row(["a|b", "<span data-kumi-tcy=\"true\">12</span>", "余り"]),
                     row(["&lt;", "　", "　"]),
                 ],
                 align: vec![Align::Start, Align::End, Align::Start],
+                widths: vec![None; 3],
+                // 左にセルがない「<」は、文字として残す。
+                broken: true,
+                start: 4,
             })
         );
         let plain = Table {
-            header: None,
-            rows: vec![vec!["一".into()]],
+            rows: vec![vec![cell("一")]],
             align: vec![Align::Start],
+            widths: vec![None],
+            start: 70,
+            ..Table::default()
         };
         assert_eq!(doc.insets[1], Inset::Table(plain));
+    }
+
+    /// 占める行と列の数を添えて、含まれる場所を除いたセルを並べる。
+    fn joined(source: &str) -> (Table, Vec<String>) {
+        let Some(Inset::Table(table)) = parse(source, false, true, 30.).insets.pop() else {
+            panic!("表がない");
+        };
+        let cells = table.header.iter().chain(&table.rows).flatten();
+        let cells = cells.filter(|cell| cell.rows > 0);
+        let cells = cells
+            .map(|cell| format!("{}{}{}", cell.text.html, cell.rows, cell.columns))
+            .collect();
+        (table, cells)
+    }
+
+    #[test]
+    fn marks_join_cells() {
+        let (table, cells) = joined(
+            "|年|売上|<|\n|^|上|下|\n|---|--: 30%|:---:12.5％|\n|甲|あ|\\<|\n|^|い|\\^|\n|広|<|う|\n|^|<|え|",
+        );
+        assert_eq!((table.header.len(), table.rows.len()), (2, 4));
+        assert_eq!(table.widths, [None, Some(0.3), Some(0.125)]);
+        assert!(!table.broken);
+        assert_eq!(
+            cells,
+            [
+                "年21", "売上12", "上11", "下11", "甲21", "あ11", "&lt;11", "い11", "^11", "広22",
+                "う11", "え11"
+            ]
+        );
+        // 見出しと本文はつながない。長方形にならない結合もしない。
+        let (table, cells) = joined("|A|B|\n|---|---|\n|^|<|\n|C|^|");
+        assert!(table.broken);
+        assert_eq!(cells, ["A11", "B11", "^11", "&lt;11", "C11", "^11"]);
+        // 最初の行に置いた境は、見出しのない表の列を決める。
+        let (table, cells) = joined("|--- 20%|--:|\n|A|<|\n|B|C|");
+        assert!(table.header.is_empty() && cells == ["A12", "B11", "C11"]);
+        assert_eq!((table.widths[0], table.align[1]), (Some(0.2), Align::End));
+        // 中身の「-」は、見出しの境にしない。
+        for source in [
+            "|A|\n|B|\n|-|",
+            "|A|\n|B|\n|--- 0|",
+            "|A|\n|--- 120%|",
+            "|-|\n|A|",
+            "|---|",
+        ] {
+            assert!(joined(source).0.header.is_empty(), "{source}");
+        }
     }
 
     #[test]

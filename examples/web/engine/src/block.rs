@@ -12,8 +12,8 @@ use kumi_core::layout::{LayoutEngine, ViewportSpec};
 use kumi_core::pagination::PaginatedChapter;
 
 use crate::chart::{self, Chart, Drawing, LABEL_SCALE};
-use crate::compose::{cell_stylesheet, Options, PlacedImage, Sheet, BODY};
-use crate::markup::{inset_mark, Align, Inset, Place, Shown, Table, Text};
+use crate::compose::{cell_stylesheet, Options, PlacedImage, Sheet, Tabled, BODY};
+use crate::markup::{inset_mark, Align, Inset, Place, Shown, Spanned, Table, Text};
 use crate::picture::Pictures;
 use crate::place::Origins;
 use crate::text::{Fonts, Role};
@@ -45,7 +45,17 @@ pub(crate) const WIDE: f32 = 100_000.;
 
 /// 縦書きでは行が右から左へ進むので、寸法は「行の向き」と「行の進む向き」で表す。
 struct Row {
-    cells: Vec<Small>,
+    /// 列の番号と、その列から始まるセル。
+    cells: Vec<(usize, Entry)>,
+    extent: f32,
+}
+
+/// 組んだセルと、結合して占める行と列の数。
+struct Entry {
+    content: Small,
+    rows: usize,
+    columns: usize,
+    /// 文章の、行の進む向きの長さ。上下の空きを含む。
     extent: f32,
 }
 
@@ -58,10 +68,14 @@ pub(crate) struct Small {
 struct Grid {
     /// 列の始まりと、最後の列の終わり。
     edges: Vec<f32>,
-    header: Option<Row>,
+    header: Vec<Row>,
     rows: Vec<Row>,
     /// 語を切らずに置ける幅がない。
     narrow: bool,
+    /// つなげられない結合の記号がある。
+    broken: bool,
+    /// 原稿の中の始まり。
+    start: u32,
 }
 
 struct Figure {
@@ -104,6 +118,8 @@ enum Block {
         first: usize,
         end: usize,
         with_header: bool,
+        /// ページの途中ではなく、最初に置く。
+        leads: bool,
     },
     Figure(usize),
     Graph(usize),
@@ -416,6 +432,59 @@ impl Graph {
     }
 }
 
+/// 列の幅。指定がある列を先に決め、残りを、指定がない列で内容に合わせて分ける。
+fn shares(
+    widths: &[Option<f32>],
+    lengths: &[f32],
+    least: &[f32],
+    pad: f32,
+    along: f32,
+) -> Option<Vec<f32>> {
+    let floor = BODY + pad;
+    let open: Vec<_> = (0..widths.len()).filter(|&i| widths[i].is_none()).collect();
+    let fixed: f32 = widths.iter().flatten().sum::<f32>() * along;
+    let free = along - floor * open.len() as f32;
+    // 指定の合計が大きすぎるときは、どの列も置けるように、同じ割合で縮める。
+    let fit = if fixed > free { free / fixed } else { 1. };
+    let mut found: Vec<_> = widths
+        .iter()
+        .map(|width| width.map_or(0., |width| (width * along * fit).max(floor) - pad))
+        .collect();
+    let used: f32 = widths
+        .iter()
+        .zip(&found)
+        .filter(|(width, _)| width.is_some())
+        .map(|(_, width)| width + pad)
+        .sum();
+    // 細い列を広げた分だけ、はみ出すことがある。
+    if used > free + 0.5 {
+        return None;
+    }
+    if !open.is_empty() {
+        let pick = |values: &[f32]| -> Vec<f32> { open.iter().map(|&i| values[i]).collect() };
+        let room = along - used - pad * open.len() as f32;
+        let widths = column_widths(&pick(lengths), &pick(least), room)?;
+        open.iter()
+            .zip(widths)
+            .for_each(|(&i, width)| found[i] = width);
+    }
+    Some(found)
+}
+
+/// 結合したセルが収まるよう、足りない分を、`open` の列で等しく受け持つ。
+fn stretch(values: &mut [f32], open: &[bool], wanted: f32) {
+    let short = wanted - values.iter().sum::<f32>();
+    let every = !open.contains(&true);
+    let count = open.iter().filter(|open| **open || every).count();
+    if short > 0. {
+        for (value, open) in values.iter_mut().zip(open) {
+            if *open || every {
+                *value += short / count as f32;
+            }
+        }
+    }
+}
+
 impl Grid {
     fn new(table: &Table, fonts: &Fonts, options: &Options, along: f32) -> Result<Self, String> {
         let columns = table.align.len();
@@ -431,68 +500,152 @@ impl Grid {
             small(fonts, options, cell, role, color, align, along)
         };
         // 見出しだけの表は、見出しを本文の行として扱う。
-        let (header, rows) = match &table.header {
-            Some(header) if table.rows.is_empty() => (None, std::slice::from_ref(header)),
-            header => (header.as_ref(), table.rows.as_slice()),
+        let (header, rows) = match table.rows.is_empty() {
+            true => (table.rows.as_slice(), table.header.as_slice()),
+            false => (table.header.as_slice(), table.rows.as_slice()),
         };
+        let pad = 2. * PAD_ALONG * BODY;
         let mut lengths = vec![BODY; columns];
         let mut least = vec![BODY; columns];
-        let all = header.map(|row| (row, true));
-        for (row, bold) in all.into_iter().chain(rows.iter().map(|row| (row, false))) {
-            for (column, cell) in row.iter().enumerate() {
-                let line = compose(cell, bold, Align::Start, WIDE)?;
+        let mut words = vec![0f32; columns];
+        let open: Vec<_> = table.widths.iter().map(Option::is_none).collect();
+        let mut wide = vec![];
+        let all = header.iter().map(|row| (row, true));
+        for (row, bold) in all.chain(rows.iter().map(|row| (row, false))) {
+            for (column, cell) in row.iter().enumerate().filter(|(_, cell)| cell.rows > 0) {
+                let line = compose(&cell.text, bold, Align::Start, WIDE)?;
                 let length = natural(&line.chapter, options.vertical) + 0.5;
+                let word = longest_word(&cell.text.html).min(length);
+                let kept = word.max(4. * BODY).min(length);
+                if cell.columns > 1 {
+                    wide.push((column..column + cell.columns, length, kept, word));
+                    continue;
+                }
                 lengths[column] = lengths[column].max(length);
-                let word = longest_word(&cell.html).max(4. * BODY).min(length);
-                least[column] = least[column].max(word);
+                least[column] = least[column].max(kept);
+                // 幅を指定した列は狭くてもよいが、語の途中では改行させない。
+                let wanted = if open[column] { kept } else { word };
+                words[column] = words[column].max(wanted);
             }
         }
-        let pad = 2. * PAD_ALONG * BODY;
-        let room = along - pad * columns as f32;
-        let widths = column_widths(&lengths, &least, room).ok_or(
-            "表が紙面の幅に収まりません。列を減らすか、文字を小さくするか、用紙を横にしてください。",
+        for (range, length, kept, _) in &wide {
+            let gaps = pad * (range.len() - 1) as f32;
+            let open = &open[range.clone()];
+            stretch(&mut lengths[range.clone()], open, length - gaps);
+            stretch(&mut least[range.clone()], open, kept - gaps);
+        }
+        let widths = shares(&table.widths, &lengths, &least, pad, along).ok_or(
+            "表が紙面の幅に収まりません。列を減らすか、列の幅の指定を小さくするか、文字を小さくするか、用紙を横にしてください。",
         )?;
+        let room = |range: std::ops::Range<usize>| {
+            widths[range.clone()].iter().sum::<f32>() + pad * (range.len() - 1) as f32
+        };
+        let narrow = words
+            .iter()
+            .zip(&widths)
+            .any(|(word, width)| word > &(width + 0.5))
+            || wide
+                .iter()
+                .any(|(range, _, _, word)| *word > room(range.clone()) + 0.5);
         let mut edges = vec![0.];
         for width in &widths {
             edges.push(edges[edges.len() - 1] + width + pad);
         }
-        let row = |cells: &Vec<Text>, bold: bool| -> Result<Row, String> {
-            let cells: Vec<_> = cells
-                .iter()
-                .enumerate()
-                .map(|(column, cell)| compose(cell, bold, table.align[column], widths[column]))
-                .collect::<Result<_, _>>()?;
-            let tallest = cells
-                .iter()
-                .map(|cell| across(&cell.chapter, options.vertical))
-                .fold(0., f32::max);
-            Ok(Row {
-                cells,
-                extent: tallest + 2. * PAD_ACROSS * BODY,
-            })
+        let place = |rows: &[Vec<Spanned>], bold: bool| -> Result<Vec<Row>, String> {
+            let mut placed: Vec<Row> = vec![];
+            for cells in rows {
+                let mut row = Row {
+                    cells: vec![],
+                    extent: 0.,
+                };
+                for (column, cell) in cells.iter().enumerate().filter(|(_, cell)| cell.rows > 0) {
+                    // いくつかの列をまとめる見出しは、その中央に置く。
+                    let align = match bold && cell.columns > 1 {
+                        true => Align::Center,
+                        false => table.align[column],
+                    };
+                    let width = room(column..column + cell.columns);
+                    let content = compose(&cell.text, bold, align, width)?;
+                    let extent =
+                        across(&content.chapter, options.vertical) + 2. * PAD_ACROSS * BODY;
+                    if cell.rows == 1 {
+                        row.extent = row.extent.max(extent);
+                    }
+                    let entry = Entry {
+                        content,
+                        rows: cell.rows,
+                        columns: cell.columns,
+                        extent,
+                    };
+                    row.cells.push((column, entry));
+                }
+                placed.push(row);
+            }
+            // どのセルも上の行に含まれる行にも、一行分の長さを残す。
+            for row in &mut placed {
+                row.extent = row.extent.max((1. + 2. * PAD_ACROSS) * BODY);
+            }
+            for index in 0..placed.len() {
+                let needs: Vec<_> = placed[index]
+                    .cells
+                    .iter()
+                    .filter(|(_, cell)| cell.rows > 1)
+                    .map(|(_, cell)| (index + cell.rows, cell.extent))
+                    .collect();
+                for (end, extent) in needs {
+                    let held: f32 = placed[index..end].iter().map(|row| row.extent).sum();
+                    placed[end - 1].extent += (extent - held).max(0.);
+                }
+            }
+            Ok(placed)
         };
         Ok(Self {
-            header: header.map(|cells| row(cells, true)).transpose()?,
-            rows: rows
-                .iter()
-                .map(|cells| row(cells, false))
-                .collect::<Result<_, _>>()?,
-            narrow: least.iter().sum::<f32>() > room,
+            header: place(header, true)?,
+            rows: place(rows, false)?,
+            narrow,
             edges,
+            broken: table.broken,
+            start: table.start,
+        })
+    }
+
+    fn header_extent(&self) -> f32 {
+        self.header.iter().map(|row| row.extent).sum()
+    }
+
+    fn rows_extent(&self, rows: std::ops::Range<usize>) -> f32 {
+        self.rows[rows].iter().map(|row| row.extent).sum()
+    }
+
+    /// `at` の行の前後にまたがるセルの、始まりと終わりの行と、文章の長さ。
+    fn spanning(&self, at: usize) -> impl Iterator<Item = (usize, usize, f32)> + '_ {
+        let rows = self.rows[..at].iter().enumerate();
+        rows.flat_map(move |(first, row)| {
+            let cells = row.cells.iter().map(move |(_, cell)| cell);
+            cells
+                .map(move |cell| (first, first + cell.rows, cell.extent))
+                .filter(move |(_, end, _)| *end > at)
         })
     }
 
     /// ページの境目で分けない行のまとまり。小さな表は全体を、大きな表は最初と最後の二行ずつを離さない。
+    /// 結合したセルも分けないが、長いものは途中で分け、次のページにも同じ文章を置く。
     fn groups(&self, room: f32) -> Vec<(usize, usize)> {
         let count = self.rows.len();
         let extent = |first: usize, end: usize| {
-            let header = self.header.as_ref().map_or(0., |row| row.extent);
-            let rows: f32 = self.rows[first..end].iter().map(|row| row.extent).sum();
-            (header + rows) * TABLE_SCALE + 2. * SPACE * BODY
+            (self.header_extent() + self.rows_extent(first..end)) * TABLE_SCALE + 2. * SPACE * BODY
         };
         if extent(0, count) < room * WHOLE_TABLE {
             return vec![(0, count)];
         }
+        let clean = |at: usize| self.spanning(at).next().is_none();
+        // 分けたどちらの側にも、結合したセルの文章が収まる。
+        let splits = |first: usize, at: usize| {
+            self.spanning(at).all(|(start, end, needed)| {
+                let before = self.rows_extent(start.max(first)..at);
+                before.min(self.rows_extent(at..end)) + 0.01 >= needed
+            })
+        };
         let mut groups = vec![];
         let mut first = 0;
         while first < count {
@@ -502,6 +655,12 @@ impl Grid {
                 first + 1
             } else {
                 end
+            };
+            let whole = (end..count).find(|&at| clean(at)).unwrap_or(count);
+            let end = if extent(first, whole) > room * WHOLE_TABLE {
+                (end..whole).find(|&at| splits(first, at)).unwrap_or(whole)
+            } else {
+                whole
             };
             groups.push((first, end));
             first = end;
@@ -531,19 +690,23 @@ impl<'a> Blocks<'a> {
             match inset {
                 Inset::Table(table) => {
                     let content = Grid::new(table, fonts, options, along / TABLE_SCALE)?;
-                    let tallest = content.rows.iter().map(|row| row.extent).fold(0., f32::max);
-                    let header = content.header.as_ref().map_or(0., |row| row.extent);
-                    if (tallest + header) * TABLE_SCALE + 2. * SPACE * BODY > room {
+                    let groups = content.groups(room);
+                    let tallest = groups
+                        .iter()
+                        .map(|group| content.rows_extent(group.0..group.1));
+                    let tallest = tallest.fold(0., f32::max) + content.header_extent();
+                    if tallest * TABLE_SCALE + 2. * SPACE * BODY > room {
                         return Err("表の一つの行が、一ページに収まりません。セルの文章を短くするか、行を分けてください。".into());
                     }
                     // 見出しは最初の行と同じまとまりにして、見出しだけがページの最後に残るのを防ぐ。
-                    let with_header = content.header.is_some();
-                    for (first, end) in content.groups(room) {
+                    let with_header = !content.header.is_empty();
+                    for (first, end) in groups {
                         let block = Block::Rows {
                             grid: blocks.grids.len(),
                             first,
                             end,
                             with_header: with_header && first == 0,
+                            leads: false,
                         };
                         blocks.order.push((place, block));
                     }
@@ -581,12 +744,16 @@ impl<'a> Blocks<'a> {
                 first,
                 end,
                 with_header,
+                ..
             } => (&self.grids[grid], first, end, with_header),
         };
-        let header = grid.header.as_ref().filter(|_| with_header);
-        let rows = header.into_iter().chain(&grid.rows[first..end]);
+        let header = if with_header {
+            grid.header_extent()
+        } else {
+            0.
+        };
         let edges = u8::from(first == 0) + u8::from(end == grid.rows.len());
-        rows.map(|row| row.extent).sum::<f32>() * TABLE_SCALE + f32::from(edges) * SPACE * BODY
+        (header + grid.rows_extent(first..end)) * TABLE_SCALE + f32::from(edges) * SPACE * BODY
     }
 
     /// 本文の印を、同じ大きさの画像に置き換える。
@@ -620,7 +787,10 @@ impl<'a> Blocks<'a> {
         });
         for (rect, (_, block)) in images.zip(&mut self.order) {
             let Block::Rows {
-                grid, with_header, ..
+                grid,
+                with_header,
+                leads: held,
+                ..
             } = block
             else {
                 continue;
@@ -633,7 +803,8 @@ impl<'a> Blocks<'a> {
                 };
                 gap.abs() < 0.01
             });
-            if leads && !*with_header && self.grids[*grid].header.is_some() {
+            *held = leads;
+            if leads && !*with_header && !self.grids[*grid].header.is_empty() {
                 *with_header = true;
                 return true;
             }
@@ -672,7 +843,14 @@ impl<'a> Blocks<'a> {
                 first,
                 end,
                 with_header,
-            } => self.draw_rows(&self.grids[grid], first..end, with_header, sheet, &point),
+                leads,
+            } => self.draw_rows(
+                &self.grids[grid],
+                first..end,
+                (with_header, leads),
+                sheet,
+                &point,
+            ),
             Block::Graph(index) => self.draw_graph(&self.graphs[index], sheet, &point),
             Block::Figure(index) => self.draw_figure(&self.figures[index], sheet, &point),
         }
@@ -760,61 +938,133 @@ impl<'a> Blocks<'a> {
         &self,
         grid: &Grid,
         body: std::ops::Range<usize>,
-        with_header: bool,
+        (with_header, leads): (bool, bool),
         sheet: &mut Sheet,
         point: &dyn Fn(f32, f32) -> (f32, f32),
     ) {
         let (vertical, scale) = (self.options.vertical, sheet.scale);
         sheet.page.narrow_table |= grid.narrow && body.start == 0;
+        sheet.page.broken_table |= grid.broken && body.start == 0;
         let unit = scale * TABLE_SCALE;
-        let length = grid.edges[grid.edges.len() - 1] * unit;
         let accent = self.options.accent_ink();
-        let line = |sheet: &mut Sheet, across: f32, weight: f32| {
-            let (x, y) = point(0., across);
-            let rect = if vertical {
-                [x - weight / 2., y, weight, length]
+        // 行の向きの範囲と、行の進む向きの範囲を、紙面の長方形にする。
+        let area = |along: [f32; 2], from: f32, thick: f32| {
+            let (x, y) = point(along[0] * unit, from);
+            let length = (along[1] - along[0]) * unit;
+            if vertical {
+                [x - thick, y, thick, length]
             } else {
-                [x, y - weight / 2., length, weight]
-            };
-            sheet.page.rules.push((rect, accent));
+                [x, y, length, thick]
+            }
         };
-        let mut position = if body.start == 0 {
+        let whole = [0., grid.edges[grid.edges.len() - 1]];
+        let top = if body.start == 0 {
             SPACE * BODY * scale
         } else {
             0.
         };
-        let header = grid.header.as_ref().filter(|_| with_header);
-        if let Some(header) = header.filter(|_| self.options.filled_header) {
-            let (x, y) = point(0., position);
-            let thick = header.extent * unit;
-            let rect = if vertical {
-                [x - thick, y, thick, length]
-            } else {
-                [x, y, length, thick]
-            };
+        let header: &[Row] = if with_header { &grid.header } else { &[] };
+        let filled = self.options.filled_header && with_header;
+        if filled {
+            let thick = grid.header_extent() * unit;
+            sheet.page.rules.push((area(whole, top, thick), accent));
+        }
+        if body.start == 0 || with_header {
+            let rect = area(whole, top - EDGE / 2., EDGE);
             sheet.page.rules.push((rect, accent));
         }
-        if body.start == 0 || header.is_some() {
-            line(sheet, position, EDGE);
-        }
-        let rows = header.map(|row| (row, HEADER)).into_iter();
-        let body = body.map(|index| {
-            let last = index + 1 == grid.rows.len();
-            (&grid.rows[index], if last { EDGE } else { INNER })
-        });
-        for (row, weight) in rows.chain(body) {
-            for (cell, edge) in row.cells.iter().zip(&grid.edges) {
-                let corner = point(
-                    (edge + PAD_ALONG * BODY) * unit,
-                    position + PAD_ACROSS * BODY * unit,
-                );
-                // 見出しの行は、ページごとに繰り返し描く。
-                cell.origins.restart();
-                sheet.origins = Some(cell.origins.clone());
-                sheet.place(&cell.chapter, corner, unit, self.options);
+        let mut position = top;
+        for (heading, range) in [(true, 0..header.len()), (false, body)] {
+            let rows = if heading { header } else { &grid.rows };
+            let begin = position;
+            // 前のページから続くセルの文章を、もう一度置く。
+            let resumed = rows[..range.start].iter().enumerate().filter(|_| leads);
+            let resumed = resumed.flat_map(|(first, row)| {
+                let cells = row.cells.iter().map(move |cell| (first, cell));
+                cells.filter(|(first, (_, cell))| first + cell.rows > range.start)
+            });
+            for (_, (column, cell)) in resumed {
+                self.draw_cell(grid, *column, cell, begin, sheet, point);
             }
-            position += row.extent * unit;
-            line(sheet, position, weight);
+            for index in range {
+                let row = &rows[index];
+                for (column, cell) in &row.cells {
+                    // いくつかの行にまたがる見出しは、その中央に置く。
+                    let held: f32 = rows[index..index + cell.rows]
+                        .iter()
+                        .map(|r| r.extent)
+                        .sum();
+                    let shift = match heading && cell.rows > 1 {
+                        true => (held - cell.extent) / 2.,
+                        false => 0.,
+                    };
+                    self.draw_cell(grid, *column, cell, position + shift * unit, sheet, point);
+                }
+                position += row.extent * unit;
+                let last = index + 1 == rows.len();
+                let (weight, color) = match (heading, last) {
+                    (true, true) => (HEADER, accent),
+                    (true, false) if filled => (INNER, on(accent)),
+                    (false, true) => (EDGE, accent),
+                    _ => (INNER, accent),
+                };
+                // 次の行に続くセルの中には、線を引かない。
+                let mut open = vec![true; grid.edges.len() - 1];
+                for (first, row) in rows[..=index].iter().enumerate() {
+                    for (column, cell) in &row.cells {
+                        if first + cell.rows > index + 1 {
+                            open[*column..column + cell.columns].fill(false);
+                        }
+                    }
+                }
+                let mut from = 0;
+                for part in open.chunk_by(|a, b| a == b) {
+                    let to = from + part.len();
+                    if part[0] {
+                        let along = [grid.edges[from], grid.edges[to]];
+                        let rect = area(along, position - weight / 2., weight);
+                        sheet.page.rules.push((rect, color));
+                    }
+                    from = to;
+                }
+            }
         }
+        if self.options.spots {
+            sheet.page.tables.push(Tabled {
+                start: grid.start,
+                rect: area(whole, top, position - top),
+                edges: grid.edges.iter().map(|edge| edge * unit).collect(),
+                full: self.viewport_along() * scale,
+            });
+        }
+    }
+
+    fn viewport_along(&self) -> f32 {
+        sides(
+            self.options.vertical,
+            self.viewport.width,
+            self.viewport.height,
+        )
+        .0
+    }
+
+    fn draw_cell(
+        &self,
+        grid: &Grid,
+        column: usize,
+        cell: &Entry,
+        position: f32,
+        sheet: &mut Sheet,
+        point: &dyn Fn(f32, f32) -> (f32, f32),
+    ) {
+        let unit = sheet.scale * TABLE_SCALE;
+        let corner = point(
+            (grid.edges[column] + PAD_ALONG * BODY) * unit,
+            position + PAD_ACROSS * BODY * unit,
+        );
+        // 見出しの行などは、ページごとに繰り返し描く。
+        cell.content.origins.restart();
+        sheet.origins = Some(cell.content.origins.clone());
+        sheet.place(&cell.content.chapter, corner, unit, self.options);
     }
 }

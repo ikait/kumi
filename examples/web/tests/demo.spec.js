@@ -492,6 +492,82 @@ test('紙面の上で、段落の種類、太字、色、表を変える', async
   expect(problems).toEqual([]);
 });
 
+test('紙面の上で、表の列の幅を変え、セルをつなぐ', async ({ page }, info) => {
+  const problems = await ready(page);
+  const text = page.locator('#text');
+  await page.click('[data-preset=report]');
+  await page.fill('#text', '| 年 | 春 | 秋 |\n|---|--:|--:|\n| 甲 | 一 | 二 |\n| 乙 | 三 | 四 |\n終わり');
+  await settled(page);
+  await page.mouse.click(...await spotOf(page, '春'));
+  // 道具が増えても、押した紙面は動かない。
+  const top = () => page.evaluate(() => Math.round($('pages').firstElementChild.getBoundingClientRect().top));
+  const shown = await top();
+  await page.mouse.click(...await spotOf(page, '終わり'));
+  await expect(page.locator('#table-tools')).toBeHidden();
+  expect(await top()).toBe(shown);
+  await page.mouse.click(...await spotOf(page, '春'));
+  await page.click('[data-table=join-column]');
+  await expect(text).toHaveValue(/^\| 年 \| 春 秋 \| < \|\n\|---\|--:\|--:\|\n/);
+  // 見出しと本文はつなげない。
+  await expect(page.locator('[data-table=join-row]')).toBeDisabled();
+  await page.click('[data-table=row-add]');
+  await page.keyboard.type('上');
+  await expect(text).toHaveValue(/^\| 年 \| 春 秋 \| < \|\n\|---\|--:\|--:\|\n\| +\| 上 \| +\|\n\| 甲 /);
+  await page.click('[data-table=row-remove]');
+  await settled(page);
+
+  await page.mouse.click(...await spotOf(page, '甲'));
+  await page.click('[data-table=join-row]');
+  await expect(text).toHaveValue(/\| 甲 乙 \| 一 \| 二 \|\n\| \^ \| 三 \| 四 \|\n終わり$/);
+  await settled(page);
+  // つないだ範囲に足した行と列も、つないだままにする。
+  await page.mouse.click(...await spotOf(page, '三'));
+  await page.click('[data-table=column-add]');
+  await expect(text).toHaveValue(/^\| 年 \| 春 秋 \| < \| < \|\n\|---\|--:\|---\|--:\|\n/);
+  await page.click('#page-undo');
+  await settled(page);
+  expect(await page.evaluate(() => sheet.pages[0].tables[0][2].length)).toBe(4);
+
+  // 列の境をつかんで動かす。
+  const edge = page.locator('.column-edge').first();
+  const { x, y, height } = await edge.boundingBox();
+  const { wide } = await page.evaluate(() => ({ wide: sheet.pages[0].tables[0][3] / sheet.width * document.querySelector('.page').clientWidth }));
+  await page.mouse.move(x + 0.5, y + height - 4);
+  await page.mouse.down();
+  await page.mouse.move(x + 0.5 + wide * 0.1, y + height - 4, { steps: 4 });
+  await page.mouse.up();
+  await expect(text).toHaveValue(/\|--- \d+%\|--: \d+%\|--: \d+%\|/);
+  const shares = async () => (await text.inputValue()).match(/\d+(?=%)/g).map(Number);
+  const moved = await shares();
+  expect(moved.reduce((a, b) => a + b)).toBe(100);
+  await settled(page);
+  const drawn = await page.evaluate(() => { const [, , edges, full] = sheet.pages[0].tables[0]; return edges[1] / full * 100; });
+  expect(Math.abs(drawn - moved[0])).toBeLessThan(0.6);
+  await page.fill('#column-width', '20');
+  await page.locator('#column-width').blur();
+  await expect(text).toHaveValue(/--: 20%/);
+  await page.fill('#column-width', '');
+  await page.locator('#column-width').blur();
+  await expect.poll(async () => (await shares()).length).toBe(2);
+
+  await settled(page);
+  await page.mouse.click(...await spotOf(page, '甲'));
+  await page.click('[data-table=split]');
+  await expect(text).toHaveValue(/\| 甲 乙 \| 一 \| 二 \|\n\| +\| 三 \| 四 \|\n終わり$/);
+  // つなぐ記号と同じ文字を打つと、文字として出す。
+  await page.mouse.click(...await spotOf(page, '四'));
+  await page.keyboard.press('Shift+End');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  await page.keyboard.type('<');
+  await expect(text).toHaveValue(/\| 三 \| \\< \|\n終わり$/);
+  await settled(page);
+  const { file } = await savePdf(page, info);
+  // 文字が少なく、細い線の描き方の違いが目立つので、広めに取る。
+  expect((await inkDifference(page, file, info)).difference).toBeLessThan(0.3);
+  expect(problems).toEqual([]);
+});
+
 test('ルビの一部と、ページをまたぐ表の見出しを、紙面で直す', async ({ page }) => {
   const problems = await ready(page);
   await page.click('[data-preset=report]');

@@ -173,7 +173,13 @@ fn issues(composed: &Composed, pictures: &Pictures) -> Vec<Value> {
         if page.narrow_table {
             issues.push(json!({
                 "kind": "narrow_table", "page": index + 1,
-                "message": "表の列が狭く、語の途中で改行しています。列を減らすか、段数を減らすか、用紙を横にしてください。",
+                "message": "表の列が狭く、語の途中で改行しています。列を減らすか、段数を減らすか、用紙を横にしてください。列の幅を指定しているなら、その列を広げてください。",
+            }));
+        }
+        if page.broken_table {
+            issues.push(json!({
+                "kind": "broken_merge", "page": index + 1,
+                "message": "表の「<」か「^」で、セルを結合できません。左か上につなぐセルがあり、結合した全体が長方形になるように直してください。見出しと本文の行はつなげません。文字として出すなら「\\<」「\\^」と書いてください。",
             }));
         }
         for text in &page.overflow {

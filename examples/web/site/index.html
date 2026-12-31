@@ -66,7 +66,8 @@
           <dt><code>[文字]{赤}</code></dt><dd>文字の色。赤、青、緑、橙、紫、茶、灰か、<code>#0b5d4e</code> のような値で指定する</dd>
           <dt><code>- 項目</code></dt><dd>箇条書き。先頭に半角の空白を2つずつ加えると、入れ子になる</dd>
           <dt><code>1. 項目</code></dt><dd>番号付きの箇条書き</dd>
-          <dt><code>| 品名 | 数 |</code></dt><dd>表の行。二行目を <code>|---|--:|</code> にすると、一行目が見出しになる。<code>--:</code> は右ぞろえ、<code>:-:</code> は中央ぞろえ</dd>
+          <dt><code>| 品名 | 数 |</code></dt><dd>表の行。二行目を <code>|---|--:|</code> にすると、一行目が見出しになる。<code>--:</code> は右ぞろえ、<code>:-:</code> は中央ぞろえ。<code>--- 30%</code> のように書くと、列の幅を本文の幅に対する割合で決める</dd>
+          <dt><code>| 春 | &lt; |</code></dt><dd><code>&lt;</code> だけのセルは左のセルと、<code>^</code> だけのセルは上のセルとつながる</dd>
           <dt><code>[棒グラフ] 題名</code></dt><dd>次の行からの表を、グラフにする。<code>横棒グラフ</code>、<code>積み上げ棒グラフ</code>、<code>折れ線グラフ</code>、<code>円グラフ</code> も使える。表の一列目に項目の名前、二列目から後に数値を書く</dd>
           <dt><code>![説明](写真.jpg)</code></dt><dd>画像。<code>{width=60%}</code> を続けると、本文の幅に対する大きさを決める。一行に並べて書くと、横に並ぶ</dd>
           <dt><code>![説明](写真.jpg){x=右 y=下 width=40%}</code></dt><dd>画像を紙面の決まった場所に置き、本文をよけて流す。<code>x</code> は左、中央、右、左端、右端、<code>y</code> は上、中央、下、上端、下端か、<code>20%</code> や <code>30mm</code> のような値で指定する。<code>page=3</code> でページを、<code>page=表紙 全面</code> で表紙の全体を指定する</dd>
@@ -215,6 +216,10 @@
         <button data-table="column-add" type="button">列を足す</button>
         <button data-table="row-remove" type="button">行を消す</button>
         <button data-table="column-remove" type="button">列を消す</button>
+        <button data-table="join-column" type="button">右とつなぐ</button>
+        <button data-table="join-row" type="button">下とつなぐ</button>
+        <button data-table="split" type="button">結合を解く</button>
+        <label>列の幅 <input id="column-width" type="number" min="1" max="100" step="1" placeholder="自動"> %</label>
       </span>
       <span id="image-tools" hidden>
         <label>画像の幅 <input id="image-width" type="number" min="5" max="100" step="1"> %</label>
