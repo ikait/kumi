@@ -503,7 +503,10 @@ function breakLine() {
     return applyEdit(line.from, line.from, added, at + added.length);
   }
   const prefix = !list ? text.slice(line.from, block.from - line.prefix.length) : line.prefix.replace(/\d+/, (number) => Number(number) + 1);
-  const [head, tail] = [chars.slice(0, index), chars.slice(index)].map((part) => writeInline(part));
+  // ルビの親文字の途中で分けるときは、読みが二重にならないよう、前の段落だけに残す。
+  const split = chars[index - 1]?.ruby;
+  const after = chars.slice(index).map((char) => (split && char.ruby === split ? { ...char, ruby: undefined } : char));
+  const [head, tail] = [chars.slice(0, index), after].map((part) => writeInline(part));
   const next = block.from + head.text.length + 1 + prefix.length;
   applyEdit(block.from, block.to, `${head.text}\n${prefix}${tail.text}`, next + tail.at(0));
 }
@@ -615,6 +618,12 @@ function setStyle(style) {
   };
   const start = locate(sizes[0], first.block, first.range[0]);
   select(start, locate(sizes.at(-1), last.block, last.range[1]));
+}
+
+/** 選んだ文字を記法で書く。一部だけを選んだルビは、読みを除く。 */
+function writeSelected({ chars, range }) {
+  const rest = new Set([...chars.slice(0, range[0]), ...chars.slice(range[1])].map(({ ruby }) => ruby));
+  return writeInline(chars.slice(...range).map((char) => (rest.has(char.ruby) ? { ...char, ruby: undefined } : char))).text;
 }
 
 /** 選んだ段落を、見出しや箇条書きに替える。 */
@@ -1025,7 +1034,7 @@ for (const type of ['copy', 'cut']) {
         const part = parts.find((part) => part.block === block);
         return length ? part && part.range[0] === 0 && part.range[1] === length : block.from >= start && block.to <= end;
       });
-      return whole ? line.raw : parts.map(({ chars, range }) => writeInline(chars.slice(...range)).text).join('\t');
+      return whole ? line.raw : parts.map(writeSelected).join('\t');
     }).join('\n');
     event.clipboardData.setData('text/plain', text);
     if (type === 'cut') erase();

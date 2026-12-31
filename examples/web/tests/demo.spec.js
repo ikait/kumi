@@ -423,6 +423,9 @@ test('ルビの一部と、ページをまたぐ表の見出しを、紙面で�
   await page.keyboard.press('Shift+ArrowRight');
   await page.click('#page-bold');
   await expect(page.locator('#text')).toHaveValue('**東京《とうきょう》**へ');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#text')).toHaveValue('**東《とうきょう》**\n**京**へ');
 
   await page.fill('#text', `| 品名 | 数 |\n|---|--:|\n${Array.from({ length: 80 }, (_, i) => `| 品${i} | ${i} |`).join('\n')}`);
   await settled(page);

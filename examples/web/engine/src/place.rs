@@ -87,6 +87,13 @@ impl Origins {
         }
     }
 
+    /// 同じ文章をもう一度描く前に、文字の並びを最初から数え直す。
+    pub fn restart(&self) {
+        for node in &self.nodes {
+            node.next.set(node.first);
+        }
+    }
+
     /// `source` から始まる `count` 個の文字の並びの、最初の番号。
     ///
     /// pine-core は、ルビ、縦中横、文字参照を含む文章では、どの部分にも全体の範囲を返す。

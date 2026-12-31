@@ -610,6 +610,18 @@ fn spots_lead_back_to_the_manuscript() {
     }
 }
 
+/// ページごとに繰り返す表の見出しからも、原稿の位置を引ける。
+#[test]
+fn repeated_headers_keep_their_spots() {
+    let text = format!("|A&B|漢字《かんじ》|\n|---|---|\n{}", "|a|b|\n".repeat(120));
+    let composed = pages_with(&text, json!({ "vertical": false, "spots": true }));
+    assert!(composed.pages.len() > 1);
+    for page in &composed.pages {
+        let starts: Vec<_> = page.spots.iter().map(|spot| spot.start).collect();
+        assert_eq!(starts[..5], [1, 2, 3, 5, 8]);
+    }
+}
+
 /// カーソルのある行は、書きかけでも一行分の場所を取る。
 #[test]
 fn unfinished_lines_hold_the_caret() {

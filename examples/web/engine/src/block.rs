@@ -631,6 +631,8 @@ impl<'a> Blocks<'a> {
                     (edge + PAD_ALONG * BODY) * unit,
                     position + PAD_ACROSS * BODY * unit,
                 );
+                // 見出しの行は、ページごとに繰り返し描く。
+                cell.origins.restart();
                 sheet.origins = Some(cell.origins.clone());
                 sheet.place(&cell.chapter, corner, unit, self.options);
             }
