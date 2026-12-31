@@ -492,6 +492,20 @@ test('紙面の上で、段落の種類、太字、色、表を変える', async
   expect(problems).toEqual([]);
 });
 
+test('つなげなかった記号も、紙面の上で直せる', async ({ page }) => {
+  const problems = await ready(page);
+  await page.fill('#text', '| 品 | 数 |\n|---|--:|\n| ^ | 丙 |\n| 甲 | < |\n| ^ | 乙 |');
+  await settled(page);
+  await page.mouse.click(...await spotOf(page, '^'));
+  await page.keyboard.press('Tab');
+  expect(await around(page)).toBe('| ^ | 〔丙〕 |');
+  await page.keyboard.press('Shift+Tab');
+  expect(await around(page)).toBe('| 〔^〕 | 丙 |');
+  await page.keyboard.type('丁');
+  await expect(page.locator('#text')).toHaveValue(/\n\| 丁 \| 丙 \|\n/);
+  expect(problems).toEqual([]);
+});
+
 test('紙面の上で、表の列の幅を変え、セルをつなぐ', async ({ page }, info) => {
   const problems = await ready(page);
   const text = page.locator('#text');

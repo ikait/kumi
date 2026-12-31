@@ -274,8 +274,8 @@ function lineAt(text, at) {
       const cell = raw.slice(start, i);
       const content = cell.trim();
       const begin = content ? start + cell.indexOf(content) : start + (cell.startsWith(' ') ? 1 : 0);
-      // ほかのセルとつなぐ記号は、紙面に出ない。
-      if (!isJoin(content)) block(begin, begin + content.length, { column });
+      // ほかのセルとつないだ記号は、紙面に出ない。つなげなかった記号は、文字として出る。
+      if (!isJoin(content) || !isJoined(text, from, column)) block(begin, begin + content.length, { column });
       column++;
       start = i + 1;
     }
@@ -290,6 +290,71 @@ function lineAt(text, at) {
 }
 
 const isJoin = (content) => content === '<' || content === '^';
+
+/** 最後に調べた表。行ごとに調べ直さないよう、残しておく。 */
+let joinedTable = { text: null };
+
+/** `from` から始まる行の `column` 番目のセルが、ほかのセルとつながっている。 */
+function isJoined(text, from, column) {
+  if (joinedTable.text !== text || !joinedTable.places.has(from)) {
+    let line = rawAt(text, from);
+    while (line.from) {
+      const above = rawAt(text, line.from - 1);
+      if (!isTableRow(above.raw)) break;
+      line = above;
+    }
+    const places = new Map();
+    const rows = [];
+    let head = 0;
+    for (; isTableRow(line.raw); line = rawAt(text, line.to + 1)) {
+      if (isRuleRow(text, line.from)) head = rows.length;
+      else {
+        places.set(line.from, rows.length);
+        rows.push(cellsOf(line.raw));
+      }
+      if (line.to === text.length) break;
+    }
+    joinedTable = { text, places, ...joinCells(rows, head) };
+  }
+  const { places, grid, spans } = joinedTable;
+  const row = places.get(from);
+  const [top, left] = spans.get(grid[row][column]);
+  return top !== row || left !== column;
+}
+
+/** つないだセルが同じ中身を指す升目と、セルごとの範囲（上、左、下、右の番号）にする。 */
+function joinCells(rows, head, columns = Math.max(...rows.map((row) => row.length))) {
+  const grid = [];
+  rows.forEach((row, r) => {
+    grid.push([]);
+    for (let c = 0; c < columns; c++) {
+      const raw = row[c] ?? ' ';
+      const from = raw.trim() === '<' ? grid[r][c - 1] : raw.trim() === '^' && r !== head ? grid[r - 1]?.[c] : null;
+      grid[r].push(from ?? { raw });
+    }
+  });
+  const spans = spansOf(grid);
+  const counts = new Map();
+  for (const cell of grid.flat()) counts.set(cell, (counts.get(cell) ?? 0) + 1);
+  // 長方形にならない結合は、紙面と同じように、つながない。
+  const broken = new Set([...spans].filter(([cell, [top, left, bottom, right]]) => (bottom - top + 1) * (right - left + 1) !== counts.get(cell)).map(([cell]) => cell));
+  if (!broken.size) return { grid, spans };
+  const kept = grid.map((row, r) => row.map((cell, c) => (broken.has(cell) ? { raw: rows[r][c] ?? ' ' } : cell)));
+  return { grid: kept, spans: spansOf(kept) };
+}
+
+/** セルごとの、上、左、下、右の番号。下と右の番号も範囲に含む。 */
+function spansOf(grid) {
+  const spans = new Map();
+  grid.forEach((row, r) => row.forEach((cell, c) => {
+    const span = spans.get(cell);
+    if (!span) return spans.set(cell, [r, c, r, c]);
+    span[1] = Math.min(span[1], c);
+    span[2] = r;
+    span[3] = Math.max(span[3], c);
+  }));
+  return spans;
+}
 
 const isPlain = ({ line }) => !['table', 'rule', 'image', 'chart', 'box'].includes(line.kind);
 
@@ -949,31 +1014,10 @@ function readTable(lines) {
   const columns = Math.max(...cells.map((row) => row.length), at < 0 ? 0 : cellsOf(lines[at].raw).length);
   const rule = at < 0 ? null : readRule(lines[at].raw);
   while (rule && rule.length < columns) rule.push({ mark: '---', width: null });
-  const grid = [];
-  cells.forEach((row, r) => {
-    grid.push([]);
-    for (let c = 0; c < columns; c++) {
-      const raw = row[c] ?? ' ';
-      const from = raw.trim() === '<' ? grid[r][c - 1] : raw.trim() === '^' && r !== head ? grid[r - 1]?.[c] : null;
-      grid[r].push(from ?? { raw });
-    }
-  });
-  // 長方形にならない結合は、紙面と同じように、つながない。
-  const whole = new Map(grid.flat().map((cell) => [cell, isWhole(grid, cell)]));
-  return { head, rule, grid: grid.map((row, r) => row.map((cell, c) => (whole.get(cell) ? cell : { raw: cells[r][c] ?? ' ' }))) };
-}
-
-/** セルが占める、上、左、下、右の番号。下と右の番号も含む。 */
-function spanOf(grid, cell) {
-  const span = [Infinity, Infinity, -1, -1];
-  grid.forEach((row, r) => row.forEach((other, c) => {
-    if (other === cell) [span[0], span[1], span[2], span[3]] = [Math.min(span[0], r), Math.min(span[1], c), Math.max(span[2], r), Math.max(span[3], c)];
-  }));
-  return span;
+  return { head, rule, ...joinCells(cells, head, columns) };
 }
 
 const cellsIn = (grid, [top, left, bottom, right]) => grid.slice(top, bottom + 1).flatMap((row) => row.slice(left, right + 1));
-const isWhole = (grid, cell) => cellsIn(grid, spanOf(grid, cell)).every((other) => other === cell);
 
 /** 升目を原稿に書き、`focus` のセルにカーソルを移す。 */
 function writeTable({ lines }, { head, rule, grid }, focus) {
@@ -1005,11 +1049,11 @@ function gridAt() {
   const table = readTable(found.lines);
   const row = found.lines.slice(0, found.row).filter(({ kind }) => kind === 'table').length;
   const cell = table.grid[row][found.block.column];
-  return { found, table, cell, span: spanOf(table.grid, cell) };
+  return { found, table, cell, span: table.spans.get(cell) };
 }
 
 /** 次の列か行のセルとつないだときの範囲。つなげなければ null を返す。 */
-function joinedSpan({ head, grid }, span, by) {
+function joinedSpan({ head, grid, spans }, span, by) {
   const wide = [...span];
   wide[by === 'column' ? 3 : 2]++;
   if (wide[3] >= grid[0].length || wide[2] >= grid.length) return null;
@@ -1017,7 +1061,7 @@ function joinedSpan({ head, grid }, span, by) {
   for (let before = ''; before !== wide.join();) {
     before = wide.join();
     for (const cell of new Set(cellsIn(grid, wide))) {
-      const [top, left, bottom, right] = spanOf(grid, cell);
+      const [top, left, bottom, right] = spans.get(cell);
       [wide[0], wide[1], wide[2], wide[3]] = [Math.min(wide[0], top), Math.min(wide[1], left), Math.max(wide[2], bottom), Math.max(wide[3], right)];
     }
   }
