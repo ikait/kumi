@@ -113,6 +113,7 @@ python3 - \
   "${STANDARD_VIEW}" \
   "${PROFILE_VIEW}" <<'PY'
 import pathlib
+import re
 import sys
 
 
@@ -151,7 +152,17 @@ def unwrap_nested(source, opening, first_prefix=None):
     return "".join(lines)
 
 
+def drop_profile_imports(source):
+    # 計測用のコードは別のパッケージにあるため、計測版だけが import する。
+    return "".join(
+        line
+        for line in source.splitlines(keepends=True)
+        if not re.match(r"import dev\.kumi\.sample\.(?:kumiProfile|KumiNativeProfile)\w*$", line)
+    )
+
+
 def normalize_renderer(source):
+    source = drop_profile_imports(source)
     source = replace_count(
         source,
         "): FloatArray = kumiProfileHostShapeRun {",
@@ -172,6 +183,7 @@ def normalize_renderer(source):
 
 
 def normalize_view(source):
+    source = drop_profile_imports(source)
     source = replace_count(
         source,
         "            kumiProfilePrepareLayout(candidateLayoutHandle)\n",
@@ -603,13 +615,13 @@ baseline = {
         "7db8d7e3005874f3ceba97fe3d64bd71fe48fe5841432c63069d3d7bdfb95e66",
     ("dev.kumi.KumiNativeTextView", "installLayout",
      "(II)V"):
-        "e45ee0e47549cdf8bd268ff45da5ac1749b95388e975f16332011a3c6af6a5a8",
+        "378ff39b2bc910617e8373dc1e62f24296d78f24900138186b36019ef269bc35",
     ("dev.kumi.KumiNativeTextView", "onDraw",
      "(Landroid/graphics/Canvas;)V"):
-        "ec438e40477e534401a10e0f569818aa78ee5886cd549825707cc173e31c27a5",
+        "43f8124d2a72ba263ab12cc318ee6d6567c845b64b9a5ebce0f04d6fa02e9726",
     ("dev.kumi.KumiNativeTextView", "drawVerticalText",
      "(Landroid/graphics/Canvas;Ljava/lang/String;Ljava/lang/String;FFFFFI)V"):
-        "91341b8d66bc4031221a1d414017fba13eb769679fe8f871676b6b2e15b5ad17",
+        "908396276f9e205e4bdb952275edc511c6809e3c4860cf6d89dcde7e11fe9607",
     ("dev.kumi.KumiNativeTextView", "getNativeAccessibilityItems",
      "()Ljava/util/List;"):
         "cc3f8b09a859608df33f37d208a1a8d0b15270b9613fbdd0780c838fb779de8d",
@@ -618,7 +630,7 @@ baseline = {
         "01fd56f1191b60d0fb6b340e5617a1ab489dba933bbc3eb8ee5d3f0ff515f6c3",
     ("dev.kumi.KumiNativeTextView", "drawImage",
      "(IIIFFFFFF)V"):
-        "f42dd5ef1fa69dce47cf836457bdd254b930f7c20d1af6d06f1734cf9ff4a6cc",
+        "4a01b10e8f13dc9309b4e8bb3e1cc6bb0645628c02615b8bc35d714e2c697e97",
     ("dev.kumi.KumiNativeTextView", "onViewportChanged$app_VARIANT",
      "(IIII)V"):
         "d2403a8629517d6f8b1a6a6c53ed2e48ba468f33200474aef2fbbdfcaa3e9364",
@@ -630,13 +642,13 @@ baseline = {
         "75502ad0287d989c2c9fdec4912c3f85a269f964960cec3b77a9e859f2b2e88a",
     ("dev.kumi.KumiNativeScrollView", "onScrollChanged",
      "(IIII)V"):
-        "21fb5a7b109917ee4a081c4eda158974cf1603269f6f3bbbdb624579b3f46819",
+        "d1acc950fe9a1d8c4785f75adec4550cd4d5d56ecbc7f7f9ffb599bdec24b0a5",
     ("dev.kumi.KumiNativeScrollView", "relayoutTextView",
      "()V"):
-        "dd982ee097215499355ea3e56b743edcc26f58a3ccc68ef16105924f0c8281a8",
+        "4857a85cea3ea180f642cc4f81c0ccd38e9fc7f162bae3d03a01f1b9f9ba0f39",
     ("dev.kumi.KumiVerticalTextLayout", "create",
      "(Ljava/lang/String;FLandroid/graphics/Paint;Landroid/graphics/Paint;)Ldev/kumi/KumiVerticalRunLayout;"):
-        "40a5e4af501ad872b99103780d119d6e05dc9e2de40f0dff1930839f025a6a25",
+        "723b47c37a1c38e8987a00b5d9fe6fa38e456e82b5de3f43ce07f8aa3c04d06f",
     ("dev.kumi.KumiNativeRenderer$AndroidPaintHostShaper", "shapeRun",
      "(Ljava/lang/String;Ljava/lang/String;FIFI)[F"):
         "4f2f13972583e76fe857f6b82dc5ee35e2995e778dced6008d314d384b2b5db2",

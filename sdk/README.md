@@ -111,6 +111,8 @@ body.setXhtml("<html><body><p>駅の<ruby>灯<rt>あか</rt></ruby>り。</p></b
 
 リンクや注が操作されると、`renderer.onAction` が呼ばれる。リンクを開くかどうかはアプリが決め、処理した場合は `true` を返す。
 
+Android では、`onAction` に渡される `NativeAction` と、画像を返す `KumiNativeTextView.ImageProvider` を `dev.kumi` から import する。
+
 ### ラベル
 
 `KumiLabel` は文字列に合わせて大きさを求める。横書きでは幅から高さ、縦書きでは高さから幅を決める。
