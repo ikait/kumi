@@ -16,8 +16,11 @@ async function ready(page, url = '/') {
 
 /** 設定を変えた後、組み直しが終わるまで待つ。 */
 async function settled(page) {
-  await page.waitForTimeout(250);
-  await page.evaluate(() => running);
+  // 遅い環境でも、組み直しを始める予約より後に確かめるよう、ページの中で待つ。
+  await page.evaluate(async () => {
+    await new Promise((done) => { setTimeout(done, 250); });
+    await running;
+  });
 }
 
 async function savePdf(page, info) {
@@ -692,6 +695,7 @@ test('囲みの始まりと終わりを、紙面での編集で壊さない', as
   expect(await edit(at('中の一'), at('中の一'), press('Backspace'))).toBe(text);
   expect(await edit(at('\n[囲み終'), at('\n[囲み終'), press('Delete'))).toBe(text);
   expect(await edit(at('後の'), at('後の'), press('Backspace'))).toBe(text);
+  expect(await page.evaluate(() => ({ editing, picked, focus: document.activeElement.id, warning: $('warning').textContent }))).toEqual({ editing: true, picked: { start: at('[囲み]') }, focus: 'typing', warning: '' });
   await expect(page.locator('.picked')).toBeVisible();
   expect(await edit(at('後の'), at('後の'), press('Backspace', 'Backspace'))).toBe('前の段落。\n後の段落。');
   // 題名の途中で改行すると、残りは最初の段落になる。

@@ -374,6 +374,66 @@ fn wide_inline_images_move_past_the_frame() {
     }
 }
 
+/// 箇条書きの記号は、本文の最初の行と並べる。
+#[test]
+fn list_markers_stay_with_the_first_line() {
+    for vertical in [false, true] {
+        for item in [
+            "<img src=\"a.png\" alt=\"\" width=\"224\" height=\"28\"/>の印は、夜間も開いている館です。",
+            "<ruby>図書館<rt>としょかん</rt></ruby>の夜間開館は、来月から始まります。",
+            "夜間開館は、来月から始まります。",
+        ] {
+            for step in 0..40 {
+                let edge = step as f32 * 3.;
+                let frame = frame(vertical, (PAGE.0 / 2., PAGE.0), (edge, edge + LINE));
+                let body = format!("<p>前の段落。</p><ul><li>{item}</li></ul><p>後の段落。</p>");
+                let pages = compose(&body, vertical, &[vec![frame]]);
+                let items: Vec<_> = pages.layout.chunks.iter().flat_map(|c| &c.items).collect();
+                let at = items
+                    .iter()
+                    .position(|item| matches!(item, DisplayItem::ListMarker { .. }))
+                    .unwrap();
+                let middle = |item: &DisplayItem| match item {
+                    DisplayItem::ListMarker { rect, .. }
+                    | DisplayItem::TextRun { rect, .. }
+                    | DisplayItem::Image { rect, .. } => {
+                        if vertical {
+                            rect.origin.x + rect.size.width / 2.
+                        } else {
+                            rect.origin.y + rect.size.height / 2.
+                        }
+                    }
+                    other => panic!("{other:?}"),
+                };
+                let gap = (middle(items[at]) - middle(items[at + 1])).abs();
+                assert!(gap < LINE / 2., "{vertical} {edge} {item} {gap}");
+            }
+        }
+    }
+}
+
+/// 全体をふさいだページは、原文の位置から探すページにしない。
+#[test]
+fn searching_skips_blank_pages() {
+    for vertical in [false, true] {
+        let full = frame(vertical, (0., PAGE.0), (0., PAGE.1));
+        let body = "<p>夜間開館は、来月から始まります。</p>".repeat(30);
+        for blank in [vec![0], vec![1], vec![0, 1]] {
+            let mut frames = vec![vec![]; 2];
+            for &page in &blank {
+                frames[page].push(full);
+            }
+            let pages = compose(&body, vertical, &frames);
+            for (index, page) in pages.pages.iter().enumerate() {
+                assert_eq!(page.line_count == 0, blank.contains(&index));
+                if page.line_count > 0 {
+                    assert_eq!(pages.page_at(page.source.start), Some(index));
+                }
+            }
+        }
+    }
+}
+
 /// ルビと傍点は、親文字の前の行側に出る。
 #[test]
 fn readings_and_dots_do_not_touch_the_frame() {

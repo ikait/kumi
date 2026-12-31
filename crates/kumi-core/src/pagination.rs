@@ -56,7 +56,12 @@ pub struct PaginatedChapter {
 impl PaginatedChapter {
     /// タグや段落間の空白では直前のページを選ぶ。章の識別子はホストが管理する。
     pub fn page_at(&self, offset: u32) -> Option<usize> {
-        page_index(&self.pages, offset, |page| page.source.start)
+        let found = page_index(&self.pages, offset, |page| page.source.start)?;
+        // よける場所でふさがったページは、次に行のあるページと同じ位置を持つ。
+        let blank = self.pages[found..]
+            .iter()
+            .take_while(|page| page.line_count == 0);
+        Some(found + blank.count())
     }
 }
 

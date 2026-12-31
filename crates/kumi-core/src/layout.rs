@@ -3,7 +3,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::action::{ActionId, ActionTableBuilder};
-use crate::area::{Area, Line};
+use crate::area::{Area, Line, Slot};
 use crate::chunk::{ChunkBuilder, ChunkDependencies};
 use crate::composition::{tighten, LineEdges, Spacing};
 use crate::display_list::{
@@ -456,41 +456,8 @@ impl<S: Shaper> LayoutEngine<S> {
                                 if limited && remaining == 0 {
                                     break;
                                 }
-                                let vertical =
-                                    section.style.writing_mode == WritingMode::VerticalRl;
-                                let line = Line {
-                                    pitch: metrics.pitch,
-                                    inset: metrics.inset,
-                                    thick: metrics.body,
-                                    indent: LIST_CONTENT_INDENT * scale,
-                                };
-                                let slot =
-                                    area.slot(if vertical { column_offset } else { y }, line);
-                                if vertical {
-                                    column_offset = slot.at;
-                                } else {
-                                    y = slot.at;
-                                }
-                                let mut marker_rect = list_marker_rect(
-                                    section.style.writing_mode,
-                                    viewport,
-                                    column_offset + metrics.inset,
-                                    y + metrics.inset,
-                                    metrics.body,
-                                    LIST_MARKER_WIDTH * scale,
-                                );
-                                if vertical {
-                                    marker_rect.origin.y += slot.from;
-                                } else {
-                                    marker_rect.origin.x += slot.from;
-                                }
-                                items.push(DisplayItem::ListMarker {
-                                    source: list_item.source,
-                                    marker: UNORDERED_LIST_MARKER.to_string(),
-                                    rect: marker_rect,
-                                    style: body.clone(),
-                                });
-
+                                let marker_index = items.len();
+                                let mut first = None;
                                 let mut laid_out_content = false;
                                 for (child, block) in list_item.blocks.iter().enumerate() {
                                     if limited && remaining == 0 {
@@ -500,7 +467,7 @@ impl<S: Shaper> LayoutEngine<S> {
                                     | Block::Heading { inlines, .. } = block
                                     {
                                         laid_out_content = true;
-                                        self.layout_inlines(
+                                        let line = self.layout_inlines(
                                             publication,
                                             section.id,
                                             &mut actions,
@@ -523,8 +490,56 @@ impl<S: Shaper> LayoutEngine<S> {
                                             )),
                                             page_lines.as_deref_mut().map(|lines| (lines, block)),
                                         )?;
+                                        first = first.or(line);
                                     }
                                 }
+
+                                let vertical =
+                                    section.style.writing_mode == WritingMode::VerticalRl;
+                                let line = Line {
+                                    pitch: metrics.pitch,
+                                    inset: metrics.inset,
+                                    thick: metrics.body,
+                                    indent: LIST_CONTENT_INDENT * scale,
+                                };
+                                // 記号は、本文の最初の行にそろえる。
+                                let slot = first.unwrap_or_else(|| {
+                                    area.slot(if vertical { column_offset } else { y }, line)
+                                });
+                                if first.is_none() {
+                                    if vertical {
+                                        column_offset = slot.at;
+                                    } else {
+                                        y = slot.at;
+                                    }
+                                }
+                                let (across, down) = if vertical {
+                                    (slot.at, y)
+                                } else {
+                                    (column_offset, slot.at)
+                                };
+                                let mut marker_rect = list_marker_rect(
+                                    section.style.writing_mode,
+                                    viewport,
+                                    across + metrics.inset,
+                                    down + metrics.inset,
+                                    metrics.body,
+                                    LIST_MARKER_WIDTH * scale,
+                                );
+                                if vertical {
+                                    marker_rect.origin.y += slot.from;
+                                } else {
+                                    marker_rect.origin.x += slot.from;
+                                }
+                                items.insert(
+                                    marker_index,
+                                    DisplayItem::ListMarker {
+                                        source: list_item.source,
+                                        marker: UNORDERED_LIST_MARKER.to_string(),
+                                        rect: marker_rect,
+                                        style: body.clone(),
+                                    },
+                                );
 
                                 if !laid_out_content {
                                     remaining = remaining.saturating_sub(1);
@@ -671,24 +686,26 @@ impl<S: Shaper> LayoutEngine<S> {
                             && (row + 1 < rows || limit.as_ref().is_some_and(|(_, more)| *more)));
                     let cell_limit = budget.is_some().then_some((&mut remaining, more));
                     match block {
-                        Block::Paragraph { inlines, .. } => self.layout_inlines(
-                            publication,
-                            section_id,
-                            actions,
-                            style,
-                            metrics,
-                            area,
-                            &Area::open(inline_constraint(style.writing_mode, area, 0.)),
-                            inlines,
-                            indent,
-                            &mut cell_y,
-                            &mut cell_x,
-                            items,
-                            hit_regions,
-                            accessibility_ranges,
-                            cell_limit,
-                            None,
-                        )?,
+                        Block::Paragraph { inlines, .. } => {
+                            self.layout_inlines(
+                                publication,
+                                section_id,
+                                actions,
+                                style,
+                                metrics,
+                                area,
+                                &Area::open(inline_constraint(style.writing_mode, area, 0.)),
+                                inlines,
+                                indent,
+                                &mut cell_y,
+                                &mut cell_x,
+                                items,
+                                hit_regions,
+                                accessibility_ranges,
+                                cell_limit,
+                                None,
+                            )?;
+                        }
                         Block::TableRows {
                             cells,
                             rows,
@@ -778,6 +795,7 @@ impl<S: Shaper> LayoutEngine<S> {
         Ok(shaped)
     }
 
+    /// 最初の行を置いた場所を返す。
     #[allow(clippy::too_many_arguments)]
     fn layout_inlines(
         &self,
@@ -797,11 +815,11 @@ impl<S: Shaper> LayoutEngine<S> {
         accessibility_ranges: &mut Vec<AccessibilityRange>,
         limit: Option<(&mut usize, bool)>,
         mut page_lines: Option<(&mut Vec<PageLine>, &Block)>,
-    ) -> Result<()> {
+    ) -> Result<Option<Slot>> {
         let paragraph =
             flatten_paragraph(inlines, publication, metrics.pitch, section_id, actions)?;
         if paragraph.text.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         let text = paragraph.text.clone();
         let source =
@@ -925,6 +943,7 @@ impl<S: Shaper> LayoutEngine<S> {
             truncate =
                 style.typography.ellipsis && *remaining == 0 && (more || count < lines.len());
         }
+        let mut first = None;
         for (index, mut line) in lines.into_iter().take(count).enumerate() {
             let mut reserved = 0.;
             if truncate && index + 1 == count {
@@ -997,6 +1016,7 @@ impl<S: Shaper> LayoutEngine<S> {
                 WritingMode::VerticalRl => &mut *column_offset,
             };
             let slot = area.slot(*position, line_box);
+            first = first.or(Some(slot));
             *position = slot.at;
             let start = slot.from + horizontal_indent;
             // 文字の描画枠を小さくしてもリンクの操作範囲や行内画像には行全体を使う。
@@ -1317,7 +1337,7 @@ impl<S: Shaper> LayoutEngine<S> {
             }
         }
 
-        Ok(())
+        Ok(first)
     }
 }
 
