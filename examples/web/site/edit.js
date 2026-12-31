@@ -267,7 +267,9 @@ function readSpots() {
 /** 間に段落かセルの境目がある。 */
 function apart(from, to, text = $('text').value) {
   const between = text.slice(from, to);
-  return between.includes('\n') || /(^|[^\\])\|/.test(between) || between.includes('](');
+  if (between.includes('\n') || between.includes('](')) return true;
+  // 表の外の「|」は、ルビの始まりを示す記号か、ただの文字。
+  return /(^|[^\\])\|/.test(between) && isTableRow(lineAt(text, from).raw);
 }
 
 /** `at` 以降で最初の文字の番号。 */
@@ -304,6 +306,8 @@ const selection = () => {
 function select(anchor, focus = anchor, options = {}) {
   leansNext = Boolean(options.leansNext);
   if (!options.keepGoal) goal = null;
+  // カーソルを動かしたら、次に打つ文字は別に取り消す。
+  if (!options.editing) past.kind = null;
   picked = null;
   $('text').setSelectionRange(Math.min(anchor, focus), Math.max(anchor, focus), focus < anchor ? 'backward' : 'forward');
   // 書きかけの空の行は、カーソルが離れたら閉じる。
@@ -403,7 +407,7 @@ function positionIn(row, along) {
 function applyEdit(from, to, added, start, end = start) {
   $('text').setRangeText(added, from, to);
   followText();
-  select(start, end);
+  select(start, end, { editing: true });
   revealing = true;
   changed(0);
 }
@@ -1214,6 +1218,10 @@ function travel(step) {
   applyEdit(from, to, text.slice(from, to + grown), to + grown);
 }
 
+$('text').addEventListener('mousedown', () => { past.kind = null; });
+$('text').addEventListener('keydown', ({ key }) => {
+  if (/^(Arrow|Page|Home|End)/.test(key)) past.kind = null;
+});
 for (const field of [typing, $('text')]) {
   field.addEventListener('beforeinput', (event) => {
     const step = { historyUndo: -1, historyRedo: 1 }[event.inputType];

@@ -404,6 +404,16 @@ test('紙面の上で、段落の種類、太字、色、表を変える', async
   await expect(page.locator('#text')).toHaveValue('**あ**xいう\nえお');
   await page.keyboard.press('ControlOrMeta+z');
   await expect(page.locator('#text')).toHaveValue('あxいう\nえお');
+  // カーソルを動かした後に打った文字も、別に取り消す。
+  await page.evaluate(() => {
+    select(2);
+    insert('y');
+    select(0);
+    insert('z');
+  });
+  await expect(page.locator('#text')).toHaveValue('zあxyいう\nえお');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('#text')).toHaveValue('あxyいう\nえお');
   await page.fill('#text', 'あいう\nえお');
 
   await settled(page);
@@ -475,6 +485,13 @@ test('ルビの一部と、ページをまたぐ表の見出しを、紙面で�
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Enter');
   await expect(page.locator('#text')).toHaveValue('**東《とうきょう》**\n**京**へ');
+
+  // 半角の「|」で始めたルビの前にも、カーソルを出す。
+  await page.fill('#text', '|abc《えーびーしー》です。');
+  await settled(page);
+  await page.mouse.click(...await spotOf(page, 'abc'));
+  expect(await around(page)).toBe('〔〕|abc《えーびーしー》です。');
+  await expect(page.locator('.caret')).toHaveCount(1);
 
   await page.fill('#text', `| 品名 | 数 |\n|---|--:|\n${Array.from({ length: 80 }, (_, i) => `| 品${i} | ${i} |`).join('\n')}`);
   await settled(page);
