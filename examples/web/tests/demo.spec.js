@@ -363,6 +363,22 @@ test('紙面で、日本語入力の途中の文字も組み、確定で一回�
   await expect(page.locator('.composing')).toHaveCount(0);
   await page.keyboard.press('ControlOrMeta+z');
   await expect(page.locator('#text')).toHaveValue(MANUSCRIPT);
+
+  // 「文章」の欄での変換も、一回で取り消せる。
+  await page.fill('#text', '前');
+  await page.evaluate(async () => {
+    const text = $('text');
+    text.focus();
+    text.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    for (const typed of ['と', 'とうきょう', '東京']) {
+      text.value = `前${typed}`;
+      text.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
+    }
+    text.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('#text')).toHaveValue('前');
   expect(problems).toEqual([]);
 });
 

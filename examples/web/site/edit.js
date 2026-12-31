@@ -1189,7 +1189,7 @@ function unfinishedAt() {
 // ---- 取り消し。「文章」の欄と紙面で同じ履歴を使う。
 
 const HISTORY = 200;
-const past = { texts: [], now: -1, time: 0, kind: null, during: null, replacing: false, typed: false };
+const past = { texts: [], now: -1, time: 0, kind: null, during: null, replacing: false, typed: false, converting: null };
 
 /** 続けて打った文字は、まとめて一回で取り消す。 */
 function keepHistory() {
@@ -1203,21 +1203,28 @@ function keepHistory() {
   const line = text.slice(from, to + grown).includes('\n');
   // 書式を変えるなどの操作は、打った文字とまとめない。
   const kind = !past.typed || Math.abs(grown) > 4 || line ? null : grown < 0 ? 'remove' : 'add';
-  const joins = now > 0 && now === texts.length - 1 && (past.replacing || (composing ? composing === past.during : kind && kind === past.kind && Date.now() - past.time < 1000));
+  // 日本語入力は、始めてから確定するまでを一回とする。
+  const during = composing ?? past.converting;
+  const joins = now > 0 && now === texts.length - 1 && (past.replacing || (during ? during === past.during : kind && kind === past.kind && Date.now() - past.time < 1000));
   texts.splice(joins ? now : now + 1, Infinity, text);
   if (texts.length > HISTORY) texts.shift();
-  Object.assign(past, { now: texts.length - 1, time: Date.now(), kind, during: composing, replacing: false, typed: false });
+  Object.assign(past, { now: texts.length - 1, time: Date.now(), kind, during, replacing: false, typed: false });
 }
 
 function travel(step) {
   const text = past.texts[past.now + step];
-  if (text === undefined || composing) return;
+  if (text === undefined || composing || past.converting) return;
   const { from, to, grown } = difference($('text').value, text);
   past.now += step;
   past.kind = null;
   applyEdit(from, to, text.slice(from, to + grown), to + grown);
 }
 
+$('text').addEventListener('compositionstart', () => { past.converting = {}; });
+// 確定した文字を、この出来事の後に知らせるブラウザーがある。
+$('text').addEventListener('compositionend', () => setTimeout(() => {
+  past.converting = past.kind = null;
+}));
 $('text').addEventListener('mousedown', () => { past.kind = null; });
 $('text').addEventListener('keydown', ({ key }) => {
   if (/^(Arrow|Page|Home|End)/.test(key)) past.kind = null;
