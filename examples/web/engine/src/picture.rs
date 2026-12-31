@@ -33,30 +33,37 @@ pub struct Pixels {
 }
 
 impl Pixels {
-    /// `step` 画素四方を平均し、縦横を `step` 分の一にする。
+    /// 縦横をおよそ `step` 分の一にし、一つの画素にまとめる範囲の色を平均する。
     pub fn shrink(&self, step: usize) -> Self {
-        let size = (self.size.0 / step, self.size.1 / step);
-        let mean = |values: &[u8], channels: usize| {
-            let mut small = Vec::with_capacity(size.0 * size.1 * channels);
-            for y in 0..size.1 {
-                for x in 0..size.0 {
-                    for channel in 0..channels {
-                        let sum: usize = (0..step * step)
-                            .map(|i| {
-                                let (x, y) = (x * step + i % step, y * step + i / step);
-                                usize::from(values[(y * self.size.0 + x) * channels + channel])
-                            })
-                            .sum();
-                        small.push((sum / (step * step)) as u8);
+        let (width, height) = self.size;
+        let size = ((width / step).max(1), (height / step).max(1));
+        let mut color = Vec::with_capacity(size.0 * size.1 * 3);
+        let mut alpha = vec![];
+        for y in 0..size.1 {
+            for x in 0..size.0 {
+                let mut sums = [0_u64; 3];
+                let (mut weight, mut count) = (0, 0);
+                for row in y * height / size.1..(y + 1) * height / size.1 {
+                    for at in x * width / size.0..(x + 1) * width / size.0 {
+                        let at = row * width + at;
+                        // 透けた画素の色が輪郭ににじまないよう、不透明なほど重く数える。
+                        let opaque = self.alpha.as_ref().map_or(255, |alpha| alpha[at]);
+                        for (sum, value) in sums.iter_mut().zip(&self.color[at * 3..]) {
+                            *sum += u64::from(*value) * u64::from(opaque);
+                        }
+                        weight += u64::from(opaque);
+                        count += 1;
                     }
                 }
+                let half = weight / 2;
+                color.extend(sums.map(|sum| (sum + half).checked_div(weight).unwrap_or(255) as u8));
+                alpha.push(((weight + count / 2) / count) as u8);
             }
-            small
-        };
+        }
         Self {
             size,
-            color: mean(&self.color, 3),
-            alpha: self.alpha.as_ref().map(|alpha| mean(alpha, 1)),
+            color,
+            alpha: self.alpha.is_some().then_some(alpha),
             profile: self.profile.clone(),
             photo: self.photo,
         }
@@ -418,5 +425,31 @@ mod tests {
                 assert_eq!(orientation(&jpeg[..end]), None);
             }
         }
+    }
+
+    fn pixels(size: (usize, usize), color: Vec<u8>, alpha: Option<Vec<u8>>) -> Pixels {
+        Pixels {
+            size,
+            color,
+            alpha,
+            profile: None,
+            photo: false,
+        }
+    }
+
+    #[test]
+    fn thin_pictures_keep_a_pixel() {
+        let small = pixels((100, 3), [9; 900].into(), None).shrink(7);
+        assert_eq!((small.size, small.color), ((14, 1), vec![9; 42]));
+    }
+
+    #[test]
+    fn hidden_colors_do_not_bleed() {
+        let color = vec![255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let small = pixels((2, 2), color, Some(vec![255, 0, 0, 0])).shrink(2);
+        assert_eq!(
+            (small.color, small.alpha),
+            (vec![255, 0, 0], Some(vec![64]))
+        );
     }
 }
