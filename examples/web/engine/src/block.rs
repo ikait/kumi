@@ -376,14 +376,16 @@ impl Graph {
             })
         };
         let spaces = 2. * SPACE * BODY;
+        // 小さくしすぎても、文字が読める幅は残す。
+        let narrowest = 16. * unit;
         // 縦書きでは、グラフの幅が、行の進む向きの長さになる。
         let (title, lead, width, limit) = if vertical {
             let title = compose_title(line)?;
             let lead = lead_of(&title);
-            let width = chart.width.unwrap_or(0.8) * page;
+            let width = (chart.width.unwrap_or(0.8) * page).max(narrowest);
             (title, lead, width.min(page - spaces - lead), line)
         } else {
-            let width = chart.width.unwrap_or(1.) * line;
+            let width = (chart.width.unwrap_or(1.) * line).max(narrowest).min(line);
             let title = compose_title(width)?;
             let lead = lead_of(&title);
             (title, lead, width, page - spaces - lead)

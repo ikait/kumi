@@ -863,7 +863,8 @@ fn charts_fit_their_frames() {
         let (items, series) = (1 + next(12), 1 + next(4));
         let size = [10, 1000, 100_000][next(3) as usize];
         let negative = next(3) == 0 && kind != "円グラフ";
-        let mut text = format!("[{kind}] 題名（人）\n| 項目 |");
+        let percent = [5, 25, 50, 100][next(4) as usize];
+        let mut text = format!("[{kind}] 題名（人）{{width={percent}%}}\n| 項目 |");
         for column in 0..series {
             text += &format!(" {}{column} |", names[next(6) as usize]);
         }
