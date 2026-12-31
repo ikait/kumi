@@ -578,7 +578,10 @@ test('グラフを加えて数値を直し、紙面の上でも選んで変え�
     await page.evaluate(() => {
       const data = new DataTransfer();
       data.setData('text/plain', '4月\t1,200\t80\r\n5月\t1,500\t未定\r\n6月\t900\ta|b\r\n');
-      document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+      // Firefox は、ClipboardEvent に渡した内容を捨てる。
+      const event = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'clipboardData', { value: data });
+      document.activeElement.dispatchEvent(event);
     });
     await expect(page.locator('#chart-note')).toContainText('「未定」「a|b」');
     await page.getByLabel('2行目の系列2').fill('95');
