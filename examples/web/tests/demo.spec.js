@@ -546,6 +546,18 @@ test('紙面の上で、表の列の幅を変え、セルをつなぐ', async ({
   // 道具が増えても、押した紙面は動かない。
   const top = () => page.evaluate(() => Math.round($('pages').firstElementChild.getBoundingClientRect().top));
   const shown = await top();
+  // 紙面を送っても、つかめる印は残り、入力を受け取る欄はカーソルに付いていく。
+  expect(await page.evaluate(async () => {
+    const edge = document.querySelector('.column-edge');
+    const caret = document.querySelector('.caret');
+    const before = $('pages').scrollTop;
+    $('pages').scrollTop = before - 20;
+    await new Promise((done) => { setTimeout(done, 100); });
+    const apart = Math.abs(document.querySelector('#typing').getBoundingClientRect().top - caret.getBoundingClientRect().top);
+    const kept = edge.isConnected && caret.isConnected;
+    $('pages').scrollTop = before;
+    return { kept, near: apart < 1, sent: before > 0 };
+  })).toEqual({ kept: true, near: true, sent: true });
   // 操作しない間は、印を描き直さない。
   expect(await page.evaluate(async () => {
     const wait = (time) => new Promise((done) => { setTimeout(done, time); });

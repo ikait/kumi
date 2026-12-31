@@ -601,9 +601,16 @@ function showSelection(reveal = false) {
   if (!found) return;
   const caret = overlay(found.spot.page, `caret${start === end ? '' : ' quiet'}`, box(found.spot, found.along, 0, 1.2));
   if (reveal) caret.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  // 変換の候補がカーソルの近くに出るよう、入力を受け取る欄を重ねる。
-  const { left, top } = caret.getBoundingClientRect();
-  Object.assign(typing.style, { left: `${left}px`, top: `${top}px`, writingMode: sheet.vertical ? 'vertical-rl' : 'horizontal-tb' });
+  typing.style.writingMode = sheet.vertical ? 'vertical-rl' : 'horizontal-tb';
+  placeTyping();
+}
+
+/** 変換の候補がカーソルの近くに出るよう、入力を受け取る欄を、カーソルか選んだ枠に重ねる。 */
+function placeTyping() {
+  const mark = $('pages').querySelector('.caret, .picked');
+  if (!mark) return;
+  const { left, top } = mark.getBoundingClientRect();
+  Object.assign(typing.style, { left: `${left}px`, top: `${top}px` });
 }
 
 /** 紙面の位置（pt）に最も近い文字の前後に、カーソルを置く位置を求める。 */
@@ -1196,8 +1203,7 @@ function showPicked() {
   const frame = pickedFrame();
   if (!frame) return;
   const element = overlay(frame.page, `picked${frame.box ? ' free' : ''}`, frame.rect);
-  const { left, top } = element.getBoundingClientRect();
-  Object.assign(typing.style, { left: `${left}px`, top: `${top}px` });
+  placeTyping();
   if (frame.box) element.addEventListener('pointerdown', (event) => event.button || moveFrame(event, frame));
   for (const corner of ['nw', 'ne', 'sw', 'se']) {
     const handle = document.createElement('i');
@@ -1970,7 +1976,8 @@ function left() {
 }
 typing.addEventListener('blur', left);
 $('page-tools').addEventListener('focusout', left);
-$('pages').addEventListener('scroll', () => { if (editing) showSelection(); });
+// 印は紙面と一緒に動くので、描き直さない。描き直すと、つかんでいる印が消える。
+$('pages').addEventListener('scroll', () => { if (editing) placeTyping(); });
 $('pages').addEventListener('keydown', (event) => {
   if (event.key !== 'Enter' || event.target !== $('pages') || !spots.length) return;
   event.preventDefault();
