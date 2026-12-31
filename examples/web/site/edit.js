@@ -920,6 +920,13 @@ let charted = null;
 const cellText = (text) => text.replace(/\s*\n\s*/g, ' ').trim();
 const chartCells = () => [...$('chart-grid').querySelectorAll('tr[data-row]')].map((row) => [...row.querySelectorAll('input')]);
 
+/** 数値として読めるセル。見出しの行を見分けるので、engine/src/chart.rs の `value` と同じ決まりにする。 */
+function isNumber(cell) {
+  const plain = readInline(cell).map(({ c }) => c).join('').normalize('NFKC').replace(/[−▲△]/g, '-').trim();
+  const [, before, digits] = plain.match(/^([-+¥$€£約 ]*)(\d[\d,.]*)[^\d~〜/:-]{0,8}$/) ?? [];
+  return digits !== undefined && before.split('-').length < 3 && !Number.isNaN(Number(digits.replaceAll(',', '')));
+}
+
 function openChart(at) {
   const text = $('text').value;
   const chart = chartAt(text, at);
@@ -932,7 +939,7 @@ function openChart(at) {
   const ruled = cells.length > 1 && cells[1].every((cell) => /^:*-+:*$/.test(cell));
   if (ruled) cells.splice(1, 1);
   // 見出しのない表には、系列の名前を書く行を加える。
-  else if (cells[0].slice(1).some((cell) => /\d/.test(cell))) cells.unshift(cells[0].map(() => ''));
+  else if (cells.length < 2 || cells[0].slice(1).some(isNumber)) cells.unshift(cells[0].map(() => ''));
   charted = { from: chart.from, to: chart.to };
   // 開いてから閉じるまでの変更を、一回で取り消せるようにする。
   past.kind = null;

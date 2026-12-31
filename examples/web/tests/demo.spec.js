@@ -633,6 +633,26 @@ test('グラフを加えて数値を直し、紙面の上でも選んで変え�
   await expect(text).toHaveValue(`${table}\n[棒グラフ]\n${table}\n終わり`);
   await settled(page);
 
+  // 見出しを示す行がない表でも、題名を変えるだけでは数値を失わない。
+  for (const [rows, kept] of [
+    ['| 4月 | １００ |\n| 5月 | ２００ |', '|  |  |\n|---|--:|\n| 4月 | １００ |\n| 5月 | ２００ |'],
+    ['| 月 | 売上2025 |\n| 4月 | 100 |', '| 月 | 売上2025 |\n|---|--:|\n| 4月 | 100 |'],
+  ]) {
+    await page.fill('#text', `[棒グラフ] 題名\n${rows}`);
+    await settled(page);
+    const marks = () => page.evaluate(() => sheet.pages[0].shapes.filter(([, , stroke]) => !stroke).length);
+    const before = await marks();
+    await page.evaluate(() => openChart(0));
+    await page.fill('#chart-title', '新しい題名');
+    await page.click('#chart-close');
+    await expect(text).toHaveValue(`[棒グラフ] 新しい題名\n${kept}`);
+    await settled(page);
+    expect(await marks()).toBe(before);
+  }
+  // 数値の見分け方を、engine/src/chart.rs の検査と同じ例で確かめる。
+  expect(await page.evaluate(() => ['1,200', '▲3.5%', '−12', '￥９８０', '約12万人', '**5**'].filter((cell) => !isNumber(cell)))).toEqual([]);
+  expect(await page.evaluate(() => ['', '未定', '10〜20', '1/2', '1億2000万', '第3期', '3-4', '1.2.3'].filter(isNumber))).toEqual([]);
+
   // グラフをまたいで選んだ文字を消すと、グラフも消える。
   await page.fill('#text', `始めの文章\n[円グラフ] 題名\n${table}\n終わりの文章`);
   await settled(page);

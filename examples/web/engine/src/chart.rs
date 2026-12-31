@@ -125,7 +125,7 @@ fn value(text: &str) -> Option<Value> {
     let (digits, suffix) = rest.split_at(end);
     if suffix
         .chars()
-        .any(|c| c.is_ascii_digit() || matches!(c, '-' | '~' | '〜' | '/' | ':'))
+        .any(|c| c.is_ascii_digit() || matches!(c, '-' | '~' | '〜' | '～' | '/' | ':'))
         || suffix.chars().count() > 8
     {
         return None;
