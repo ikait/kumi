@@ -11,6 +11,7 @@ use pine_core::import::{DocumentAdapter, XhtmlAdapter};
 use pine_core::layout::{LayoutEngine, ViewportSpec};
 use pine_core::pagination::PaginatedChapter;
 
+use crate::chart::{self, Chart, Drawing, LABEL_SCALE};
 use crate::compose::{cell_stylesheet, Options, PlacedImage, Sheet, BODY};
 use crate::markup::{inset_mark, Align, Inset, Place, Shown, Table, Text};
 use crate::picture::Pictures;
@@ -82,6 +83,19 @@ struct Framed {
     full: f32,
 }
 
+/// 組んだグラフと、本文の中での大きさ。寸法の向きは `Framed` と同じ。
+struct Graph {
+    drawing: Drawing,
+    start: f32,
+    along: f32,
+    across: f32,
+    title: Option<Small>,
+    /// 題名と、題名の後の空きの長さ。
+    lead: f32,
+    place: Place,
+    full: f32,
+}
+
 /// 本文に差し込む一まとまり。ページの境目では分かれない。
 #[derive(Clone, Copy)]
 enum Block {
@@ -92,12 +106,14 @@ enum Block {
         with_header: bool,
     },
     Figure(usize),
+    Graph(usize),
 }
 
 pub struct Blocks<'a> {
     options: &'a Options,
     grids: Vec<Grid>,
     figures: Vec<Figure>,
+    graphs: Vec<Graph>,
     viewport: ViewportSpec,
     /// 差し込む場所の番号とまとまり。本文に出る順に並ぶ。
     order: Vec<(usize, Block)>,
@@ -193,7 +209,7 @@ fn column_widths(natural: &[f32], least: &[f32], room: f32) -> Option<Vec<f32>> 
 }
 
 /// 塗った色の上で読みやすい文字の色。白と黒のうち、明るさの差が大きいほうを選ぶ。
-fn on(color: [u8; 3]) -> [u8; 3] {
+pub(crate) fn on(color: [u8; 3]) -> [u8; 3] {
     let [red, green, blue] = color.map(|value| {
         let value = f32::from(value) / 255.;
         if value <= 0.04045 {
@@ -212,18 +228,11 @@ fn small(
     fonts: &Fonts,
     options: &Options,
     text: &Text,
-    header: bool,
+    role: Role,
+    color: [u8; 3],
     align: Align,
     along: f32,
 ) -> Result<Small, String> {
-    let role = Role {
-        heading: false,
-        bold: header,
-    };
-    let color = match options.filled_header && header {
-        true => on(options.accent_ink()),
-        false => options.text_ink(),
-    };
     let html = cell_stylesheet(options, role, color, align, &text.html);
     let chapter = XhtmlAdapter
         .import(&html)
@@ -231,7 +240,7 @@ fn small(
             LayoutEngine::new(fonts)
                 .layout_chapter(&publication, viewport(options.vertical, along, WIDE))
         })
-        .map_err(|error| format!("表か画像の説明を組めませんでした（{error}）。"))?;
+        .map_err(|error| format!("表、画像の説明、グラフの題名を組めませんでした（{error}）。"))?;
     let origins = Rc::new(Origins::new(&html, &text.places));
     Ok(Small { chapter, origins })
 }
@@ -300,7 +309,16 @@ impl Figure {
             let caption = (!image.caption.html.is_empty())
                 .then(|| {
                     let room = (room / CAPTION_SCALE).max(BODY * 2.);
-                    small(fonts, options, &image.caption, false, Align::Center, room)
+                    let ink = options.text_ink();
+                    small(
+                        fonts,
+                        options,
+                        &image.caption,
+                        Role::default(),
+                        ink,
+                        Align::Center,
+                        room,
+                    )
                 })
                 .transpose()?;
             let below = caption.as_ref().map_or(0., |caption| {
@@ -330,11 +348,87 @@ impl Figure {
     }
 }
 
+impl Graph {
+    fn new(
+        chart: &Chart,
+        fonts: &Fonts,
+        options: &Options,
+        (line, page): (f32, f32),
+    ) -> Result<Self, String> {
+        let vertical = options.vertical;
+        let unit = LABEL_SCALE * BODY;
+        let compose_title = |along: f32| {
+            (!chart.title.html.is_empty())
+                .then(|| {
+                    let room = (along / TABLE_SCALE).max(BODY * 2.);
+                    let role = Role {
+                        heading: false,
+                        bold: true,
+                    };
+                    let ink = options.text_ink();
+                    small(fonts, options, &chart.title, role, ink, Align::Start, room)
+                })
+                .transpose()
+        };
+        let lead_of = |title: &Option<Small>| {
+            title.as_ref().map_or(0., |title| {
+                across(&title.chapter, vertical) * TABLE_SCALE + CAPTION_GAP * BODY
+            })
+        };
+        let spaces = 2. * SPACE * BODY;
+        // 小さくしすぎても、文字が読める幅は残す。
+        let narrowest = 16. * unit;
+        // 縦書きでは、グラフの幅が、行の進む向きの長さになる。
+        let (title, lead, width, limit) = if vertical {
+            let title = compose_title(line)?;
+            let lead = lead_of(&title);
+            let width = (chart.width.unwrap_or(0.8) * page).max(narrowest);
+            (title, lead, width.min(page - spaces - lead), line)
+        } else {
+            let width = (chart.width.unwrap_or(1.) * line).max(narrowest).min(line);
+            let title = compose_title(width)?;
+            let lead = lead_of(&title);
+            (title, lead, width, page - spaces - lead)
+        };
+        let least = 6. * unit;
+        if limit < least || width < unit * 4. {
+            return Err(
+                "グラフの題名が長いか紙面が小さく、グラフが一ページに収まりません。".into(),
+            );
+        }
+        let drawing = chart::compose(chart, fonts, options, width / unit, limit / unit);
+        let height = drawing.height * unit;
+        let (along, across) = if vertical {
+            (height, width)
+        } else {
+            (width, height)
+        };
+        Ok(Self {
+            drawing,
+            start: if vertical { 0. } else { (line - along) / 2. },
+            along,
+            across,
+            title,
+            lead,
+            place: chart.place,
+            full: if vertical { page } else { line },
+        })
+    }
+}
+
 impl Grid {
     fn new(table: &Table, fonts: &Fonts, options: &Options, along: f32) -> Result<Self, String> {
         let columns = table.align.len();
         let compose = |cell: &Text, bold: bool, align: Align, along: f32| {
-            small(fonts, options, cell, bold, align, along)
+            let role = Role {
+                heading: false,
+                bold,
+            };
+            let color = match options.filled_header && bold {
+                true => on(options.accent_ink()),
+                false => options.text_ink(),
+            };
+            small(fonts, options, cell, role, color, align, along)
         };
         // 見出しだけの表は、見出しを本文の行として扱う。
         let (header, rows) = match &table.header {
@@ -429,6 +523,7 @@ impl<'a> Blocks<'a> {
             options,
             grids: vec![],
             figures: vec![],
+            graphs: vec![],
             viewport,
             order: vec![],
         };
@@ -454,6 +549,13 @@ impl<'a> Blocks<'a> {
                     }
                     blocks.grids.push(content);
                 }
+                Inset::Chart(chart) => {
+                    let graph = Graph::new(chart, fonts, options, (along, room))?;
+                    blocks
+                        .order
+                        .push((place, Block::Graph(blocks.graphs.len())));
+                    blocks.graphs.push(graph);
+                }
                 Inset::Figure(images) => {
                     let figure = Figure::new(images, fonts, options, pictures, (along, room))?;
                     blocks
@@ -470,6 +572,10 @@ impl<'a> Blocks<'a> {
     fn extent(&self, block: Block) -> f32 {
         let (grid, first, end, with_header) = match block {
             Block::Figure(index) => return self.figures[index].extent,
+            Block::Graph(index) => {
+                let graph = &self.graphs[index];
+                return graph.lead + graph.across + 2. * SPACE * BODY;
+            }
             Block::Rows {
                 grid,
                 first,
@@ -567,8 +673,40 @@ impl<'a> Blocks<'a> {
                 end,
                 with_header,
             } => self.draw_rows(&self.grids[grid], first..end, with_header, sheet, &point),
+            Block::Graph(index) => self.draw_graph(&self.graphs[index], sheet, &point),
             Block::Figure(index) => self.draw_figure(&self.figures[index], sheet, &point),
         }
+    }
+
+    fn draw_graph(&self, graph: &Graph, sheet: &mut Sheet, point: &dyn Fn(f32, f32) -> (f32, f32)) {
+        let (vertical, scale) = (self.options.vertical, sheet.scale);
+        let begin = SPACE * BODY;
+        if let Some(title) = &graph.title {
+            let corner = point(graph.start * scale, begin * scale);
+            sheet.origins = Some(title.origins.clone());
+            sheet.place(&title.chapter, corner, scale * TABLE_SCALE, self.options);
+            sheet.origins = None;
+        }
+        let (along, across) = (graph.along * scale, graph.across * scale);
+        let (x, y) = point(graph.start * scale, (begin + graph.lead) * scale);
+        let rect = if vertical {
+            [x - across, y, across, along]
+        } else {
+            [x, y, along, across]
+        };
+        sheet.picture(PlacedImage {
+            key: None,
+            name: String::new(),
+            rect,
+            place: graph.place,
+            full: graph.full * scale,
+            chart: true,
+        });
+        // 文字を置くと座標の原点が変わるので、最後に戻す。
+        let kept = (sheet.origin, sheet.scale);
+        let size = LABEL_SCALE * BODY * scale;
+        graph.drawing.draw(sheet, (rect[0], rect[1]), size);
+        (sheet.origin, sheet.scale) = kept;
     }
 
     fn draw_figure(
@@ -593,6 +731,7 @@ impl<'a> Blocks<'a> {
                 rect,
                 place: picture.place,
                 full: picture.full * scale,
+                chart: false,
             });
             let Some(caption) = &picture.caption else {
                 continue;

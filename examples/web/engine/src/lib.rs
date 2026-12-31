@@ -3,6 +3,7 @@
 #[cfg(feature = "agent")]
 pub mod agent;
 mod block;
+pub mod chart;
 pub mod compose;
 pub mod font;
 mod front;
@@ -142,6 +143,15 @@ impl Engine {
                         ])
                     })
                     .collect();
+                // グラフの図形。輪郭、色、線の太さで表し、塗りつぶす図形の太さは 0 とする。
+                let shapes: Vec<_> = page
+                    .shapes
+                    .iter()
+                    .map(|shape| {
+                        let color = compose::hex(shape.color);
+                        json!([shape.outline(), color, shape.stroke.unwrap_or(0.)])
+                    })
+                    .collect();
                 // 目次の行の場所と、行き先のページ。
                 let links: Vec<_> = page
                     .links
@@ -151,7 +161,7 @@ impl Engine {
                     })
                     .collect();
                 let mut result = json!({
-                    "glyphs": glyphs, "colors": colors, "rules": rules, "links": links,
+                    "glyphs": glyphs, "colors": colors, "rules": rules, "shapes": shapes, "links": links,
                     "images": images, "text": text,
                 });
                 if let Some(units) = &units {
@@ -172,11 +182,19 @@ impl Engine {
                         .images
                         .iter()
                         .map(|image| {
+                            // グラフには、直したほうがよい点を添える。画像では null とする。
+                            let troubles = image.chart.then(|| -> Vec<_> {
+                                let own = page.troubles.iter();
+                                own.filter(|trouble| trouble.place == image.place)
+                                    .map(|trouble| trouble.message.as_str())
+                                    .collect()
+                            });
                             json!([
                                 unit(image.place.0),
                                 unit(image.place.1),
                                 image.rect,
-                                image.full
+                                image.full,
+                                troubles
                             ])
                         })
                         .collect();

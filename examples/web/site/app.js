@@ -618,6 +618,7 @@ function refresh() {
 }
 
 async function compose() {
+  const [told, turn] = [notice, wanted];
   const values = readForm();
   const chosen = chooseFonts(fonts, { body: values.family, heading: values.headings, latin: values.latin });
   const options = { ...engineOptions(values), ...chosen.options, spots: true, caret: unfinishedAt() };
@@ -630,12 +631,13 @@ async function compose() {
     for (const [face, glyph, path] of result.outlines) outlines.set(`${face}/${glyph}`, new Path2D(path));
     sheet = { ...result, vertical: options.vertical, text: options.text, held: options.caret === undefined ? undefined : lineAt(options.text, options.caret).from };
     showWarning([
-      notice,
+      told,
       chosen.missing.length && `書体のファイルがないので、初めからある書体で組んでいます: ${chosen.missing.join('、')}`,
       result.missing.length && `書体にない文字があります: ${result.missing.slice(0, 20).join(' ')}`,
       result.missingImages.length && `画像が見つかりません: ${result.missingImages.join('、')}`,
     ].filter(Boolean).join('　'));
-    notice = '';
+    // 組んでいる間に加わった知らせと、すぐに組み直すときの知らせは、次に出す。
+    if (notice === told && wanted === turn) notice = '';
     $('status').textContent = '';
     $('count').textContent = `${result.pages.length} ページ`;
     showPages();
@@ -678,6 +680,12 @@ function draw(canvas, page, cssWidth) {
   for (const [x, y, width, height, color] of page.rules) {
     context.fillStyle = color;
     context.fillRect(x, y, width, height);
+  }
+  context.lineCap = context.lineJoin = 'round';
+  for (const [outline, color, stroke] of page.shapes) {
+    context.fillStyle = context.strokeStyle = color;
+    context.lineWidth = stroke;
+    context[stroke ? 'stroke' : 'fill'](new Path2D(outline));
   }
   context.fillStyle = '#000';
   const { glyphs, colors } = page;

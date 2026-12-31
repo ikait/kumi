@@ -4,9 +4,11 @@ use serde_json::{json, Value};
 use skrifa::instance::Size;
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::MetadataProvider;
-use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Rect, Transform};
+use tiny_skia::{
+    Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Rect, Stroke, Transform,
+};
 
-use crate::compose::{Composed, Placed};
+use crate::compose::{Composed, Placed, Shape, Step};
 use crate::picture::Pictures;
 use crate::text::Faces;
 use crate::Engine;
@@ -42,6 +44,19 @@ fn outline(faces: &Faces, glyph: &Placed) -> Option<tiny_skia::Path> {
     pen.0.finish()
 }
 
+fn contour(shape: &Shape) -> Option<tiny_skia::Path> {
+    let mut path = PathBuilder::new();
+    for step in &shape.steps {
+        match *step {
+            Step::Move(x, y) => path.move_to(x, y),
+            Step::Line(x, y) => path.line_to(x, y),
+            Step::Curve([a, b, c, d, x, y]) => path.cubic_to(a, b, c, d, x, y),
+            Step::Close => path.close(),
+        }
+    }
+    path.finish()
+}
+
 fn draw(
     composed: &Composed,
     faces: &Faces,
@@ -68,6 +83,26 @@ fn draw(
         paint.set_color_rgba8(red, green, blue, 255);
         if let Some(rect) = Rect::from_xywh(x, y, width, height) {
             image.fill_rect(rect, &paint, Transform::from_scale(scale, scale), None);
+        }
+    }
+    for shape in &content.shapes {
+        let [red, green, blue] = shape.color;
+        paint.set_color_rgba8(red, green, blue, 255);
+        let Some(path) = contour(shape) else {
+            continue;
+        };
+        let place = Transform::from_scale(scale, scale);
+        match shape.stroke {
+            Some(width) => {
+                let stroke = Stroke {
+                    width,
+                    line_cap: LineCap::Round,
+                    line_join: LineJoin::Round,
+                    ..Stroke::default()
+                };
+                image.stroke_path(&path, &paint, &stroke, place, None);
+            }
+            None => image.fill_path(&path, &paint, FillRule::Winding, place, None),
         }
     }
     for glyph in &content.glyphs {
@@ -113,7 +148,13 @@ fn issues(composed: &Composed, pictures: &Pictures) -> Vec<Value> {
         }));
     }
     for (index, page) in composed.pages.iter().enumerate() {
-        for image in &page.images {
+        for trouble in &page.troubles {
+            issues.push(json!({
+                "kind": trouble.kind, "page": index + 1, "text": trouble.chart,
+                "message": trouble.message,
+            }));
+        }
+        for image in page.images.iter().filter(|image| !image.chart) {
             let Some(picture) = image.key.as_ref().and_then(|key| pictures.get(key)) else {
                 issues.push(json!({
                     "kind": "missing_image", "page": index + 1, "text": image.name,

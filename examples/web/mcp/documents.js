@@ -26,7 +26,7 @@ const settingShape = {
   latinFont: fontName.describe('英数字だけに使う書体。same は本文や見出しと同じ。ほかは利用者の書体の name で指定する'),
   headingColor: hex('見出しと表紙の題名の色'),
   textColor: hex('本文の色'),
-  accentColor: hex('表の罫線、箇条書きの記号、区切りの線の色'),
+  accentColor: hex('表の罫線、グラフの最初の系列、箇条書きの記号、区切りの線の色'),
   filledHeader: z.boolean().describe('表の見出しの行を accentColor で塗る。文字は、読みやすい白か黒になる'),
   colors: z.array(z.object({
     name: z.string().trim().min(1).max(20).regex(/^[^[\]{}\n]+$/, '色の名前に括弧は使えません').describe('色の名前'),
@@ -108,6 +108,10 @@ export function applyEdits(text, edits) {
 }
 
 /** 原稿の記法で表せない Markdown を挙げる。 */
+const CHART_KINDS = ['棒グラフ', '横棒グラフ', '積み上げ棒グラフ', '折れ線グラフ', '円グラフ'];
+/** 「[…グラフ]」で始まる行と、空の行を除いた次の行。 */
+const CHART_LINE = /^[ \t　]*(?:\[([^\]\n]*(?:グラフ|チャート))\s*\](?![({])|［([^］\n]*(?:グラフ|チャート))\s*］)[^\n]*(?:\n\s*([^\n]*))?/gm;
+
 export function unsupported(text, colors = []) {
   const names = new Set(colors.map(({ name }) => name));
   // 登録した色は使えるので、調べる前に除く。
@@ -118,13 +122,15 @@ export function unsupported(text, colors = []) {
     [/^```/m, 'コードの枠'],
     [/^#{4,} /m, '4 段目以下の見出し'],
     [/^> /m, '引用（>）'],
-    [/\[[^\]\n]+\]\{(?!\s*(?:赤|青|緑|橙|紫|茶|灰|red|blue|green|orange|purple|brown|gray|#[0-9a-fA-F]{6})\s*\})[^}\n]*\}/, '使えない色'],
+    [/\[(?!\s*(?:横|積み上げ)?棒グラフ\s*\]|\s*(?:折れ線|円)グラフ\s*\])[^\]\n]+\]\{(?!\s*(?:赤|青|緑|橙|紫|茶|灰|red|blue|green|orange|purple|brown|gray|#[0-9a-fA-F]{6})\s*\})[^}\n]*\}/, '使えない色'],
     [/<\/?(?:b|strong|em|i|u|br|span|div|p|table)\b[^>\n]*>/i, 'HTML'],
   ];
-  return checks.flatMap(([pattern, name]) => {
+  const charts = [...text.matchAll(CHART_LINE)].filter(([, kind, wide, next]) => !CHART_KINDS.includes((kind ?? wide).trim()) || !/^\s*\|.*\|\s*$/.test(next ?? ''));
+  const broken = charts.slice(0, 1).map(([whole]) => ({ kind: 'broken_chart', text: whole.trim().split('\n')[0].slice(0, 60), message: `グラフになっていません。種類は${CHART_KINDS.join('、')}のどれかにし、次の行から「| 項目 | 数 |」の形の表を書いてください。` }));
+  return broken.concat(checks.flatMap(([pattern, name]) => {
     const found = text.match(pattern);
     return found ? [{ kind: 'unsupported_markup', text: found[0].trim().slice(0, 60), message: `${name}の記法には対応していません。記号がそのまま紙面に出るので、別の書き方にしてください。` }] : [];
-  });
+  }));
 }
 
 const IMAGE_LIMIT = 30e6;

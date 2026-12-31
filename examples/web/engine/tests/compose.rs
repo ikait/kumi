@@ -1,7 +1,7 @@
 //! 実際の書体で組み、文字の欠けや紙面からのはみ出しがないことを確かめる。
 //! 書体は scripts/build-web-demo.sh が .tmp/web-fonts に取得する。
 use pine_web_engine::{
-    compose::compose,
+    compose::{compose, Shape, Step},
     text::{Face, Faces},
     Engine,
 };
@@ -48,7 +48,11 @@ fn options(text: &str, changes: Value) -> Value {
 #[test]
 fn every_character_stays_inside_the_sheet() {
     let faces = faces();
-    for text in [BOOKLET, REPORT] {
+    // グラフの文字は、別の検査で確かめる。
+    let start = REPORT.find("[横棒グラフ]").unwrap();
+    let end = start + REPORT[start..].find("\n\n").unwrap();
+    let report = format!("{}{}", &REPORT[..start], &REPORT[end..]);
+    for text in [BOOKLET, &report] {
         for vertical in [true, false] {
             for columns in [1, 2, 3] {
                 for proportional in [true, false] {
@@ -827,4 +831,136 @@ fn colors_reach_tables_lists_and_text() {
             }));
         }
     }
+}
+
+const KINDS: [&str; 5] = [
+    "棒グラフ",
+    "積み上げ棒グラフ",
+    "横棒グラフ",
+    "折れ線グラフ",
+    "円グラフ",
+];
+
+/// 項目の数、系列の数、名前の長さ、数値の桁と符号を変えても、図が枠に収まり、文字が重ならない。
+#[test]
+fn charts_fit_their_frames() {
+    let faces = faces();
+    let mut seed = 7u32;
+    let mut next = |limit: u32| {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+        (seed >> 16) % limit
+    };
+    let names = [
+        "駅",
+        "4月",
+        "北海道",
+        "Webからの予約",
+        "職員の対応がていねいだった",
+        "2026",
+    ];
+    for case in 0..150 {
+        let (kind, vertical) = (KINDS[case % 5], next(2) == 0);
+        let (items, series) = (1 + next(12), 1 + next(4));
+        let size = [10, 1000, 100_000][next(3) as usize];
+        let negative = next(3) == 0 && kind != "円グラフ";
+        let percent = [5, 25, 50, 100][next(4) as usize];
+        let mut text = format!("[{kind}] 題名（人）{{width={percent}%}}\n| 項目 |");
+        for column in 0..series {
+            text += &format!(" {}{column} |", names[next(6) as usize]);
+        }
+        text += &format!("\n|---|{}", "--:|".repeat(series as usize));
+        for item in 0..items {
+            text += &format!("\n| {}{item} |", names[next(6) as usize]);
+            for _ in 0..series {
+                let sign = if negative && next(2) == 0 { "▲" } else { "" };
+                text += &format!(" {sign}{} |", next(size));
+            }
+        }
+        let changes = json!({ "vertical": vertical, "sans": true, "columns": 1 + next(2), "width": 210, "height": 297 });
+        let parsed = serde_json::from_value(options(&text, changes)).unwrap();
+        let composed = compose(&parsed, &faces, &Default::default()).unwrap();
+        let page = &composed.pages[0];
+        let image = page.images.iter().find(|image| image.chart).unwrap();
+        let [left, top, width, height] = image.rect;
+        let inside = |x: f32, y: f32| {
+            let slack = 2.5;
+            x > left - slack
+                && x < left + width + slack
+                && y > top - slack
+                && y < top + height + slack
+        };
+        for shape in &page.shapes {
+            for step in &shape.steps {
+                if let Step::Move(x, y) | Step::Line(x, y) | Step::Curve([.., x, y]) = *step {
+                    assert!(inside(x, y), "{x} {y} {:?}\n{text}", image.rect);
+                }
+            }
+        }
+        // 題名は枠の外にある。
+        let labels: Vec<_> = page
+            .glyphs
+            .iter()
+            .filter(|glyph| (glyph.size - 8.).abs() < 0.01)
+            .collect();
+        assert!(!labels.is_empty());
+        for (index, glyph) in labels.iter().enumerate() {
+            assert!(
+                inside(glyph.x, glyph.y - glyph.size * 0.4),
+                "「{}」\n{text}",
+                glyph.text
+            );
+            if !page.troubles.is_empty() {
+                continue;
+            }
+            for other in &labels[..index] {
+                let (x, y) = ((glyph.x - other.x).abs(), (glyph.y - other.y).abs());
+                assert!(
+                    x > glyph.size * 0.2 || y > glyph.size * 0.8,
+                    "「{}」と「{}」\n{text}",
+                    other.text,
+                    glyph.text
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn bars_show_the_numbers_as_written() {
+    let faces = faces();
+    let text = "[棒グラフ] 増減{width=50%}\n\n| 月 | 数 |\n|---|--:|\n| 4月 | 1,200 |\n| 5月 | ▲600 |\n| 6月 |  |\n| 7月 | 未定 |\n本文";
+    let changes = json!({ "vertical": false, "accentColor": "#c8102e" });
+    let options = serde_json::from_value(options(text, changes)).unwrap();
+    let composed = compose(&options, &faces, &Default::default()).unwrap();
+    let page = &composed.pages[0];
+    let shown: String = page
+        .glyphs
+        .iter()
+        .map(|glyph| glyph.text.as_str())
+        .collect();
+    assert_eq!(shown, "増減4月5月6月7月1,200▲600本文");
+    let image = &page.images[0];
+    assert!((image.rect[2] / image.full - 0.5).abs() < 0.01);
+    assert!(composed.missing_images().is_empty());
+    // 二本の棒は、設定した色で、数値に比例した長さになる。
+    let bars: Vec<_> = page
+        .shapes
+        .iter()
+        .filter(|shape| shape.stroke.is_none())
+        .collect();
+    let length = |shape: &Shape| {
+        let ys = shape.steps.iter().filter_map(|step| match *step {
+            Step::Move(_, y) | Step::Line(_, y) | Step::Curve([.., y]) => Some(y),
+            Step::Close => None,
+        });
+        let (low, high) = ys.fold((f32::MAX, f32::MIN), |(low, high), y| {
+            (low.min(y), high.max(y))
+        });
+        high - low
+    };
+    assert_eq!(bars.len(), 2);
+    assert!(bars.iter().all(|bar| bar.color == [0xc8, 0x10, 0x2e]));
+    assert!((length(bars[0]) / length(bars[1]) - 2.).abs() < 0.01);
+    let kinds: Vec<_> = page.troubles.iter().map(|trouble| trouble.kind).collect();
+    assert_eq!(kinds, ["not_a_number"]);
 }
