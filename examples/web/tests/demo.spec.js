@@ -1220,6 +1220,13 @@ test('グラフを加えて数値を直し、紙面の上でも選んで変え�
   await page.click('#chart-close');
   await expect(text).toHaveValue(/\n\[棒グラフ\]\n\| 月 \| 本館 \|\n\|---\|--:\|\n\| 4月 \| 3 \|\n終わり$/);
 
+  // 見出しのない表では、先頭の行の数値も見て、残す列を決める。
+  await page.fill('#text', '| 甲 | 100 | 1 | 注 |\n| 乙 |  | 2 | 注 |');
+  await page.evaluate(() => $('text').setSelectionRange(3, 3));
+  await choose(page, '#add-chart');
+  await page.click('#chart-close');
+  await expect(text).toHaveValue(/\[棒グラフ\]\n\| 甲 \| 100 \| 1 \|\n\| 乙 \|  \| 2 \|$/);
+
   // 見出しを示す行がない表でも、題名を変えるだけでは数値を失わない。
   for (const [rows, kept] of [
     ['| 4月 | １００ |\n| 5月 | ２００ |', '|  |  |\n|---|--:|\n| 4月 | １００ |\n| 5月 | ２００ |'],

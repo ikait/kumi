@@ -1995,7 +1995,9 @@ function plainRows(lines) {
 /** 数値が一つもない列を、項目の名前の列を除いて外す。 */
 function numberColumns(rows) {
   const cells = rows.split('\n').map((row) => row.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/));
-  const kept = cells[0].map((_, c) => c === 0 || cells.slice(1).some((row) => isNumber(row[c] ?? '')));
+  // 見出しを示す行がない表では、先頭の行も数値とみなす。
+  const body = cells[1]?.every((cell) => /^\s*:?-+:?/.test(cell)) ? cells.slice(2) : cells;
+  const kept = cells[0].map((_, c) => c === 0 || body.some((row) => isNumber(row[c] ?? '')));
   if (kept.filter(Boolean).length < 2) return rows;
   return cells.map((row) => `|${row.filter((_, c) => kept[c]).join('|')}|`).join('\n');
 }
@@ -2553,7 +2555,12 @@ tool('place-flow', 'click', () => pickedFrame()?.box && returnFrame());
 tool('image-free', 'click', () => changeFrame({ x: '右', y: '上', ...($('frame-full').getAttribute('aria-pressed') === 'true' && { width: '45%', height: null }) }));
 for (const field of [$('image-caption'), $('frame-caption')]) {
   field.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) event.target.blur();
+    if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
+    // 移った先の紙面に、改行として届かないようにする。
+    event.preventDefault();
+    event.target.blur();
+    // 紙面に戻り、選んだ物を続けて動かしたり消したりできるようにする。
+    if (editing) startEditing();
   });
 }
 tool('frame-caption', 'change', ({ value }) => renameFrame(value.trim()));
