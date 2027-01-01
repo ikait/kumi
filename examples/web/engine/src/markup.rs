@@ -328,7 +328,15 @@ fn wrapped<'a>(text: &'a str, notation: Notation, linked: bool) -> Option<Wrappe
             rest,
         });
     }
-    if let Some((inner, rest)) = enclosed("《《", "》》") {
+    if let Some((inner, rest)) = enclosed("《《", "》》").map(|(inner, rest)| {
+        // 最後の文字にルビがあると「》」が三つ続く。一つ目はルビの終わりとする。
+        match rest.strip_prefix('》') {
+            Some(after) if inner.matches('《').count() > inner.matches('》').count() => {
+                (&text["《《".len()..][..inner.len() + "》".len()], after)
+            }
+            _ => (inner, rest),
+        }
+    }) {
         return Some(Wrapped {
             open: "<em>".into(),
             close: "</em>",
@@ -1696,6 +1704,13 @@ mod tests {
             "<p>この<ruby>漢字<rt>かんじ</rt></ruby>と<ruby>ＡＢ<rt>エービー</rt></ruby></p>"
         );
         assert_eq!(body("《《傍点》》だ"), "<p><em>傍点</em>だ</p>");
+        assert_eq!(
+            body("《《｜東京《とうきょう》》》だ"),
+            format!(
+                "<p><em>{}</em>だ</p>",
+                body("東京《とうきょう》")[3..].trim_end_matches("</p>")
+            )
+        );
     }
 
     #[test]

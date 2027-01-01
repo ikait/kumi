@@ -45,6 +45,11 @@ function wrappedPart(text, linked) {
   const bold = enclosed('**', '**');
   if (bold) return { ...bold, style: { bold: true } };
   const dots = enclosed('《《', '》》');
+  // 最後の文字にルビがあると「》」が三つ続く。一つ目はルビの終わりとする。engine/src/markup.rs と同じ決まり。
+  if (dots && text[dots.length] === '》' && dots.inner.split('《').length > dots.inner.split('》').length) {
+    dots.inner += '》';
+    dots.length++;
+  }
   if (dots) return { ...dots, style: { dots: true } };
   return bracketed(text, linked);
 }

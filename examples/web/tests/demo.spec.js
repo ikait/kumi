@@ -603,6 +603,23 @@ test('紙面の上で、一部の文字の大きさと書体を変え、リン�
   await page.check('#page-dots');
   await page.keyboard.press('Escape');
   await expect(page.locator('#text')).toHaveValue(/\n《《次》》の行。$/);
+  // 傍点とルビは重ねられる。
+  await settled(page);
+  await choose('次', 1);
+  await page.click('#more-open');
+  await page.fill('#page-ruby', 'つぎ');
+  await page.press('#page-ruby', 'Enter');
+  await expect(page.locator('#text')).toHaveValue(/\n《《｜次《つぎ》》》の行。$/);
+  await settled(page);
+  expect(await page.evaluate(() => spots.map(({ start, end }) => $('text').value.slice(start, end)).join(''))).not.toMatch(/[》｜]の/);
+  const reread = () => page.evaluate(() => readInline('《《｜次《つぎ》》》の').map(({ c, dots, ruby }) => [c, Boolean(dots), ruby?.reading ?? '']));
+  expect(await reread()).toEqual([['次', true, 'つぎ'], ['の', false, '']]);
+  await choose('次', 1);
+  await page.click('#more-open');
+  await expect(page.locator('#page-ruby')).toHaveValue('つぎ');
+  await page.fill('#page-ruby', '');
+  await page.press('#page-ruby', 'Enter');
+  await expect(page.locator('#text')).toHaveValue(/\n《《次》》の行。$/);
 
   // 引用は、改行しても続き、空の行で終わる。
   await settled(page);
