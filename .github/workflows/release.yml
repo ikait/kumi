@@ -144,6 +144,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          sed "s/<版>/${GITHUB_REF_NAME#v}/g" docs/release-notes.md > "$RUNNER_TEMP/notes.md"
           (cd artifacts && sha256sum Kumi-* > SHA256SUMS && cat SHA256SUMS)
           if draft="$(gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)"; then
             # 公開した版は変えない。
@@ -151,5 +152,5 @@ jobs:
             gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber artifacts/*
           else
             gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag --draft \
-              --title "Kumi ${GITHUB_REF_NAME#v}" --notes-file docs/release-notes.md artifacts/*
+              --title "Kumi ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md" artifacts/*
           fi
