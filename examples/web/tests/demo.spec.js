@@ -592,6 +592,12 @@ test('紙面の上で、一部の文字の大きさと書体を変え、リン�
   await page.press('#page-ruby', 'Enter');
   await expect(page.locator('#text')).toHaveValue(/\n｜売上《うりあげ》は/);
   await settled(page);
+  // 書式が途中で変わる範囲には、読みが二重に出るので付けない。
+  await choose('二倍', 3);
+  await page.click('#more-open');
+  await expect(page.locator('#page-ruby')).toBeDisabled();
+  await expect(page.locator('#more-note')).toContainText('書式をそろえる');
+  await page.keyboard.press('Escape');
   await choose('次の', 1);
   await page.click('#more-open');
   await page.check('#page-dots');

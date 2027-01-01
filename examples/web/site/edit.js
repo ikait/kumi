@@ -2479,12 +2479,16 @@ function setRuby(reading) {
   setStyle({ ruby: reading ? { reading, explicit: true } : undefined });
 }
 
-/** 選んでいる一続きの文字の読み。付けられないときは null。 */
+/** 選んでいる一続きの文字の読みと、付けられないときの理由。 */
 function rubyNow() {
   const parts = selectedBlocks();
-  if (parts.length !== 1) return null;
+  if (parts.length !== 1) return { problem: 'ルビは、一つの段落の中の文字を選ぶと付けられます。' };
   const [{ chars, range }] = parts;
-  return chars.slice(...range).find(({ ruby }) => ruby)?.ruby.reading ?? '';
+  const chosen = chars.slice(...range);
+  // ルビは書式の内側に書くので、途中で書式が変わると、読みも分かれて二重に出る。
+  const style = ({ bold, color, size, font, link, dots }) => [bold || false, color || '', size || 100, font || '', link || '', dots || false].join('\n');
+  if (new Set(chosen.map(style)).size > 1) return { problem: 'ルビを付けるには、選ぶ文字の書式をそろえるか、書式の同じ文字だけを選びます。' };
+  return { reading: chosen.find(({ ruby }) => ruby)?.ruby.reading ?? '' };
 }
 
 function linkNote(message, error = false) {
@@ -2527,10 +2531,10 @@ $('more-menu').addEventListener('beforetoggle', ({ newState }) => {
   if (newState !== 'open') return;
   const { start, end } = selection();
   if (start === end) selectAround(start);
-  const reading = rubyNow();
-  $('page-ruby').disabled = reading === null;
+  const { reading, problem } = rubyNow();
+  $('page-ruby').disabled = Boolean(problem);
   $('page-ruby').value = reading ?? '';
-  $('more-note').textContent = reading === null ? 'ルビは、一つの段落の中の文字を選ぶと付けられます。' : '';
+  $('more-note').textContent = problem ?? '';
 });
 tool('page-undo', 'click', () => travel(-1));
 tool('page-redo', 'click', () => travel(1));
