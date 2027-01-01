@@ -234,7 +234,10 @@ function listColors() {
     value.type = 'color';
     value.value = swatch.value;
     value.setAttribute('aria-label', `${swatch.name} の色`);
-    value.addEventListener('input', () => { swatch.value = value.value; });
+    value.addEventListener('input', () => {
+      swatch.value = value.value;
+      changed(60);
+    });
     value.addEventListener('change', offerColors);
     const name = document.createElement('input');
     name.type = 'text';
@@ -459,6 +462,7 @@ function listImages() {
   const unused = (name) => !written.includes(`](${name})`);
   // 見本の挿絵は、使っている間だけ並べる。
   $('images').replaceChildren(...[...images.keys()].filter((name) => name !== STATION || !unused(name)).map((name) => listItem(unused(name) ? `${name}（使っていません）` : name, ['消す', () => {
+    const spare = unused(name);
     removedImages.set(name, images.get(name));
     images.delete(name);
     browserStore('images', 'readwrite', (store) => store.delete(name)).catch(() => {});
@@ -471,7 +475,8 @@ function listImages() {
     }).join('\n');
     listImages();
     changed(0);
-    toast(`画像「${name}」を消しました。`, undoLast());
+    // 使っていない画像を消しても文書は変わらないので、画像だけを戻す。
+    toast(`画像「${name}」を消しました。`, spare ? ['元に戻す', () => restoreImages(`](${name})`)] : undoLast());
   }])));
 }
 

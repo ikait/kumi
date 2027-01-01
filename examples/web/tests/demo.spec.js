@@ -1380,6 +1380,26 @@ test('設定、ひな形、画像の削除も、文章を失わずに取り消�
   await expect(page.locator('#text')).toHaveValue(/写真/);
   await expect(page.locator('#warning')).toBeHidden();
   expect(await page.evaluate(() => sheet.pages.flatMap((page) => page.images).length)).toBe(1);
+
+  // 使っていない画像を消したときは、画像だけを戻す。
+  await page.fill('#text', '画像のない文章。');
+  await page.getByRole('button', { name: /^写真.png（使っていません） を消す/ }).click();
+  await expect(page.locator('#images li')).toHaveCount(0);
+  await page.locator('#toast').getByRole('button', { name: '元に戻す' }).click();
+  await expect(page.locator('#images li')).toHaveCount(1);
+  await expect(page.locator('#text')).toHaveValue('画像のない文章。');
+
+  // 登録した色の値も、紙面と保存に反映し、取り消せる。
+  await page.click('#add-color');
+  await page.fill('#text', '[色]{会社の色}の文章。');
+  await page.fill('#colors [type=color]', '#aa2200');
+  await settled(page);
+  const shown = () => page.evaluate(() => sheet.pages[0].colors.map(([, color]) => color));
+  expect(await shown()).toContain('#aa2200');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem(STORE)).colors[0].value)).toBe('#aa2200');
+  await page.click('#page-undo');
+  await settled(page);
+  expect(await shown()).toContain('#0b5d4e');
   expect(problems).toEqual([]);
 });
 
