@@ -45,6 +45,11 @@ function wrappedPart(text, linked) {
   const bold = enclosed('**', '**');
   if (bold) return { ...bold, style: { bold: true } };
   const dots = enclosed('《《', '》》');
+  // 最後の文字にルビがあると「》」が三つ続く。一つ目はルビの終わりとする。engine/src/markup.rs と同じ決まり。
+  if (dots && text[dots.length] === '》' && dots.inner.split('《').length > dots.inner.split('》').length) {
+    dots.inner += '》';
+    dots.length++;
+  }
   if (dots) return { ...dots, style: { dots: true } };
   return bracketed(text, linked);
 }
@@ -534,6 +539,10 @@ function spotAfter(at) {
 const typing = $('typing');
 /** 紙面の上で編集している。 */
 let editing = false;
+/** 紙面ではなく、原稿の欄で編集している。 */
+let source = false;
+/** 最後に指で触れた。 */
+let touched = false;
 /** 行の折り返しにカーソルがあるとき、次の行の始まりに出す。 */
 let leansNext = false;
 /** 行を移るときに保つ、行の向きの位置。 */
@@ -556,6 +565,7 @@ function select(anchor, focus = anchor, options = {}) {
   // カーソルを動かしたら、次に打つ文字は別に取り消す。
   if (!options.editing) past.kind = null;
   picked = null;
+  keyboardFor(true);
   $('text').setSelectionRange(Math.min(anchor, focus), Math.max(anchor, focus), focus < anchor ? 'backward' : 'forward');
   // 書きかけの空の行は、カーソルが離れたら閉じる。
   if (sheet?.held !== undefined && !holdsLine(sheet.held)) changed(0);
@@ -593,43 +603,17 @@ function overlay(page, kind, rect) {
   return element;
 }
 
-/** 紙面を送れるように、下に足した余白。 */
-let addedSpace = 0;
-
-/** 道具の段が増減しても、見えている紙面を動かさない。 */
-function keepInView(change) {
-  const pages = $('pages');
-  const top = () => pages.firstElementChild?.getBoundingClientRect().top ?? 0;
-  const before = top();
-  change();
-  const moved = () => top() - before;
-  if (moved()) pages.scrollTop += moved();
-  if (moved()) document.scrollingElement.scrollTop += moved();
-  const own = () => parseFloat(getComputedStyle(pages).paddingBottom) - addedSpace;
-  if (moved() > 1) {
-    // 紙面が短くて送れないときは、下に余白を足して送る。
-    const bottom = pages.lastElementChild.getBoundingClientRect().bottom + own() + addedSpace;
-    const spare = Math.max(pages.getBoundingClientRect().bottom - bottom, 0);
-    const padding = own();
-    addedSpace += spare + moved();
-    pages.style.paddingBottom = `${padding + addedSpace}px`;
-    pages.scrollTop += moved();
-  } else if (addedSpace && pages.scrollTop <= pages.scrollHeight - addedSpace - pages.clientHeight) {
-    // 余白がなくても紙面が動かなくなったら、除く。
-    addedSpace = 0;
-    pages.style.paddingBottom = '';
-  }
-}
-
 function showSelection(reveal = false) {
   for (const element of $('pages').querySelectorAll('.overlay')) element.remove();
   const active = editing && sheet;
-  keepInView(() => {
-    $('page-tools').classList.toggle('active', Boolean(active));
-    showTools();
-  });
+  $('page-tools').classList.toggle('active', Boolean(active));
+  showTools();
   if (!active) return;
-  if (picked) return showPicked();
+  if (picked) {
+    showPicked();
+    if (reveal) $('pages').querySelector('.picked')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    return;
+  }
   const { start, end, focus } = selection();
   showStory(focus);
   showColumns();
@@ -644,13 +628,38 @@ function showSelection(reveal = false) {
     }
   };
   if (start !== end) mark(start, end, 'selected');
+  if (start !== end && touched && !source) for (const at of [start, end]) showEnd(at);
   if (composing) mark(...composing.range, 'composing');
   const found = caretSpot(focus);
   if (!found) return;
   const caret = overlay(found.spot.page, `caret${start === end ? '' : ' quiet'}`, box(found.spot, found.along, 0, 1.2));
-  if (reveal) caret.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (reveal) caret.scrollIntoView(reveal === 'center' ? { block: 'center', inline: 'center' } : { block: 'nearest', inline: 'nearest' });
   typing.style.writingMode = sheet.vertical ? 'vertical-rl' : 'horizontal-tb';
   placeTyping();
+}
+
+/** 指で選ぶ範囲を変えるための、選んだ文字の端のつまみ。 */
+function showEnd(at) {
+  const { start, end } = selection();
+  const spot = at === start ? spots[spotAfter(start)] : spots[spotAfter(end) - 1];
+  if (!spot) return;
+  const along = at === start ? spot.along : spot.along + spot.length;
+  const side = spot.across + (at === start ? -1 : 1) * spot.size * (sheet.vertical ? -0.9 : 0.9);
+  const handle = overlay(spot.page, 'selection-end', sheet.vertical ? [side, along, 0, 0] : [along, side, 0, 0]);
+  handle.addEventListener('pointerdown', (event) => {
+    const fixed = at === start ? end : start;
+    const [fromX, fromY] = [event.clientX, event.clientY];
+    const { left, top } = handle.getBoundingClientRect();
+    // つまみは文字の外にあるので、文字の上を指しているとみなす。
+    const inner = (spot.across - side) * $('pages').firstChild.clientWidth / sheet.width;
+    const [dx, dy] = [left - fromX + (sheet.vertical ? inner : 0), top - fromY + (sheet.vertical ? 0 : inner)];
+    follow(event, (move) => {
+      const point = { clientX: move.clientX + dx, clientY: move.clientY + dy };
+      const page = document.elementFromPoint(point.clientX, point.clientY)?.closest?.('.page');
+      const found = page && hit(Number(page.dataset.index), ...toPoints(point, page));
+      if (found && found.at !== fixed) select(fixed, found.at, found);
+    }, () => showSelection());
+  });
 }
 
 /** 変換の候補がカーソルの近くに出るよう、入力を受け取る欄を、カーソルか選んだ枠に重ねる。 */
@@ -697,6 +706,7 @@ function applyEdit(from, to, added, start, end = start) {
   $('text').setRangeText(added, from, to);
   followText();
   select(start, end, { editing: true });
+  // 取り消しと同じように、原稿の欄でも変えたところを見せる。
   revealing = true;
   changed(0);
 }
@@ -981,7 +991,7 @@ const encodeMark = (c) => (c.charCodeAt(0) < 128 ? `%${c.charCodeAt(0).toString(
 function setLink(value) {
   const link = value.trim() ? readUrl(value) : undefined;
   if (link === null) {
-    showWarning('リンクには、https:// か http:// で始まる URL か、メールアドレスを入れてください。');
+    linkNote('リンクには、https:// か http:// で始まる URL か、メールアドレスを入れてください。', true);
     return false;
   }
   const { start, end } = selection();
@@ -995,6 +1005,8 @@ function setLink(value) {
 }
 
 function setStyle(style) {
+  // 原稿の欄に打つ文字には書式を引き継げないので、カーソルのある語を変える。
+  if (source && $('text').selectionStart === $('text').selectionEnd) selectAround($('text').selectionStart);
   const parts = selectedBlocks();
   if (!parts.length) {
     pending = { ...pending, ...style };
@@ -1274,6 +1286,7 @@ function moveColumn(event, line, page, [, [left, top], edges, full], index) {
 
 function pick(start) {
   picked = { start };
+  keyboardFor(false);
   showSelection();
 }
 
@@ -1688,44 +1701,134 @@ function showFrameTools(frame) {
   $('frame-page').replaceChildren(...pages);
   const page = valueOf('page');
   choose($('frame-page'), page === 'cover' ? '表紙' : page, `${page} ページ`);
-  for (const field of [$('frame-background'), $('frame-border')]) field.closest('label').hidden = !frame.story;
   choose($('frame-background'), valueOf('background'));
   choose($('frame-border'), valueOf('border') === 'none' ? 'なし' : valueOf('border'));
-  $('frame-full').hidden = frame.story;
-  $('frame-return').textContent = frame.story ? '囲みを外す' : '本文の中に戻す';
-  $('frame-remove').textContent = frame.story ? '囲みを消す' : '画像を消す';
+  $('frame-return').hidden = !frame.story;
   $('frame-note').textContent = frame.troubles.join('\n');
   $('frame-note').hidden = !frame.troubles.length;
+}
+
+/** 選んでいる段落を囲みにできるとき、その範囲。表やグラフは、途中で分けない。 */
+function boxable() {
+  const text = $('text').value;
+  const { start, end } = selection();
+  if (!editing || picked || start === end || boxAt(text, end)) return null;
+  const ends = [start, end].map((at) => {
+    const line = lineAt(text, at);
+    const lines = ['table', 'rule'].includes(line.kind) ? tableLines(text, line) : null;
+    return chartAt(text, at) ?? { from: lines?.[0].from ?? rawAt(text, at).from, to: lines?.at(-1).to ?? rawAt(text, at).to, table: Boolean(lines) };
+  });
+  // 表の中の文字を選んだだけのときは、表を囲まない。
+  if (ends[0].table && ends[0].from === ends[1].from) return null;
+  const whole = [ends[0].from, ends[1].to];
+  return lineRange(text, rawAt(text, whole[0]), rawAt(text, whole[1])).some(({ kind }) => ['box', 'boxend', 'mark'].includes(kind)) ? null : whole;
+}
+$('insert-menu').addEventListener('beforetoggle', () => {
+  $('insert-note').hidden = editing || Boolean(leftInView());
+  $('add-box-name').textContent = boxable() ? '選んだ段落を囲みにする' : '囲み';
+});
+
+/** 新しい囲みの置き方。同じページのほかの枠と重ならない隅を選ぶ。 */
+function freeCorner(at) {
+  const page = spots[Math.min(spotAfter(at), spots.length - 1)]?.page ?? 0;
+  const [left, top, inner, tall] = sheet.area[page] ?? [];
+  const taken = sheet.pages[page]?.boxes.map(([, , rect]) => rect) ?? [];
+  // 文章の始まりにある題名を、押し下げない順に探す。
+  const order = form.elements.direction.value === 'vertical' ? ['左 上', '左 下', '右 下', '右 上'] : ['右 上', '右 下', '左 下', '左 上'];
+  const corner = order.map((place) => place.split(' ')).find(([x, y]) => {
+    const [from, to] = [left + (x === '右' ? inner * 0.55 : 0), top + (y === '下' ? tall * 0.7 : 0)];
+    return !taken.some(([l, t, w, h]) => l < from + inner * 0.45 && l + w > from && t < to + tall * 0.3 && t + h > to);
+  }) ?? order[0].split(' ');
+  return `{x=${corner[0]} y=${corner[1]}}`;
 }
 
 /** 選んだ段落を囲みにする。選んでいなければ、見本の囲みを次の行に入れる。 */
 $('add-box').addEventListener('click', () => {
   const text = $('text').value;
-  const { start, end } = selection();
-  const inside = boxAt(text, end);
-  const [first, last] = [rawAt(text, start), rawAt(text, end)];
-  const chosen = start !== end && !lineRange(text, first, last).some(({ kind }) => ['box', 'boxend', 'mark'].includes(kind)) && !inside;
-  if (chosen) {
-    const whole = [chartAt(text, start)?.from ?? first.from, chartAt(text, end)?.to ?? last.to];
-    replaceText(...whole, `[囲み]{x=右 y=上}\n${text.slice(...whole)}\n[囲み終わり]`);
-    return;
+  const inside = editing ? boxAt(text, selection().end) : null;
+  const whole = boxable();
+  const corner = freeCorner(whole?.[0] ?? insertionPoint());
+  if (whole) {
+    source = false;
+    startEditing();
+    applyEdit(...whole, `[囲み]${corner}\n${text.slice(...whole)}\n[囲み終わり]`, whole[0]);
+    return pick(whole[0]);
   }
-  // 表やグラフの途中では分けない。
-  const line = lineAt(text, end);
-  const table = ['table', 'rule'].includes(line.kind) && tableLines(text, line).at(-1).to;
-  const at = inside?.to ?? chartAt(text, end)?.to ?? (table || last.to);
-  replaceText(at, at, `${at ? '\n' : ''}[囲み] 題名{x=右 y=上}\nここに文章を書きます。\n[囲み終わり]`);
+  insertObject(`[囲み] 題名${corner}\nここに文章を書きます。\n[囲み終わり]`, inside?.to);
 });
+
+/** 編集していないときに、新しい物を入れるところ。今見えている紙面の、真ん中に近い段落の後にする。 */
+function placeInView() {
+  const view = $('pages').getBoundingClientRect();
+  const middle = [view.left + view.width / 2, view.top + view.height / 2];
+  let best = null;
+  for (const row of broken ? [] : rows) {
+    if (row.repeated || row.box) continue;
+    const page = $('pages').children[row.page].getBoundingClientRect();
+    const scale = page.width / sheet.width;
+    const [first, last] = [row.spots[0], row.spots.at(-1)];
+    const along = (first.along + last.along + last.length) / 2 * scale;
+    const [x, y] = sheet.vertical ? [page.left + row.across * scale, page.top + along] : [page.left + along, page.top + row.across * scale];
+    const distance = Math.hypot(x - middle[0], y - middle[1]);
+    if (!best || distance < best.distance) best = { distance, at: last.end };
+  }
+  return best?.at ?? $('text').value.length;
+}
+
+/** 編集を終えたときの場所。続けて物を入れると、入れた順に並ぶようにする。 */
+let leftAt = null;
+
+/** 編集を終えた場所のページが見えていて、文章も変わっていなければ、そこを返す。 */
+function leftInView() {
+  if (!leftAt || leftAt.text !== $('text').value || !spots.length) return null;
+  const page = $('pages').children[spots[Math.min(spotAfter(leftAt.at), spots.length - 1)].page]?.getBoundingClientRect();
+  const view = $('pages').getBoundingClientRect();
+  return page && page.bottom > view.top && page.top < view.bottom && page.right > view.left && page.left < view.right ? leftAt : null;
+}
+
+/** 新しい物を入れる行の終わり。表やグラフの途中では分けない。 */
+function insertionPoint() {
+  const text = $('text').value;
+  const left = editing ? null : leftInView();
+  const at = left ? left.at : !editing ? placeInView() : picked ? picked.start : $('text').selectionEnd;
+  const line = lineAt(text, at);
+  if (line.kind === 'box' && (left ? left.whole : picked)) return boxAt(text, at).to;
+  if (['table', 'rule'].includes(line.kind)) return tableLines(text, line).at(-1).to;
+  return chartAt(text, at)?.to ?? line.to;
+}
+
+/** 段落の次に新しい物を入れ、紙面でそこを見せて選ぶ。原稿の中の始まりを返す。 */
+function insertObject(lines, at = insertionPoint()) {
+  const before = $('text').value;
+  // 続けて書いた表の行は一つの表になるので、前後の表とは空の行で分ける。
+  const isRow = (line) => line.trimStart().startsWith('|');
+  const apart = isRow(lines) && isRow(rawAt(before, at).raw) ? '\n' : '';
+  const after = at < before.length && isRow(lines.split('\n').at(-1)) && isRow(rawAt(before, at + 1).raw) ? '\n' : '';
+  const start = at ? at + 1 + apart.length : 0;
+  source = false;
+  startEditing();
+  applyEdit(at, at, `${at ? '\n' : ''}${apart}${lines}${after}`, start);
+  const text = $('text').value;
+  const line = lineAt(text, start);
+  if (['image', 'chart', 'box'].includes(line.kind)) pick(line.kind === 'image' ? line.blocks[0].image[0] : line.from);
+  else if (line.kind === 'table') {
+    toCell(line.blocks[0]);
+    if (touched || narrow.matches) readable();
+  } else {
+    // 線や改ページの後は、次の段落に続きを書く。
+    if (line.to === text.length) applyEdit(line.to, line.to, '\n', line.to + 1);
+    const next = lineAt($('text').value, line.to + 1);
+    select(next.blocks[0]?.from ?? next.from);
+  }
+  return start;
+}
 
 $('cover-photo').addEventListener('click', () => $('cover-file').click());
 $('cover-file').addEventListener('change', async ({ target }) => {
   const files = [...target.files];
   target.value = '';
   // ページを指定した枠は、原稿のどこに書いてもよい。題名にする最初の見出しより前には置かない。
-  await addImages(files, '{page=表紙 全面}', (lines) => {
-    const { length } = $('text').value;
-    replaceText(length, length, `${length ? '\n' : ''}${lines}`);
-  });
+  await addImages(files, '{page=表紙 全面}', (lines) => insertObject(lines, $('text').value.length));
 });
 
 // ---- グラフ
@@ -1889,18 +1992,25 @@ function plainRows(lines) {
   return [...written.slice(Math.max(head - 1, 0), head), `|${rule.map(({ mark }) => mark).join('|')}|`, ...written.slice(head)].join('\n');
 }
 
-/** カーソルのあるグラフを開く。表の中では、その表からグラフを作る。どちらでもなければ、見本の数値で始める。 */
+/** 数値が一つもない列を、項目の名前の列を除いて外す。 */
+function numberColumns(rows) {
+  const cells = rows.split('\n').map((row) => row.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/));
+  // 見出しを示す行がない表では、先頭の行も数値とみなす。
+  const body = cells[1]?.every((cell) => /^\s*:?-+:?/.test(cell)) ? cells.slice(2) : cells;
+  const kept = cells[0].map((_, c) => c === 0 || body.some((row) => isNumber(row[c] ?? '')));
+  if (kept.filter(Boolean).length < 2) return rows;
+  return cells.map((row) => `|${row.filter((_, c) => kept[c]).join('|')}|`).join('\n');
+}
+
+/** グラフを加えて開く。表の中では、その表の数値を写す。それ以外では、見本の数値で始める。 */
 $('add-chart').addEventListener('click', () => {
   const text = $('text').value;
-  const at = $('text').selectionEnd;
-  if (chartAt(text, at)) return openChart(at);
+  const at = picked ? picked.start : $('text').selectionEnd;
   const line = lineAt(text, at);
-  const inside = line.kind === 'table' || line.kind === 'rule';
-  const rows = inside ? plainRows(tableLines(text, line)) : '| 項目 | 数 |\n|---|--:|\n| 一つ目 | 30 |\n| 二つ目 | 45 |\n| 三つ目 | 25 |';
-  if (inside) $('text').setSelectionRange(tableLines(text, line).at(-1).to, tableLines(text, line).at(-1).to);
-  const start = rawAt(text, $('text').selectionEnd).to;
-  insertLines(`[棒グラフ]\n${rows}`);
-  openChart(start ? start + 1 : 0);
+  const inside = editing && !chartAt(text, at) && (line.kind === 'table' || line.kind === 'rule');
+  const rows = inside ? numberColumns(plainRows(tableLines(text, line))) : '| 項目 | 数 |\n|---|--:|\n| 一つ目 | 30 |\n| 二つ目 | 45 |\n| 三つ目 | 25 |';
+  openChart(insertObject(`[棒グラフ]${form.elements.direction.value === 'vertical' ? ' {width=45%}' : ''}\n${rows}`));
+  if (inside) toast('表の数値を写してグラフを作りました。元の表も残っています。');
 });
 
 // ---- 移動
@@ -1986,12 +2096,25 @@ function selectAround(at, whole) {
 
 function startEditing() {
   editing = true;
-  typing.focus({ preventScroll: true });
+  (source ? $('text') : typing).focus({ preventScroll: true });
+}
+
+/** 図を選んだだけでは、スマートフォンの文字のキーボードを出さない。 */
+function keyboardFor(text) {
+  const mode = text ? '' : 'none';
+  if (typing.inputMode === mode) return;
+  typing.inputMode = mode;
+  // 出し直さないと、キーボードの有無が変わらない。
+  if (touched && document.activeElement === typing) {
+    typing.blur();
+    typing.focus({ preventScroll: true });
+  }
 }
 
 function stopEditing() {
   if (!editing) return;
-  editing = false;
+  leftAt = { at: picked ? picked.start : $('text').selectionEnd, whole: Boolean(picked), text: $('text').value };
+  editing = source = false;
   picked = composing = pending = null;
   if (sheet?.held !== undefined) changed(0);
   showSelection();
@@ -2003,11 +2126,13 @@ const toPoints = (event, page) => {
 };
 
 function press(event, page, extend) {
+  source = false;
   const index = Number(page.dataset.index);
   const [x, y] = toPoints(event, page);
   const { frames } = sheet.pages[index];
   const inside = boxUnder(index, x, y);
   if (inside && !onCoverText(index, x, y) && (isPhotoAt(index, inside, x, y) || isEdge(inside, x, y))) {
+    keyboardFor(false);
     startEditing();
     pick(inside[0]);
     // 指では、選んでから動かす。
@@ -2017,12 +2142,12 @@ function press(event, page, extend) {
   if (index === 0 && form.elements.cover.checked && !inside?.[3]) {
     // 表紙の文字は設定にあるので、その欄に移る。
     stopEditing();
-    form.elements.title.scrollIntoView({ block: 'center' });
-    form.elements.title.focus();
+    editTitle();
     return false;
   }
-  startEditing();
   const frame = frames.find(([start, , rect]) => contains(rect, x, y) && (inside ? inside[0] < start && start < inside[1] : !sheet.pages[index].boxes.some(([from, to]) => from <= start && start < to)));
+  keyboardFor(!frame);
+  startEditing();
   if (frame) {
     pick(frame[0]);
     return false;
@@ -2032,6 +2157,10 @@ function press(event, page, extend) {
   if (!found) return false;
   pending = null;
   select(extend ? selection().anchor : found.at, found.at, { ...found, still: true });
+  if (touched) {
+    $('toast').hidden = true;
+    readable();
+  } else offerLarger();
   return true;
 }
 
@@ -2062,11 +2191,25 @@ $('pages').addEventListener('mousedown', (event) => {
 function left() {
   setTimeout(() => {
     const { activeElement } = document;
-    if (activeElement !== typing && !$('page-tools').contains(activeElement) && document.hasFocus()) stopEditing();
+    if (![typing, $('text')].includes(activeElement) && !activeElement.closest(KEEPS) && document.hasFocus()) stopEditing();
   });
 }
+/** ここを使っている間は、紙面の選択を残す。 */
+const KEEPS = '#page-tools, #object, #panel .panel-head, #view, .actions, dialog';
 typing.addEventListener('blur', left);
-$('page-tools').addEventListener('focusout', left);
+$('text').addEventListener('blur', left);
+for (const element of document.querySelectorAll(KEEPS)) element.addEventListener('focusout', () => editing && left());
+$('text').addEventListener('focus', () => {
+  if (source && editing) return;
+  editing = source = true;
+  picked = pending = null;
+  showSelection();
+});
+$('text').addEventListener('input', () => { editing = source = true; });
+document.addEventListener('selectionchange', () => {
+  if (editing && source && document.activeElement === $('text') && !past.converting) showSelection(true);
+});
+addEventListener('pointerdown', (event) => { touched = event.pointerType === 'touch'; }, true);
 // 印は紙面と一緒に動くので、描き直さない。描き直すと、つかんでいる印が消える。
 $('pages').addEventListener('scroll', () => { if (editing) placeTyping(); });
 $('pages').addEventListener('keydown', (event) => {
@@ -2167,7 +2310,7 @@ typing.addEventListener('keydown', (event) => {
     const frame = pickedFrame();
     const [dx, dy] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[key] ?? [];
     if (dx !== undefined) return done(() => nudge(frame, dx * (shiftKey ? 5 : 1), dy * (shiftKey ? 5 : 1)));
-    if (key === 'Enter') return done(() => (frame.story ? enterStory(frame.start) : $('frame-caption').focus()));
+    if (key === 'Enter') return done(() => (frame.story ? enterStory(frame.start) : focusObject($('frame-caption'))));
   } else if (picked) {
     const resize = { ArrowUp: 5, ArrowRight: 5, ArrowDown: -5, ArrowLeft: -5 }[key];
     if (resize) {
@@ -2175,7 +2318,7 @@ typing.addEventListener('keydown', (event) => {
       if (frame) done(() => resizePicked(clampWidth(imageWidth(frame) + resize)));
       return;
     }
-    if (key === 'Enter') return done(() => (pickedFrame()?.chart ? openChart(picked.start) : $('image-caption').focus()));
+    if (key === 'Enter') return done(() => (pickedFrame()?.chart ? openChart(picked.start) : focusObject($('image-caption'))));
   }
   const [previous, next, before, after] = sheet?.vertical
     ? ['ArrowUp', 'ArrowDown', 'ArrowRight', 'ArrowLeft']
@@ -2189,6 +2332,8 @@ typing.addEventListener('keydown', (event) => {
   if (key === 'Backspace') return done(() => remove(-1));
   if (key === 'Delete') return done(() => remove(1));
   if (key === 'Enter') return done(breakLine);
+  // 開いている小窓を閉じるだけのとき。
+  if (key === 'Escape' && document.querySelector(':popover-open')) return;
   if (key === 'Escape') {
     const inside = !picked && boxAt($('text').value, $('text').selectionEnd);
     // 囲みの中では、まず囲みを選ぶ。
@@ -2201,41 +2346,80 @@ typing.addEventListener('keydown', (event) => {
 
 // ---- 道具
 
+const OBJECTS = { table: '表', chart: 'グラフ', image: '画像', story: '囲み' };
+
 function showTools() {
   const active = Boolean(editing && sheet);
   const frame = active && picked ? pickedFrame() : null;
-  const table = active && !picked ? tableAt() : null;
-  $('text-tools').hidden = Boolean(picked && active);
-  $('image-tools').hidden = !(picked && active) || Boolean(frame?.chart || frame?.box);
-  $('image-free').hidden = !frame || Boolean(boxAt($('text').value, frame.start));
-  $('frame-tools').hidden = !frame?.box;
-  $('chart-tools').hidden = !frame?.chart;
-  $('table-tools').hidden = !table;
+  const table = active && !picked && !broken && !source ? tableAt() : null;
+  const kind = !active ? null : picked ? (frame?.chart ? 'chart' : frame?.story ? 'story' : 'image') : table ? 'table' : null;
   $('page-hint').hidden = active;
-  for (const field of $('text-tools').querySelectorAll('select, button, input')) field.disabled = !active;
+  $('text-tools').hidden = !active || Boolean(picked);
+  $('object-bar').hidden = !picked || !active;
+  $('chart-edit').hidden = !frame?.chart;
+  $('table-tools').hidden = !table;
+  $('image-tools').hidden = kind !== 'image' || Boolean(frame?.box);
+  $('frame-text').hidden = $('frame-tools').hidden = !frame?.box;
+  $('frame-colors').hidden = !frame?.story;
+  $('chart-tools').hidden = !frame?.chart;
   $('page-undo').disabled = past.now <= 0;
-  $('page-redo').disabled = past.now >= past.texts.length - 1;
+  $('page-redo').disabled = past.now >= past.states.length - 1;
+  if (kind && picked) $('object-name').textContent = OBJECTS[kind];
+  showObject(kind && OBJECTS[kind]);
   if (table) showTableTools();
   if (frame?.box) showFrameTools(frame);
   else if (frame) {
     if (document.activeElement !== $('image-caption')) $('image-caption').value = readImageMark(frame)[1] ?? '';
     for (const field of [$('image-width'), $('chart-width')]) if (document.activeElement !== field) field.value = imageWidth(frame);
   }
-  if (!active || picked) return;
-  const line = lineAt($('text').value, $('text').selectionEnd);
+  $('place').hidden = kind !== 'image' || !frame || Boolean(boxAt($('text').value, frame.start));
+  if (!$('place').hidden) {
+    const full = Boolean(frame.box) && frameMark(frame).words.some(({ key }) => key === 'full');
+    for (const [id, on] of [['place-flow', !frame.box], ['image-free', frame.box && !full], ['frame-full', full]]) $(id).setAttribute('aria-pressed', Boolean(on));
+  }
+  if (active && !picked) showTextTools();
+  oneStop();
+}
+
+function showTextTools() {
+  const line = lineAt($('text').value, $('text').selectionStart);
   const style = styleNow();
   $('page-bold').setAttribute('aria-pressed', Boolean(style.bold));
-  if (document.activeElement !== $('page-size')) $('page-size').value = style.size ?? ('size' in style ? 100 : '');
+  if (document.activeElement !== $('page-size')) {
+    const size = 'size' in style ? plainSize() * (style.size ?? 100) / 100 : null;
+    $('page-size').value = size ? Math.round(size * 2) / 2 : '';
+    $('page-size').placeholder = size ? '' : '混在';
+  }
+  $('page-color').querySelector('i').style.background = colorValue(style.color ?? '');
+  for (const button of $('page-colors').children) button.setAttribute('aria-pressed', button.dataset.color === (style.color ?? ''));
   $('page-font').value = style.font ?? '';
-  const link = $('page-link');
-  const { start, end } = selection();
-  link.disabled = start === end && !style.link;
-  if (document.activeElement !== link) link.value = style.link ?? '';
-  $('page-link-open').hidden = !style.link;
-  if (style.link) $('page-link-open').href = style.link;
+  $('page-dots').checked = Boolean(style.dots);
+  $('page-link-edit').setAttribute('aria-pressed', Boolean(style.link));
   const known = ['text', 'h1', 'h2', 'h3', 'bullet', 'number', 'quote'].includes(line.kind);
   $('page-kind').value = known ? line.kind : '';
-  $('page-kind').hidden = !known;
+  $('page-kind').options[0].textContent = { table: '表のセル', chart: 'グラフの題名', box: '囲みの題名', image: '画像の説明' }[line.kind] ?? '';
+  $('page-kind').disabled = !known;
+  for (const button of $('text-tools').querySelectorAll('[data-kind]')) {
+    button.disabled = !known;
+    button.setAttribute('aria-pressed', line.kind === button.dataset.kind);
+  }
+}
+
+/** 色の名前を、画面に出す色にする。 */
+function colorValue(name) {
+  if (!name) return form.elements.textColor.value;
+  return swatches.find((swatch) => swatch.name === name)?.value ?? COLOR_VALUES[name] ?? name;
+}
+
+/** 選んだところの、大きさの書式を付けないときの文字の大きさ（pt）。 */
+function plainSize() {
+  const { start } = selection();
+  const text = $('text').value;
+  const spot = !broken && (spots[spotAfter(start)] ?? spots.at(-1));
+  if (!spot || spot.start > lineAt(text, start).to) return Number(form.elements.fontSize.value);
+  const block = blockAt(text, spot.start);
+  const char = block && charsOf(text, block).find((char) => char.start === spot.start);
+  return spot.size * 100 / (char?.size ?? 100);
 }
 
 function showTableTools() {
@@ -2262,34 +2446,121 @@ const tool = (id, type, action) => $(id).addEventListener(type, (event) => {
   });
 });
 // 押しても、紙面の選択を失わないようにする。
-$('page-tools').addEventListener('mousedown', (event) => {
-  if (event.target.closest('button')) event.preventDefault();
-});
+for (const element of document.querySelectorAll('#page-tools, #object, #view, #toast, .actions')) {
+  element.addEventListener('mousedown', (event) => {
+    if (event.target.closest('button')) event.preventDefault();
+  });
+}
 tool('page-kind', 'change', ({ value }) => value && setKind(value));
 tool('page-bold', 'click', () => toggleBold());
-tool('page-color', 'change', (target) => {
-  const { value } = target;
-  target.value = '';
-  if (value) setStyle({ color: value === '[]' ? undefined : value });
+for (const button of $('text-tools').querySelectorAll('[data-kind]')) {
+  button.addEventListener('click', () => {
+    setKind(button.getAttribute('aria-pressed') === 'true' ? 'text' : button.dataset.kind);
+    startEditing();
+  });
+}
+$('page-colors').addEventListener('click', ({ target }) => {
+  const button = target.closest('button');
+  if (!button) return;
+  setStyle({ color: button.dataset.color || undefined });
+  $('color-menu').hidePopover();
+  startEditing();
 });
+$('color-menu').addEventListener('beforetoggle', () => {
+  $('page-colors').querySelector('i').style.background = colorValue('');
+  const { color } = styleNow();
+  $('page-color-own').value = colorValue(HEX.test(colorValue(color ?? '')) ? color ?? '' : '');
+});
+tool('page-color-own', 'change', ({ value }) => setStyle({ color: value }));
 tool('page-size', 'change', ({ value }) => {
-  const size = Math.min(Math.max(Number(value) || 100, 25), 400);
-  setStyle({ size: size === 100 ? undefined : size });
+  const percent = Number(value) > 0 ? Math.min(Math.max(Math.round(Number(value) / plainSize() * 1000) / 10, 25), 400) : 100;
+  setStyle({ size: Math.abs(percent - 100) < 0.5 ? undefined : percent });
 });
 tool('page-font', 'change', ({ value }) => setStyle({ font: value || undefined }));
-tool('page-link', 'change', ({ value }) => setLink(value));
+tool('page-dots', 'change', ({ checked }) => setStyle({ dots: checked || undefined }));
+tool('page-ruby', 'change', ({ value }) => setRuby(value.trim()));
+
+/** 選んだ文字に、まとめて一つの読みを付ける。 */
+function setRuby(reading) {
+  reading = reading.replace(/[《》\n]/g, '');
+  setStyle({ ruby: reading ? { reading, explicit: true } : undefined });
+}
+
+/** 選んでいる一続きの文字の読みと、付けられないときの理由。 */
+function rubyNow() {
+  const parts = selectedBlocks();
+  if (parts.length !== 1) return { problem: 'ルビは、一つの段落の中の文字を選ぶと付けられます。' };
+  const [{ chars, range }] = parts;
+  const chosen = chars.slice(...range);
+  // ルビは書式の内側に書くので、途中で書式が変わると、読みも分かれて二重に出る。
+  const style = ({ bold, color, size, font, link, dots }) => [bold || false, color || '', size || 100, font || '', link || '', dots || false].join('\n');
+  if (new Set(chosen.map(style)).size > 1) return { problem: 'ルビを付けるには、選ぶ文字の書式をそろえるか、書式の同じ文字だけを選びます。' };
+  return { reading: chosen.find(({ ruby }) => ruby)?.ruby.reading ?? '' };
+}
+
+function linkNote(message, error = false) {
+  $('link-note').textContent = message;
+  $('link-note').classList.toggle('error', error);
+}
+
+/** リンクの小窓を開くとき、対象の文字を決める。 */
+function openLink() {
+  linkNote('');
+  const { start, end } = selection();
+  if (start === end && !styleNow().link) selectAround(start);
+  const chosen = selection();
+  const link = styleNow().link;
+  const possible = chosen.start !== chosen.end || Boolean(link);
+  if (!possible) linkNote('リンクにする文字を、先に選んでください。');
+  $('link-fields').hidden = !possible;
+  $('page-link').value = link ?? '';
+  $('page-link-remove').hidden = $('page-link-open').hidden = !link;
+  if (link) $('page-link-open').href = link;
+}
+
+function useLink(value) {
+  if (setLink(value) === false) return;
+  $('link-menu').hidePopover();
+  startEditing();
+}
+$('page-link-set').addEventListener('click', () => useLink($('page-link').value));
+$('page-link-remove').addEventListener('click', () => useLink(''));
+for (const [field, use] of [[$('page-link'), ({ value }) => useLink(value)], [$('page-ruby'), (field) => { field.blur(); $('more-menu').hidePopover(); }]]) {
+  field.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    use(field);
+  });
+}
+$('link-menu').addEventListener('beforetoggle', ({ newState }) => { if (newState === 'open') openLink(); });
+$('link-menu').addEventListener('toggle', ({ newState }) => { if (newState === 'open' && !$('link-fields').hidden) $('page-link').focus(); });
+$('more-menu').addEventListener('beforetoggle', ({ newState }) => {
+  if (newState !== 'open') return;
+  const { start, end } = selection();
+  if (start === end) selectAround(start);
+  const { reading, problem } = rubyNow();
+  $('page-ruby').disabled = Boolean(problem);
+  $('page-ruby').value = reading ?? '';
+  $('more-note').textContent = problem ?? '';
+});
 tool('page-undo', 'click', () => travel(-1));
 tool('page-redo', 'click', () => travel(1));
 tool('image-width', 'change', ({ value }) => changeImage({ width: clampWidth(Number(value) || 100) }));
 tool('chart-width', 'change', ({ value }) => resizePicked(clampWidth(Number(value) || 100)));
-tool('chart-remove', 'click', removePicked);
+tool('object-remove', 'click', removePicked);
 $('chart-edit').addEventListener('click', () => openChart(picked.start));
 tool('image-caption', 'change', ({ value }) => changeImage({ caption: value.trim() }));
-tool('image-remove', 'click', removeImage);
-tool('image-free', 'click', () => changeFrame({ x: '右', y: '上' }));
+tool('place-flow', 'click', () => pickedFrame()?.box && returnFrame());
+// 全面から離すときは、用紙の大きさのままにしない。
+tool('image-free', 'click', () => changeFrame({ x: '右', y: '上', ...($('frame-full').getAttribute('aria-pressed') === 'true' && { width: '45%', height: null }) }));
 for (const field of [$('image-caption'), $('frame-caption')]) {
   field.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) event.target.blur();
+    if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
+    // 移った先の紙面に、改行として届かないようにする。
+    event.preventDefault();
+    event.target.blur();
+    // 紙面に戻り、選んだ物を続けて動かしたり消したりできるようにする。
+    if (editing) startEditing();
   });
 }
 tool('frame-caption', 'change', ({ value }) => renameFrame(value.trim()));
@@ -2297,7 +2568,6 @@ for (const key of ['x', 'y', 'page', 'background', 'border']) tool(`frame-${key}
 for (const key of ['width', 'height']) tool(`frame-${key}`, 'change', ({ value }) => changeFrame({ [key]: Number(value) > 0 ? `${Number(value)}%` : null }));
 tool('frame-full', 'click', () => changeFrame({ full: true }));
 tool('frame-return', 'click', returnFrame);
-tool('frame-remove', 'click', removePicked);
 tool('column-width', 'change', ({ value }) => {
   const at = gridAt();
   const width = Number(value) > 0 ? Math.min(Math.max(Number(value), 1), 100) : null;
@@ -2307,7 +2577,7 @@ for (const button of $('table-tools').querySelectorAll('[data-table]')) button.a
 
 /** 組み直した後に呼ぶ。 */
 function sheetChanged() {
-  if (sheet) readSpots();
+  if (sheet && !broken) readSpots();
   showSelection(revealing);
   revealing = false;
   if (charted) showChartNote();
@@ -2315,7 +2585,7 @@ function sheetChanged() {
 
 /** 書きかけの空の行にカーソルがあるとき、その行にも場所を取るよう、カーソルの位置を返す。 */
 function unfinishedAt() {
-  if (!editing || picked) return undefined;
+  if (!editing || picked || source) return undefined;
   const text = $('text').value;
   const at = $('text').selectionEnd;
   const block = blockAt(text, at);
@@ -2325,35 +2595,76 @@ function unfinishedAt() {
 // ---- 取り消し。「文章」の欄と紙面で同じ履歴を使う。
 
 const HISTORY = 200;
-const past = { texts: [], now: -1, time: 0, kind: null, during: null, replacing: false, typed: false, converting: null };
+/** 文章と、すべての設定の履歴。 */
+const past = { states: [], now: -1, time: 0, kind: null, during: null, replacing: false, typed: false, converting: null };
 
-/** 続けて打った文字は、まとめて一回で取り消す。 */
+const stateNow = () => {
+  const { text, ...settings } = readForm();
+  return { text, settings: JSON.stringify(settings) };
+};
+
+/** 二つの設定で、値の違う欄の名前。 */
+function changedSettings(before, after) {
+  const [old, now] = [before, after].map((settings) => JSON.parse(settings));
+  return Object.keys(now).filter((name) => JSON.stringify(old[name]) !== JSON.stringify(now[name]));
+}
+
+/** 続けて打った文字と、同じ欄を続けて変えた設定は、まとめて一回で取り消す。 */
 function keepHistory() {
-  const text = $('text').value;
-  const { texts, now } = past;
-  if (text === texts[now]) {
+  const state = stateNow();
+  const { states, now } = past;
+  const before = states[now];
+  if (before?.text === state.text && before.settings === state.settings) {
     past.typed = false;
     return;
   }
-  const { from, to, grown } = difference(texts[now] ?? '', text);
-  const line = text.slice(from, to + grown).includes('\n');
-  // 書式を変えるなどの操作は、打った文字とまとめない。
-  const kind = !past.typed || Math.abs(grown) > 4 || line ? null : grown < 0 ? 'remove' : 'add';
-  // 日本語入力は、始めてから確定するまでを一回とする。
-  const during = composing ?? past.converting;
-  const joins = now > 0 && now === texts.length - 1 && (past.replacing || (during ? during === past.during : kind && kind === past.kind && Date.now() - past.time < 1000));
-  texts.splice(joins ? now : now + 1, Infinity, text);
-  if (texts.length > HISTORY) texts.shift();
-  Object.assign(past, { now: texts.length - 1, time: Date.now(), kind, during, replacing: false, typed: false });
+  let kind = null;
+  let during = null;
+  if (before && before.text === state.text) kind = `設定 ${changedSettings(before.settings, state.settings)}`;
+  else {
+    const { from, to, grown } = difference(before?.text ?? '', state.text);
+    const line = state.text.slice(from, to + grown).includes('\n');
+    // 書式を変えるなどの操作は、打った文字とまとめない。
+    if (past.typed && Math.abs(grown) <= 4 && !line && before?.settings === state.settings) kind = grown < 0 ? 'remove' : 'add';
+    // 日本語入力は、始めてから確定するまでを一回とする。
+    during = composing ?? past.converting;
+  }
+  const joins = now > 0 && now === states.length - 1 && (past.replacing || (during ? during === past.during : kind && kind === past.kind && Date.now() - past.time < 1000));
+  // 前の操作を戻すボタンは、次の変更をした後は使えない。
+  if (before) {
+    $('toast').hidden = true;
+    if (!openingSample) closeWelcome();
+  }
+  states.splice(joins ? now : now + 1, Infinity, state);
+  if (states.length > HISTORY) states.shift();
+  Object.assign(past, { now: states.length - 1, time: Date.now(), kind, during, replacing: false, typed: false });
 }
 
 function travel(step) {
-  const text = past.texts[past.now + step];
-  if (text === undefined || composing || past.converting) return;
-  const { from, to, grown } = difference($('text').value, text);
+  const state = past.states[past.now + step];
+  if (!state || composing || past.converting) return;
+  $('toast').hidden = true;
+  const now = stateNow();
   past.now += step;
   past.kind = null;
-  applyEdit(from, to, text.slice(from, to + grown), to + grown);
+  restoreImages(state.text);
+  if (state.settings !== now.settings) {
+    writeForm(JSON.parse(state.settings));
+    if (state.text === now.text) toast(step < 0 ? '設定を一つ前に戻しました。' : '設定をやり直しました。');
+  }
+  if (state.text === now.text) return changed(0);
+  const { from, to, grown } = difference(now.text, state.text);
+  const added = state.text.slice(from, to + grown);
+  if (editing) return applyEdit(from, to, added, to + grown);
+  // 入れ替えたところを選んだままにすると、次に打った文字で消えてしまう。
+  $('text').setRangeText(added, from, to, 'start');
+  changed(0);
+}
+
+/** 直前の変更だけを戻すボタン。ほかの変更をした後は、何もしない。 */
+function undoLast() {
+  const last = past.states[past.now];
+  return ['元に戻す', () => { if (past.states[past.now] === last) travel(-1); }];
 }
 
 $('text').addEventListener('compositionstart', () => { past.converting = {}; });
@@ -2372,10 +2683,12 @@ for (const field of [typing, $('text')]) {
     event.preventDefault();
     travel(step);
   });
-  field.addEventListener('keydown', (event) => {
-    const key = event.key.toLowerCase();
-    if (!(event.ctrlKey || event.metaKey) || event.altKey || (key !== 'z' && key !== 'y')) return;
-    event.preventDefault();
-    travel(key === 'z' && !event.shiftKey ? -1 : 1);
-  });
 }
+addEventListener('keydown', (event) => {
+  const key = event.key.toLowerCase();
+  if (!(event.ctrlKey || event.metaKey) || event.altKey || (key !== 'z' && key !== 'y')) return;
+  // 決まる前の値を入れている欄では、その欄の取り消しに任せる。
+  if (event.isComposing || event.target.closest?.('dialog, [popover], #object, #template-name')) return;
+  event.preventDefault();
+  travel(key === 'z' && !event.shiftKey ? -1 : 1);
+});

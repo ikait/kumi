@@ -52,10 +52,10 @@ fn every_character_stays_inside_the_sheet() {
     let start = REPORT.find("[横棒グラフ]").unwrap();
     let end = start + REPORT[start..].find("\n\n").unwrap();
     let report = format!("{}{}", &REPORT[..start], &REPORT[end..]);
-    // 囲みの置き方の記述は、紙面に出ない。
-    let mark = report.find("{x=").unwrap();
-    let place = &report[mark..=mark + report[mark..].find('}').unwrap()];
     for text in [BOOKLET, &report] {
+        // 囲みの置き方の記述は、紙面に出ない。
+        let mark = text.find("{x=").unwrap();
+        let place = &text[mark..=mark + text[mark..].find('}').unwrap()];
         for vertical in [true, false] {
             for columns in [1, 2, 3] {
                 for proportional in [true, false] {

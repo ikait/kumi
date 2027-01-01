@@ -4,93 +4,244 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kumi 組版デモ</title>
-<meta name="description" content="文章を貼り付けると、縦書きや横書きの紙面に組み、PDF の保存と印刷ができます。">
+<meta name="description" content="文章を貼り付けるだけで、印刷できる縦書きや横書きの紙面に組みます。紙面の上で直し、PDF にして保存、印刷、入稿ができます。">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<svg hidden>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a5 5 0 0 1 0 10h-3"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="m16 5 4 4-4 4M20 9H10a5 5 0 0 0 0 10h3"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="5.5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18.5" cy="12" r="1.7"/></g></symbol>
+  <symbol id="i-bold" viewBox="0 0 24 24"><path stroke-width="2.4" d="M8 5h5.5a3.4 3.4 0 0 1 0 6.8H8zM8 11.8h6.4a3.6 3.6 0 0 1 0 7.2H8z"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1"/></symbol>
+  <symbol id="i-bullets" viewBox="0 0 24 24"><path d="M10 6h10M10 12h10M10 18h10"/><g fill="currentColor" stroke="none"><circle cx="5" cy="6" r="1.6"/><circle cx="5" cy="12" r="1.6"/><circle cx="5" cy="18" r="1.6"/></g></symbol>
+  <symbol id="i-numbers" viewBox="0 0 24 24"><path d="M11 6h9M11 12h9M11 18h9"/><path stroke-width="1.5" d="M4.2 5.2 5.6 4v5M4 14.2c.3-1.6 3-1.5 2.8.2-.1 1-1.4 1.7-2.8 3.6h3"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m4.5 17.5 5-4 3 2.2 3-3.2 4 4"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16M4 14.5h16M10 10v9"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20h16M7 16v-4M12 16V6M17 16V9" stroke-width="2.2"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 9.5h8M8 13h8M8 16h4"/></symbol>
+  <symbol id="i-break" viewBox="0 0 24 24"><path d="M6 3v5h12V3M6 21v-5h12v5M3 12h3M9 12h2M14 12h2M19 12h2"/></symbol>
+  <symbol id="i-rule" viewBox="0 0 24 24"><path d="M4 12h16"/><path opacity=".45" d="M6 7h12M6 17h12"/></symbol>
+  <symbol id="i-source" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/></symbol>
+  <symbol id="i-style" viewBox="0 0 24 24"><path d="M5 7h8M17 7h2M5 12h2M11 12h8M5 17h6M15 17h4"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="13" cy="17" r="2"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 12.5h8L17 7M10.5 11v5M13.5 11v5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-printer" viewBox="0 0 24 24"><path d="M7 9V4h10v5M7 17H4v-6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v6h-3M7 14h10v6H7z"/></symbol>
+  <symbol id="i-press" viewBox="0 0 24 24"><path d="M8 3v4M3 8h4M16 3v4M21 8h-4M8 21v-4M3 16h4M16 21v-4M21 16h-4"/><rect x="9.5" y="9.5" width="5" height="5"/></symbol>
+  <symbol id="i-paste" viewBox="0 0 24 24"><rect x="6" y="5" width="12" height="16" rx="2"/><path d="M9.5 5a2.5 2.5 0 0 1 5 0v1.5h-5zM9 12h6M9 16h4"/></symbol>
+  <symbol id="i-blank" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="m5 19 1-4L16.5 4.5l3 3L9 18z"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><circle cx="12" cy="8" r=".6" fill="currentColor"/></symbol>
+</svg>
+<a class="skip" href="#pages">紙面へ移動</a>
 <header>
-  <h1>Kumi 組版デモ</h1>
-  <p id="status" role="status">準備しています</p>
+  <button id="document-open" type="button" class="brand" popovertarget="document-menu" title="文書のメニュー"><b>Kumi</b><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></button>
+  <div id="document-menu" class="menu" popover aria-label="文書のメニュー">
+    <p class="kept">文書は、このブラウザーに自動で保存します。</p>
+    <button id="new-paste" type="button"><svg class="icon" aria-hidden="true"><use href="#i-paste"/></svg><span>文章を貼り付けて始める</span></button>
+    <button id="new-blank" type="button"><svg class="icon" aria-hidden="true"><use href="#i-blank"/></svg><span>白紙から始める</span></button>
+    <hr>
+    <p>見本を開く</p>
+    <button id="sample-booklet" type="button" data-sample="booklet"><svg class="icon" aria-hidden="true"><use href="#i-source"/></svg><span>縦書きの短編<small>ルビ、傍点、挿絵、囲み</small></span></button>
+    <button id="sample-report" type="button" data-sample="report"><svg class="icon" aria-hidden="true"><use href="#i-chart"/></svg><span>横書きの報告書<small>グラフ、表、囲み</small></span></button>
+    <hr>
+    <button id="about-open" type="button"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>このデモについて</span></button>
+  </div>
+  <button id="doc-title" type="button" title="題名を変える"></button>
+  <p class="state"><span id="status" role="status">準備しています</span><span id="saved" hidden></span></p>
   <div class="actions">
+    <button id="page-undo" type="button" class="icon-button" aria-label="取り消す" title="取り消す" disabled><svg class="icon" aria-hidden="true"><use href="#i-undo"/></svg></button>
+    <button id="page-redo" type="button" class="icon-button" aria-label="やり直す" title="やり直す" disabled><svg class="icon" aria-hidden="true"><use href="#i-redo"/></svg></button>
+    <div class="split">
       <!-- Firefox が、再読み込みの前の押せる状態を復元しないようにする。 -->
-    <button autocomplete="off" id="print" type="button" disabled>印刷</button>
-    <button autocomplete="off" id="press-open" type="button" disabled>入稿用 PDF</button>
-    <button autocomplete="off" id="save" type="button" class="primary" disabled>PDF を保存</button>
+      <button autocomplete="off" id="save" type="button" class="primary" disabled><span class="wide-only">PDF を保存</span><span class="narrow-only">PDF</span></button>
+      <button autocomplete="off" id="output-open" type="button" class="primary" popovertarget="output-menu" aria-label="印刷と入稿" title="印刷と入稿" disabled><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></button>
+    </div>
+    <div id="output-menu" class="menu" popover aria-label="印刷と入稿">
+      <button id="print" type="button"><svg class="icon" aria-hidden="true"><use href="#i-printer"/></svg><span>印刷<small>自宅や会社のプリンターで刷る</small></span></button>
+      <button id="press-open" type="button"><svg class="icon" aria-hidden="true"><use href="#i-press"/></svg><span>入稿用の PDF…<small>印刷所に渡す。CMYK、トンボ、塗り足し</small></span></button>
+    </div>
   </div>
 </header>
+<div id="page-tools" role="toolbar" aria-label="紙面の編集">
+  <button id="source-open" type="button" aria-pressed="false" aria-controls="source" title="原稿の全体を文字で直す"><svg class="icon" aria-hidden="true"><use href="#i-source"/></svg><span>原稿</span></button>
+  <span class="line"></span>
+  <button id="insert-open" type="button" popovertarget="insert-menu"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>挿入</span></button>
+  <div id="insert-menu" class="menu" popover aria-label="挿入">
+    <p id="insert-note">今見えている紙面の中ほどに入ります。先に紙面を押すと、その場所に入ります。</p>
+    <button id="add-image" type="button"><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg><span>画像</span></button>
+    <button id="add-table" type="button"><svg class="icon" aria-hidden="true"><use href="#i-table"/></svg><span>表</span></button>
+    <button id="add-chart" type="button"><svg class="icon" aria-hidden="true"><use href="#i-chart"/></svg><span>グラフ</span></button>
+    <button id="add-box" type="button"><svg class="icon" aria-hidden="true"><use href="#i-box"/></svg><span><span id="add-box-name">囲み</span><small>本文がよけて流れる記事や要点</small></span></button>
+    <hr>
+    <button id="add-rule" type="button"><svg class="icon" aria-hidden="true"><use href="#i-rule"/></svg><span>区切りの線</span></button>
+    <button id="add-break" type="button"><svg class="icon" aria-hidden="true"><use href="#i-break"/></svg><span>改ページ</span></button>
+    <input id="image-file" type="file" accept="image/*" multiple hidden>
+  </div>
+  <span class="line"></span>
+  <span id="page-hint">紙面の文字や図を押すと、ここに道具が出ます</span>
+  <span id="text-tools" hidden>
+    <select id="page-kind" aria-label="段落の種類" title="段落の種類">
+      <option value="" hidden></option>
+      <option value="text">本文</option><option value="h1">大見出し</option><option value="h2">中見出し</option><option value="h3">小見出し</option>
+      <option value="bullet">箇条書き</option><option value="number">番号付き</option><option value="quote">引用</option>
+    </select>
+    <label class="size" title="文字の大きさ"><input id="page-size" type="number" min="2" max="160" step="0.5" aria-label="文字の大きさ（pt）"><span aria-hidden="true">pt</span></label>
+    <button id="page-bold" type="button" class="icon-button" aria-label="太字" title="太字" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-bold"/></svg></button>
+    <button id="page-color" type="button" class="icon-button" popovertarget="color-menu" aria-label="文字の色" title="文字の色"><span class="letter">A<i></i></span></button>
+    <div id="color-menu" class="pop" popover aria-label="文字の色">
+      <div id="page-colors"></div>
+      <label class="own">ほかの色<input id="page-color-own" type="color"></label>
+    </div>
+    <button id="page-link-edit" type="button" class="icon-button" popovertarget="link-menu" aria-label="リンク" title="リンク" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg></button>
+    <div id="link-menu" class="pop" popover aria-label="リンク">
+      <p id="link-note" role="status"></p>
+      <div id="link-fields">
+        <label>リンク先<input id="page-link" type="text" inputmode="url" placeholder="https://" spellcheck="false" autocapitalize="off"></label>
+        <div class="pop-foot">
+          <button id="page-link-remove" type="button">外す</button>
+          <a id="page-link-open" target="_blank" rel="noopener noreferrer">開く</a>
+          <button id="page-link-set" type="button" class="primary">付ける</button>
+        </div>
+      </div>
+    </div>
+    <span class="line roomy"></span>
+    <button data-kind="bullet" type="button" class="icon-button roomy" aria-label="箇条書き" title="箇条書き" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-bullets"/></svg></button>
+    <button data-kind="number" type="button" class="icon-button roomy" aria-label="番号付き" title="番号付き" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-numbers"/></svg></button>
+    <button id="more-open" type="button" class="icon-button" popovertarget="more-menu" aria-label="書体、ルビ、傍点" title="書体、ルビ、傍点"><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg></button>
+    <div id="more-menu" class="pop" popover aria-label="書体、ルビ、傍点">
+      <label>書体
+        <select id="page-font"><option value="">標準の書体</option><option>明朝</option><option>ゴシック</option><option>見出し</option><option>本文</option></select>
+      </label>
+      <label>ルビ<input id="page-ruby" type="text" placeholder="読みがな" autocapitalize="off"></label>
+      <label class="check"><input id="page-dots" type="checkbox"> 傍点を付ける</label>
+      <p id="more-note" class="note"></p>
+    </div>
+  </span>
+  <span id="object-bar" hidden>
+    <span id="object-name"></span>
+    <button id="chart-edit" type="button"><svg class="icon" aria-hidden="true"><use href="#i-edit"/></svg><span>数値を直す</span></button>
+    <button id="object-remove" type="button"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg><span>消す</span></button>
+  </span>
+  <button id="object-open" type="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-style"/></svg><span></span></button>
+  <button id="page-done" type="button"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>完了</span></button>
+  <button id="panel-open" type="button" aria-pressed="false" aria-controls="panel" title="用紙、文字、色、表紙などを変える"><svg class="icon" aria-hidden="true"><use href="#i-style"/></svg><span>体裁</span></button>
+</div>
 <main>
-  <form id="settings" autocomplete="off">
+  <section id="source" aria-label="原稿" hidden>
+    <div class="panel-head">
+      <h2>原稿</h2>
+      <button id="notation-open" type="button" class="quiet">書き方</button>
+      <button id="source-close" type="button" class="icon-button" aria-label="原稿を閉じる" title="原稿を閉じる"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <textarea id="text" name="text" form="settings" spellcheck="false" autocomplete="off" aria-label="原稿の文章" placeholder="ここに文章を書くか、貼り付けます。"></textarea>
+    <ul id="images" aria-label="画像"></ul>
+  </section>
+
+  <section class="preview" aria-label="紙面">
+    <div id="welcome" hidden>
+      <p><b>文章を貼るだけで、印刷できる紙面に。</b><span>これは見本です。紙面の文字を押すと、その場で書き換えられます。登録は要らず、文章は外部に送りません。</span></p>
+      <div>
+        <button id="welcome-paste" type="button" class="primary">自分の文章を貼り付ける</button>
+        <button id="welcome-sample" type="button" data-sample="report">報告書の見本を見る</button>
+      </div>
+        <button id="welcome-close" type="button" class="icon-button" aria-label="案内を閉じる" title="案内を閉じる"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="stage">
+      <div id="warning" role="alert" hidden><p></p><button id="warning-close" type="button" class="icon-button" aria-label="知らせを閉じる" title="知らせを閉じる"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+      <div id="pages" tabindex="0" role="group" aria-label="ページの一覧。Enter で文字の編集を始めます"></div>
+    </div>
+    <div id="view">
+      <span id="count"></span>
+      <button id="zoom-out" type="button" class="icon-button" aria-label="縮小" title="縮小"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg></button>
+      <select id="zoom" aria-label="表示の大きさ">
+        <option value="page">ページ全体</option>
+        <option value="width">幅に合わせる</option>
+        <option value="50">50%</option><option value="75">75%</option><option value="100">100%（実寸）</option><option value="125">125%</option><option value="150">150%</option><option value="200">200%</option><option value="300">300%</option>
+      </select>
+      <button id="zoom-in" type="button" class="icon-button" aria-label="拡大" title="拡大"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+    </div>
+    <div id="toast" role="status" hidden></div>
+    <!-- 紙面での入力を受け取る、見えない欄。 -->
+    <textarea id="typing" aria-label="紙面の文章" autocomplete="off" autocapitalize="off" spellcheck="false" tabindex="-1"></textarea>
+  </section>
+
+  <aside id="panel" aria-label="体裁" hidden>
+    <div class="panel-head">
+      <button id="object-back" type="button" class="icon-button" aria-label="体裁に戻る" title="体裁に戻る" hidden><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg></button>
+      <h2 id="panel-title">体裁</h2>
+      <button id="panel-close" type="button" class="icon-button" aria-label="体裁を閉じる" title="体裁を閉じる"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <div id="object" hidden>
+      <div id="table-tools" hidden>
+        <h3>行</h3>
+        <div class="pair"><button data-table="row-add" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>次に足す</button><button data-table="row-remove" type="button"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>消す</button></div>
+        <h3>列</h3>
+        <div class="pair"><button data-table="column-add" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>次に足す</button><button data-table="column-remove" type="button"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>消す</button></div>
+        <label class="inline">列の幅<span><input id="column-width" type="number" min="1" max="100" step="1" placeholder="自動"> %</span></label>
+        <h3>セルの結合</h3>
+        <div class="pair"><button data-table="join-column" type="button">右とつなぐ</button><button data-table="join-row" type="button">下とつなぐ</button><button data-table="split" type="button">結合を解く</button></div>
+        <p class="note">Tab で次のセルへ、最後のセルでは行が増えます。列の幅は、紙面の境の線を動かしても変えられます。</p>
+      </div>
+      <div id="image-tools" hidden>
+        <label>説明<input id="image-caption" type="text" placeholder="画像の下に出す文"></label>
+        <label class="inline">幅<span><input id="image-width" type="number" min="5" max="100" step="1"> %</span></label>
+      </div>
+      <div id="frame-text" hidden>
+        <label><span id="frame-name">題名</span><input id="frame-caption" type="text"></label>
+      </div>
+      <div id="frame-colors" hidden>
+        <label>地の色<select id="frame-background"><option value="">なし</option><option value="#f2f2ee">薄い灰</option><option value="#e8f1ee">薄い緑</option><option value="#eaf0f8">薄い青</option><option value="#fbf3e2">薄い黄</option><option value="#fbecea">薄い赤</option><option>赤</option><option>青</option><option>緑</option><option>橙</option><option>紫</option><option>茶</option><option>灰</option></select></label>
+        <label>線<select id="frame-border"><option value="">標準</option><option>なし</option><option>赤</option><option>青</option><option>緑</option><option>橙</option><option>紫</option><option>茶</option><option>灰</option></select></label>
+      </div>
+      <div id="place" role="group" aria-label="置き方" hidden>
+        <h3>置き方</h3>
+        <div class="choices">
+          <button id="place-flow" type="button" aria-pressed="false"><svg viewBox="0 0 44 32" aria-hidden="true"><path d="M4 4h36M4 28h36"/><rect x="12" y="9" width="20" height="14"/></svg>文の間</button>
+          <button id="image-free" type="button" aria-pressed="false"><svg viewBox="0 0 44 32" aria-hidden="true"><path d="M4 4h16M4 10h16M4 16h16M4 22h36M4 28h36"/><rect x="24" y="4" width="16" height="13"/></svg>自由</button>
+          <button id="frame-full" type="button" aria-pressed="false"><svg viewBox="0 0 44 32" aria-hidden="true"><rect x="9" y="1" width="26" height="30"/></svg>全面</button>
+        </div>
+      </div>
+      <div id="frame-tools" hidden>
+        <p id="frame-note" role="status" hidden></p>
+        <details id="frame-more">
+          <summary>位置と大きさを数値で決める</summary>
+          <div class="grid">
+            <label>左右<select id="frame-x"><option>左</option><option>中央</option><option>右</option><option>左端</option><option>右端</option></select></label>
+            <label>上下<select id="frame-y"><option>上</option><option>中央</option><option>下</option><option>上端</option><option>下端</option></select></label>
+            <label>幅（%）<input id="frame-width" type="number" min="1" max="200" step="1"></label>
+            <label>高さ（%）<input id="frame-height" type="number" min="1" max="200" step="1" placeholder="自動"></label>
+            <label class="wide">ページ<select id="frame-page"></select></label>
+          </div>
+        </details>
+        <p class="note">紙面の上で、つかんで動かせます。四隅で大きさが変わり、矢印のキーで少しずつ動きます。</p>
+        <button id="frame-return" type="button" class="outline">囲みを外して、文章を本文に戻す</button>
+      </div>
+      <div id="chart-tools" hidden>
+        <label class="inline">幅<span><input id="chart-width" type="number" min="5" max="100" step="1"> %</span></label>
+        <p class="note">種類、題名、数値は「数値を直す」で変えます。色は「体裁」の「色」に従います。</p>
+      </div>
+    </div>
+    <form id="settings" autocomplete="off">
     <div class="presets" role="group" aria-label="ひな形">
-      <button type="button" data-preset="booklet">縦書きの冊子（A5）</button>
-      <button type="button" data-preset="report">横書きの報告書（A4）</button>
+      <button type="button" data-preset="booklet" aria-pressed="false"><svg viewBox="0 0 44 62" aria-hidden="true"><rect width="44" height="62" rx="1.5"/><path class="strong" d="M36 9v20"/><path d="M29 9v44M24.5 9v44M20 9v30M15.5 9v44M11 9v44M6.5 9v22"/></svg><span>縦書きの冊子</span></button>
+      <button type="button" data-preset="report" aria-pressed="false"><svg viewBox="0 0 44 62" aria-hidden="true"><rect width="44" height="62" rx="1.5"/><path class="strong" d="M7 10h18"/><path d="M7 17h30M7 21h30M7 25h20"/><path class="bar" d="M10 48V39M17 48V33M24 48V42M31 48V36"/><path d="M7 48h30M7 54h30"/></svg><span>横書きの報告書</span></button>
     </div>
     <ul id="templates" aria-label="自分のひな形"></ul>
-    <details id="template-tools">
-      <summary>今の書式をひな形として保存</summary>
-      <div class="row">
-        <input id="template-name" type="text" maxlength="60" placeholder="ひな形の名前" aria-label="ひな形の名前">
-        <button id="template-save" type="button">保存</button>
-        <button id="template-open" type="button">ファイルから読み込む</button>
-        <input id="template-file" type="file" accept=".json,application/json" hidden>
-      </div>
-      <p class="note">用紙、書体、色などの設定を保存します。文章、題名、副題、作成者、日付は含めません。</p>
-    </details>
-
-    <div class="field">
-      <label for="text">文章</label>
-      <textarea id="text" name="text" spellcheck="false" aria-describedby="notation"></textarea>
-      <div class="insert">
-        <button id="bold" type="button">太字</button>
-        <select id="color" aria-label="選んだ文字の色">
-          <option value="">文字の色</option>
-          <option>赤</option><option>青</option><option>緑</option><option>橙</option><option>紫</option><option>茶</option><option>灰</option>
-        </select>
-        <button data-list="bullet" type="button">箇条書き</button>
-        <button data-list="number" type="button">番号付き</button>
-        <button id="add-image" type="button">画像</button>
-        <button id="add-table" type="button">表</button>
-        <button id="add-chart" type="button">グラフ</button>
-        <button id="add-box" type="button">囲み</button>
-        <button id="add-break" type="button">改ページ</button>
-        <input id="image-file" type="file" accept="image/*" multiple hidden>
-      </div>
-      <ul id="images" aria-label="画像"></ul>
-      <details id="notation">
-        <summary>見出し、太字、ルビ、表などの書き方</summary>
-        <dl>
-          <dt><code># 見出し</code></dt><dd>大見出し。<code>##</code> は中見出し、<code>###</code> は小見出し</dd>
-          <dt><code>漢字《かんじ》</code></dt><dd>直前の漢字にルビを付ける</dd>
-          <dt><code>｜ABC《エービーシー》</code></dt><dd>｜から後ろにルビを付ける</dd>
-          <dt><code>《《強調》》</code></dt><dd>傍点を付ける</dd>
-          <dt><code>**太字**</code></dt><dd>太字</dd>
-          <dt><code>[文字]{赤}</code></dt><dd>文字の色。赤、青、緑、橙、紫、茶、灰か、<code>#0b5d4e</code> のような値で指定する</dd>
-          <dt><code>[文字]{size=150% font=ゴシック}</code></dt><dd>文字の大きさと書体。大きさは前後の文字に対する割合で、25〜400% で指定する。書体は明朝、ゴシック、見出し、本文。<code>{赤 size=150%}</code> のように、色と一緒に書ける</dd>
-          <dt><code>[文字](https://example.com/)</code></dt><dd>リンク。PDF でも押すと開く。<code>mailto:</code> で始まるメールアドレスも使える</dd>
-          <dt><code>&gt; 文章</code></dt><dd>引用。本文より下げて組む</dd>
-          <dt><code>- 項目</code></dt><dd>箇条書き。先頭に半角の空白を2つずつ加えると、入れ子になる</dd>
-          <dt><code>1. 項目</code></dt><dd>番号付きの箇条書き</dd>
-          <dt><code>| 品名 | 数 |</code></dt><dd>表の行。二行目を <code>|---|--:|</code> にすると、一行目が見出しになる。<code>--:</code> は右ぞろえ、<code>:-:</code> は中央ぞろえ。<code>--- 30%</code> のように書くと、列の幅を本文の幅に対する割合で決める</dd>
-          <dt><code>| 春 | &lt; |</code></dt><dd><code>&lt;</code> だけのセルは左のセルと、<code>^</code> だけのセルは上のセルとつながる</dd>
-          <dt><code>[棒グラフ] 題名</code></dt><dd>次の行からの表を、グラフにする。<code>横棒グラフ</code>、<code>積み上げ棒グラフ</code>、<code>折れ線グラフ</code>、<code>円グラフ</code> も使える。表の一列目に項目の名前、二列目から後に数値を書く</dd>
-          <dt><code>![説明](写真.jpg)</code></dt><dd>画像。<code>{width=60%}</code> を続けると、本文の幅に対する大きさを決める。一行に並べて書くと、横に並ぶ</dd>
-          <dt><code>![説明](写真.jpg){x=右 y=下 width=40%}</code></dt><dd>画像を紙面の決まった場所に置き、本文をよけて流す。<code>x</code> は左、中央、右、左端、右端、<code>y</code> は上、中央、下、上端、下端か、<code>20%</code> や <code>30mm</code> のような値で指定する。<code>page=3</code> でページを、<code>page=表紙 全面</code> で表紙の全体を指定する</dd>
-          <dt><code>[囲み] 題名{x=右 y=上 width=45%}</code></dt><dd>次の行から <code>[囲み終わり]</code> の行までを、囲み記事にする。<code>background=#f2f2ee</code> で地の色、<code>border=なし</code> で線を変えられる</dd>
-          <dt><code>---</code></dt><dd>区切りの線</dd>
-          <dt><code>===</code></dt><dd>改ページ</dd>
-        </dl>
-        <p>改行ごとに一つの段落になり、空の行は無視します。縦書きでは、1〜2桁の半角数字を縦中横にします。</p>
-      </details>
-    </div>
-
-    <fieldset>
-      <legend>紙面</legend>
-      <div class="segments" role="radiogroup" aria-label="組み方向">
-        <label><input type="radio" name="direction" value="vertical"><span>縦書き</span></label>
-        <label><input type="radio" name="direction" value="horizontal"><span>横書き</span></label>
-      </div>
-      <div class="grid">
-        <label>用紙
-          <select name="paper">
+    <details class="section" id="section-paper">
+      <summary><span>用紙と組み方向</span><output data-now="paper"></output></summary>
+      <div class="section-body">
+        <div class="segments" role="radiogroup" aria-label="組み方向">
+          <label><input type="radio" name="direction" value="vertical"><span>縦書き</span></label>
+          <label><input type="radio" name="direction" value="horizontal"><span>横書き</span></label>
+        </div>
+        <div class="grid">
+          <label class="wide">用紙<select name="paper">
             <option value="210x297">A4</option>
             <option value="297x210">A4 横</option>
             <option value="148x210">A5</option>
@@ -98,169 +249,161 @@
             <option value="182x257">B5（JIS）</option>
             <option value="128x182">B6（JIS）</option>
             <option value="custom">寸法を指定</option>
-          </select>
-        </label>
-        <label>段数
-          <select name="columns"><option>1</option><option>2</option><option>3</option><option>4</option></select>
-        </label>
-        <label data-custom hidden>幅（mm）<input type="number" name="width" min="50" max="600" step="1"></label>
-        <label data-custom hidden>高さ（mm）<input type="number" name="height" min="50" max="600" step="1"></label>
-        <label>上の余白（mm）<input type="number" name="marginTop" min="0" max="200" step="1"></label>
-        <label>下の余白（mm）<input type="number" name="marginBottom" min="0" max="200" step="1"></label>
-        <label>左右の余白（mm）<input type="number" name="marginSide" min="0" max="200" step="1"></label>
+          </select></label>
+          <label data-custom hidden>幅（mm）<input type="number" name="width" min="50" max="600" step="1"></label>
+          <label data-custom hidden>高さ（mm）<input type="number" name="height" min="50" max="600" step="1"></label>
+        </div>
       </div>
-    </fieldset>
-
-    <fieldset>
-      <legend>表紙と目次</legend>
-      <label class="check"><input type="checkbox" name="cover"> 表紙を付ける</label>
-      <div class="grid">
-        <label class="wide">題名<textarea name="title" rows="2" placeholder="空なら、文章の最初の見出し" aria-describedby="title-note"></textarea></label>
-        <label class="wide" data-cover hidden>副題<input type="text" name="subtitle"></label>
-        <label data-cover hidden>作成者<input type="text" name="author"></label>
-        <label data-cover hidden>日付<input type="text" name="date" placeholder="2027年1月15日"></label>
-        <div class="wide" data-cover hidden><button id="cover-photo" type="button">表紙に写真を敷く</button><input id="cover-file" type="file" accept="image/*" hidden></div>
+    </details>
+    <details class="section" id="section-layout">
+      <summary><span>余白と段組み</span><output data-now="layout"></output></summary>
+      <div class="section-body">
+        <div class="grid">
+          <label>上の余白（mm）<input type="number" name="marginTop" min="0" max="200" step="1"></label>
+          <label>下の余白（mm）<input type="number" name="marginBottom" min="0" max="200" step="1"></label>
+          <label>左右の余白（mm）<input type="number" name="marginSide" min="0" max="200" step="1"></label>
+          <label>段数<select name="columns"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+        </div>
       </div>
-      <p class="note" id="title-note">題名は、表紙、柱、PDF の名前に使います。改行は表紙にだけ出ます。</p>
-      <label class="check"><input type="checkbox" name="contents"> 目次を付ける</label>
-      <div class="grid" data-contents hidden>
-        <label>目次に載せる見出し
-          <select name="contentsDepth"><option value="1">章だけ</option><option value="2" selected>章と節</option><option value="3">すべて</option></select>
-        </label>
+    </details>
+    <details class="section" id="section-letters">
+      <summary><span>文字</span><output data-now="letters"></output></summary>
+      <div class="section-body">
+        <div class="grid">
+          <label class="wide">本文の書体<select name="family"><option value="mincho">明朝</option><option value="gothic">ゴシック</option></select></label>
+          <label>大きさ（pt）<input type="number" name="fontSize" min="5" max="40" step="0.5"></label>
+          <label>行送り（倍）<input type="number" name="lineHeight" min="1.5" max="2.5" step="0.05"></label>
+          <label class="wide">見出しの書体<select name="headings"><option value="same">本文と同じ</option><option value="mincho">明朝</option><option value="gothic">ゴシック</option></select></label>
+        </div>
+        <details class="inner">
+          <summary>英数字の書体、行のそろえ方、書体の追加</summary>
+          <label>英数字の書体<select name="latin"><option value="same">本文や見出しと同じ</option></select></label>
+          <label class="check"><input type="checkbox" name="justify"> 行の両端をそろえる</label>
+          <label class="check"><input type="checkbox" name="indent"> 段落の先頭を一字下げる</label>
+          <label class="check"><input type="checkbox" name="proportional"> かなの間を詰める</label>
+          <label class="check"><input type="checkbox" name="hanging"> 句読点を行末にぶら下げる</label>
+          <button id="add-font" type="button" class="outline">書体のファイルを追加</button>
+          <input id="font-file" type="file" accept=".otf,.ttf,.ttc,.otc" multiple hidden>
+          <ul id="fonts" aria-label="追加した書体"></ul>
+        </details>
+        <p class="note" id="font-note" hidden></p>
       </div>
-      <label class="check"><input type="checkbox" name="chapterBreaks"> 章ごとに改ページする</label>
-    </fieldset>
-
-    <fieldset>
-      <legend>柱とページ番号</legend>
-      <div class="grid">
-        <label>柱（上の余白に入れる文字）
-          <select name="runningHead"><option value="none">なし</option><option value="title">題名</option><option value="chapter">章の見出し</option><option value="both">題名と章の見出し</option></select>
-        </label>
+    </details>
+    <details class="section" id="section-colors">
+      <summary><span>色</span><output data-now="colors"></output></summary>
+      <div class="section-body">
+        <div class="palettes" role="group" aria-label="配色">
+          <button type="button" data-palette="#000000,#000000,#000000," aria-pressed="false" title="墨"><i style="background:#000000"></i><i style="background:#000000"></i><i style="background:#000000"></i><span>墨</span></button>
+          <button type="button" data-palette="#0b5d4e,#000000,#0b5d4e,1" aria-pressed="false" title="深緑"><i style="background:#0b5d4e"></i><i style="background:#000000"></i><i style="background:#0b5d4e"></i><span>深緑</span></button>
+          <button type="button" data-palette="#1d4079,#000000,#1d4079,1" aria-pressed="false" title="藍"><i style="background:#1d4079"></i><i style="background:#000000"></i><i style="background:#1d4079"></i><span>藍</span></button>
+          <button type="button" data-palette="#8c2f39,#000000,#8c2f39,1" aria-pressed="false" title="えんじ"><i style="background:#8c2f39"></i><i style="background:#000000"></i><i style="background:#8c2f39"></i><span>えんじ</span></button>
+          <button type="button" data-palette="#80500f,#000000,#a36a1c,1" aria-pressed="false" title="朽葉"><i style="background:#80500f"></i><i style="background:#000000"></i><i style="background:#a36a1c"></i><span>朽葉</span></button>
+          <button type="button" data-palette="#4b2e6b,#000000,#4b2e6b,1" aria-pressed="false" title="紫紺"><i style="background:#4b2e6b"></i><i style="background:#000000"></i><i style="background:#4b2e6b"></i><span>紫紺</span></button>
+        </div>
+        <details class="inner">
+          <summary>一つずつ決める、会社の色を登録する</summary>
+          <div class="grid three">
+            <label>見出し<input type="color" name="headingColor" list="swatches"></label>
+            <label>本文<input type="color" name="textColor" list="swatches"></label>
+            <label>図と表<input type="color" name="accentColor" list="swatches"></label>
+          </div>
+          <datalist id="swatches"></datalist>
+          <label class="check"><input type="checkbox" name="filledHeader"> 表の見出しの行を塗る</label>
+          <ul id="colors" aria-label="名前を付けた色"></ul>
+          <button id="add-color" type="button" class="outline">会社の色などを登録</button>
+          <p class="note">登録した色は、文字の色から選べます。</p>
+        </details>
+      </div>
+    </details>
+    <details class="section" id="section-cover">
+      <summary><span>題名、表紙、目次</span><output data-now="cover"></output></summary>
+      <div class="section-body">
+        <label>題名<textarea name="title" rows="2" placeholder="空なら、文章の最初の見出し"></textarea></label>
+        <label class="check"><input type="checkbox" name="cover"> 表紙を付ける</label>
+        <div class="grid" data-cover hidden>
+          <label class="wide">副題<input type="text" name="subtitle"></label>
+          <label>作成者<input type="text" name="author"></label>
+          <label>日付<input type="text" name="date" placeholder="2027年1月15日"></label>
+          <div class="wide"><button id="cover-photo" type="button" class="outline">表紙に写真を敷く</button><input id="cover-file" type="file" accept="image/*" hidden></div>
+        </div>
+        <label class="check"><input type="checkbox" name="contents"> 目次を付ける</label>
+        <div class="grid" data-contents hidden>
+          <label class="wide">目次に載せる見出し<select name="contentsDepth"><option value="1">章だけ</option><option value="2" selected>章と節</option><option value="3">すべて</option></select></label>
+        </div>
+      </div>
+    </details>
+    <details class="section" id="section-running">
+      <summary><span>ページ番号と柱</span><output data-now="running"></output></summary>
+      <div class="section-body">
+        <label class="check"><input type="checkbox" name="pageNumbers"> ページ番号を付ける</label>
+        <label>柱（上の余白に入れる文字）<select name="runningHead"><option value="none">なし</option><option value="title">題名</option><option value="chapter">章の見出し</option><option value="both">題名と章の見出し</option></select></label>
+        <label class="check"><input type="checkbox" name="chapterBreaks"> 章ごとに改ページする</label>
+        <label class="check"><input type="checkbox" name="facing"> 見開きにする（両面印刷の冊子）</label>
         <label>とじしろ（mm）<input type="number" name="gutter" value="0" min="0" max="50" step="1"></label>
       </div>
-      <label class="check"><input type="checkbox" name="pageNumbers"> ページ番号を付ける</label>
-      <label class="check"><input type="checkbox" name="facing"> 見開きにする（両面印刷の冊子）</label>
-    </fieldset>
-
-    <fieldset>
-      <legend>文字</legend>
-      <div class="grid">
-        <label>本文の書体
-          <select name="family"><option value="mincho">明朝</option><option value="gothic">ゴシック</option></select>
-        </label>
-        <label>見出しの書体
-          <select name="headings"><option value="same">本文と同じ</option><option value="mincho">明朝</option><option value="gothic">ゴシック</option></select>
-        </label>
-        <label>英数字の書体
-          <select name="latin"><option value="same">本文や見出しと同じ</option></select>
-        </label>
-        <div class="side"><button id="add-font" type="button">書体のファイルを追加</button></div>
-        <input id="font-file" type="file" accept=".otf,.ttf,.ttc,.otc" multiple hidden>
+    </details>
+    <details class="section" id="template-tools">
+      <summary><span>この体裁をひな形として保存</span></summary>
+      <div class="section-body">
+        <div class="row">
+          <input id="template-name" type="text" maxlength="60" placeholder="ひな形の名前" aria-label="ひな形の名前">
+          <button id="template-save" type="button" class="outline">保存</button>
+        </div>
+        <button id="template-open" type="button" class="outline">ひな形のファイルを読み込む</button>
+        <input id="template-file" type="file" accept=".json,application/json" hidden>
+        <p class="note">用紙、書体、色などを保存します。文章、題名、副題、作成者、日付は含めません。</p>
       </div>
-      <ul id="fonts" aria-label="追加した書体"></ul>
-      <p class="note" id="font-note" hidden></p>
-      <div class="grid">
-        <label>大きさ（pt）<input type="number" name="fontSize" min="5" max="40" step="0.5"></label>
-        <label>行送り（倍）<input type="number" name="lineHeight" min="1.5" max="2.5" step="0.05"></label>
-      </div>
-      <label class="check"><input type="checkbox" name="justify"> 行の両端をそろえる</label>
-      <label class="check"><input type="checkbox" name="indent"> 段落の先頭を一字下げる</label>
-      <label class="check"><input type="checkbox" name="proportional"> かなの間を詰める（プロポーショナル）</label>
-      <label class="check"><input type="checkbox" name="hanging"> 句読点を行末にぶら下げる</label>
-    </fieldset>
-
-    <fieldset>
-      <legend>色</legend>
-      <div class="grid three">
-        <label>見出し<input type="color" name="headingColor" list="swatches"></label>
-        <label>本文<input type="color" name="textColor" list="swatches"></label>
-        <label>表、グラフなど<input type="color" name="accentColor" list="swatches"></label>
-      </div>
-      <datalist id="swatches"></datalist>
-      <label class="check"><input type="checkbox" name="filledHeader"> 表の見出しの行を塗る</label>
-      <ul id="colors" aria-label="名前を付けた色"></ul>
-      <button id="add-color" type="button">会社の色などを登録</button>
-      <p class="note">登録した色は、「文字の色」から選ぶか、<code>[文字]{色の名前}</code> と書いて使います。</p>
-    </fieldset>
-
-    <p class="note">文章、画像、追加した書体はこのブラウザーの中だけで処理し、外部に送りません。初めからある書体は Noto Serif JP と Noto Sans JP（<a href="OFL.txt">SIL Open Font License</a>）です。<a href="NOTICE.txt">ライブラリの著作権表示</a></p>
-  </form>
-
-  <section class="preview" aria-label="紙面">
-    <div class="toolbar">
-      <span><span id="count"></span> <span id="page-hint">紙面を押すと、その場で直せます。</span></span>
-      <label>表示
-        <select id="zoom">
-          <option value="page">ページ全体</option>
-          <option value="width">幅に合わせる</option>
-          <option value="actual">実寸</option>
-        </select>
-      </label>
-    </div>
-    <div id="page-tools" role="toolbar" aria-label="紙面の編集">
-      <button id="page-undo" type="button" disabled>取り消す</button>
-      <button id="page-redo" type="button" disabled>やり直す</button>
-      <span id="text-tools">
-        <select id="page-kind" aria-label="段落の種類" disabled>
-          <option value="" hidden></option>
-          <option value="text">本文</option><option value="h1">大見出し</option><option value="h2">中見出し</option><option value="h3">小見出し</option>
-          <option value="bullet">箇条書き</option><option value="number">番号付き</option><option value="quote">引用</option>
-        </select>
-        <button id="page-bold" type="button" aria-pressed="false" disabled>太字</button>
-        <select id="page-color" aria-label="文字の色" disabled>
-          <option value="">文字の色</option>
-          <option value="[]">本文の色</option><option>赤</option><option>青</option><option>緑</option><option>橙</option><option>紫</option><option>茶</option><option>灰</option>
-        </select>
-        <label>大きさ <input id="page-size" type="number" min="25" max="400" step="5" disabled> %</label>
-        <select id="page-font" aria-label="文字の書体" disabled>
-          <option value="">標準の書体</option><option>明朝</option><option>ゴシック</option><option>見出し</option><option>本文</option>
-        </select>
-        <label>リンク <input id="page-link" type="text" inputmode="url" placeholder="https://" spellcheck="false" disabled></label>
-        <a id="page-link-open" target="_blank" rel="noopener noreferrer" hidden>開く</a>
-      </span>
-      <span id="table-tools" hidden>
-        <button data-table="row-add" type="button">行を足す</button>
-        <button data-table="column-add" type="button">列を足す</button>
-        <button data-table="row-remove" type="button">行を消す</button>
-        <button data-table="column-remove" type="button">列を消す</button>
-        <button data-table="join-column" type="button">右とつなぐ</button>
-        <button data-table="join-row" type="button">下とつなぐ</button>
-        <button data-table="split" type="button">結合を解く</button>
-        <label>列の幅 <input id="column-width" type="number" min="1" max="100" step="1" placeholder="自動"> %</label>
-      </span>
-      <span id="image-tools" hidden>
-        <label>画像の幅 <input id="image-width" type="number" min="5" max="100" step="1"> %</label>
-        <label>説明 <input id="image-caption" type="text"></label>
-        <button id="image-free" type="button">自由に置く</button>
-        <button id="image-remove" type="button">画像を消す</button>
-      </span>
-      <span id="frame-tools" hidden>
-        <label><span id="frame-name">題名</span> <input id="frame-caption" type="text"></label>
-        <label>左右 <select id="frame-x"><option>左</option><option>中央</option><option>右</option><option>左端</option><option>右端</option></select></label>
-        <label>上下 <select id="frame-y"><option>上</option><option>中央</option><option>下</option><option>上端</option><option>下端</option></select></label>
-        <label>幅 <input id="frame-width" type="number" min="1" max="200" step="1"> %</label>
-        <label>高さ <input id="frame-height" type="number" min="1" max="200" step="1" placeholder="自動"> %</label>
-        <label>ページ <select id="frame-page"></select></label>
-        <label>地の色 <select id="frame-background"><option value="">なし</option><option value="#f2f2ee">薄い灰</option><option value="#e8f1ee">薄い緑</option><option value="#eaf0f8">薄い青</option><option value="#fbf3e2">薄い黄</option><option value="#fbecea">薄い赤</option><option>赤</option><option>青</option><option>緑</option><option>橙</option><option>紫</option><option>茶</option><option>灰</option></select></label>
-        <label>線 <select id="frame-border"><option value="">標準</option><option>なし</option><option>赤</option><option>青</option><option>緑</option><option>橙</option><option>紫</option><option>茶</option><option>灰</option></select></label>
-        <button id="frame-full" type="button">全面に敷く</button>
-        <button id="frame-return" type="button">本文の中に戻す</button>
-        <button id="frame-remove" type="button">枠を消す</button>
-        <span id="frame-note" role="status" hidden></span>
-      </span>
-      <span id="chart-tools" hidden>
-        <button id="chart-edit" type="button">数値を直す</button>
-        <label>グラフの幅 <input id="chart-width" type="number" min="5" max="100" step="1"> %</label>
-        <button id="chart-remove" type="button">グラフを消す</button>
-      </span>
-    </div>
-    <p id="warning" role="alert" hidden></p>
-    <div id="pages" tabindex="0" role="group" aria-label="ページの一覧"></div>
-    <!-- 紙面での入力を受け取る、見えない欄。 -->
-    <textarea id="typing" aria-label="紙面の文章" autocomplete="off" autocapitalize="off" spellcheck="false" tabindex="-1"></textarea>
-  </section>
+    </details>
+    </form>
+  </aside>
 </main>
+<dialog id="paste" aria-labelledby="paste-title">
+  <h2 id="paste-title">文章を貼り付けて始める</h2>
+  <p class="note">Word やメモから写した文章を、そのまま貼れます。見出しや太字は、後から紙面の上で付けられます。</p>
+  <textarea id="paste-text" aria-label="文章" placeholder="ここに貼り付け"></textarea>
+  <div class="segments" role="radiogroup" aria-label="体裁">
+    <label><input type="radio" name="paste-preset" value="booklet"><span>縦書きの冊子</span></label>
+    <label><input type="radio" name="paste-preset" value="report" checked><span>横書きの報告書</span></label>
+  </div>
+  <div class="dialog-foot">
+    <button id="paste-close" type="button">やめる</button>
+    <button id="paste-use" type="button" class="primary" disabled>紙面にする</button>
+  </div>
+</dialog>
+<dialog id="notation" aria-labelledby="notation-title">
+  <h2 id="notation-title">原稿の書き方</h2>
+  <p class="note">紙面の道具で付けた書式は、原稿ではこの記号になります。覚えなくても、紙面の上だけで作れます。</p>
+<dl>
+    <dt><code># 見出し</code></dt><dd>大見出し。<code>##</code> は中見出し、<code>###</code> は小見出し</dd>
+    <dt><code>漢字《かんじ》</code></dt><dd>直前の漢字にルビを付ける</dd>
+    <dt><code>｜ABC《エービーシー》</code></dt><dd>｜から後ろにルビを付ける</dd>
+    <dt><code>《《強調》》</code></dt><dd>傍点を付ける</dd>
+    <dt><code>**太字**</code></dt><dd>太字</dd>
+    <dt><code>[文字]{赤}</code></dt><dd>文字の色。赤、青、緑、橙、紫、茶、灰か、<code>#0b5d4e</code> のような値で指定する</dd>
+    <dt><code>[文字]{size=150% font=ゴシック}</code></dt><dd>文字の大きさと書体。大きさは前後の文字に対する割合で、25〜400% で指定する。書体は明朝、ゴシック、見出し、本文。<code>{赤 size=150%}</code> のように、色と一緒に書ける</dd>
+    <dt><code>[文字](https://example.com/)</code></dt><dd>リンク。PDF でも押すと開く。<code>mailto:</code> で始まるメールアドレスも使える</dd>
+    <dt><code>&gt; 文章</code></dt><dd>引用。本文より下げて組む</dd>
+    <dt><code>- 項目</code></dt><dd>箇条書き。先頭に半角の空白を2つずつ加えると、入れ子になる</dd>
+    <dt><code>1. 項目</code></dt><dd>番号付きの箇条書き</dd>
+    <dt><code>| 品名 | 数 |</code></dt><dd>表の行。二行目を <code>|---|--:|</code> にすると、一行目が見出しになる。<code>--:</code> は右ぞろえ、<code>:-:</code> は中央ぞろえ。<code>--- 30%</code> のように書くと、列の幅を本文の幅に対する割合で決める</dd>
+    <dt><code>| 春 | &lt; |</code></dt><dd><code>&lt;</code> だけのセルは左のセルと、<code>^</code> だけのセルは上のセルとつながる</dd>
+    <dt><code>[棒グラフ] 題名</code></dt><dd>次の行からの表を、グラフにする。<code>横棒グラフ</code>、<code>積み上げ棒グラフ</code>、<code>折れ線グラフ</code>、<code>円グラフ</code> も使える。表の一列目に項目の名前、二列目から後に数値を書く</dd>
+    <dt><code>![説明](写真.jpg)</code></dt><dd>画像。<code>{width=60%}</code> を続けると、本文の幅に対する大きさを決める。一行に並べて書くと、横に並ぶ</dd>
+    <dt><code>![説明](写真.jpg){x=右 y=下 width=40%}</code></dt><dd>画像を紙面の決まった場所に置き、本文をよけて流す。<code>x</code> は左、中央、右、左端、右端、<code>y</code> は上、中央、下、上端、下端か、<code>20%</code> や <code>30mm</code> のような値で指定する。<code>page=3</code> でページを、<code>page=表紙 全面</code> で表紙の全体を指定する</dd>
+    <dt><code>[囲み] 題名{x=右 y=上 width=45%}</code></dt><dd>次の行から <code>[囲み終わり]</code> の行までを、囲み記事にする。<code>background=#f2f2ee</code> で地の色、<code>border=なし</code> で線を変えられる</dd>
+    <dt><code>---</code></dt><dd>区切りの線</dd>
+    <dt><code>===</code></dt><dd>改ページ</dd>
+  </dl>
+  <p class="note">改行ごとに一つの段落になり、空の行は無視します。縦書きでは、1〜2桁の半角数字を縦中横にします。</p>
+  <div class="dialog-foot"><button type="button" class="primary" data-close>閉じる</button></div>
+</dialog>
+<dialog id="about" aria-labelledby="about-title">
+  <h2 id="about-title">このデモについて</h2>
+  <p>日本語の組版エンジン Kumi を、ブラウザーの中だけで動かしています。縦書き、ルビ、禁則、約物の詰めを含む紙面を、画面と PDF に同じ形で出します。</p>
+  <p>文章、画像、追加した書体はこのブラウザーの中だけで処理し、外部に送りません。続きから始められるよう、このブラウザーに自動で保存します。</p>
+  <p class="note">初めからある書体は Noto Serif JP と Noto Sans JP（<a href="OFL.txt">SIL Open Font License</a>）です。<a href="NOTICE.txt">ライブラリの著作権表示</a></p>
+  <div class="dialog-foot"><button type="button" class="primary" data-close>閉じる</button></div>
+</dialog>
 <dialog id="chart" aria-label="グラフ">
   <div class="chart-head">
     <label>種類
@@ -280,7 +423,7 @@
 <dialog id="press" aria-labelledby="press-title">
   <h2 id="press-title">入稿用の PDF</h2>
   <p class="note">印刷所に渡す PDF を、PDF/X-4 の形式で作ります。色は CMYK に変わるので、画面より少しくすんで見えます。</p>
-  <label>紙と印刷の条件
+  <label>紙と印刷の条件（指定がなければ、このままで使えます）
     <select id="press-profile"></select>
   </label>
   <input id="press-file" type="file" accept=".icc,.icm" aria-label="色の定義ファイル" hidden>
@@ -299,7 +442,7 @@
 </dialog>
 <!-- 値を data: の URL に替えると、一つの HTML ファイルとして配れる。 -->
 <script type="application/json" id="assets">
-{"worker": "worker.js", "engine": "engine.wasm", "booklet": "samples/booklet.txt", "report": "samples/report.txt",
+{"worker": "worker.js", "engine": "engine.wasm", "booklet": "samples/booklet.txt", "report": "samples/report.txt", "station": "samples/station.png",
  "profile": "JapanColor2011Coated.icc",
  "fonts": ["fonts/NotoSerifJP-Regular.otf", "fonts/NotoSerifJP-Bold.otf", "fonts/NotoSansJP-Regular.otf", "fonts/NotoSansJP-Bold.otf"]}
 </script>
@@ -307,5 +450,6 @@
 <script src="app.js"></script>
 <script src="edit.js"></script>
 <script src="press.js"></script>
+<script src="ui.js"></script>
 </body>
 </html>
