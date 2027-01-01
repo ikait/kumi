@@ -6,10 +6,14 @@ const assets = JSON.parse($('assets').textContent);
 const STORE = 'kumi-web-demo';
 const CSS_PIXELS_PER_POINT = 96 / 72;
 
+/** 新しい文書の、文章ごとに決める設定。 */
+const FRESH = { title: '', subtitle: '', author: '', date: '', cover: false, contents: false, contentsDepth: '2', chapterBreaks: false, runningHead: 'none', facing: false, gutter: '0' };
 const COMMON = { headingColor: '#000000', textColor: '#000000', accentColor: '#000000', filledHeader: false, latin: 'same', columns: '1', headings: 'same', lineHeight: '1.75', justify: true, indent: true, proportional: false, hanging: false, pageNumbers: true, width: '148', height: '210' };
+/** 見出しと図表を藍にする。本文は、印刷で版がずれても見える黒だけで刷れるようにする。 */
+const BLUE = { headingColor: '#1d4079', accentColor: '#1d4079', filledHeader: true };
 const PRESETS = {
   booklet: { ...COMMON, direction: 'vertical', paper: '148x210', family: 'mincho', fontSize: '10', marginTop: '20', marginBottom: '20', marginSide: '18' },
-  report: { ...COMMON, direction: 'horizontal', paper: '210x297', family: 'gothic', fontSize: '10.5', marginTop: '25', marginBottom: '25', marginSide: '25' },
+  report: { ...COMMON, ...BLUE, direction: 'horizontal', paper: '210x297', family: 'gothic', fontSize: '10.5', marginTop: '25', marginBottom: '25', marginSide: '25' },
 };
 
 // ---- エンジン
@@ -39,6 +43,7 @@ async function download(url, label) {
   const parts = [];
   let received = 0;
   const reader = response.body.getReader();
+  const before = $('status').textContent;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -46,6 +51,7 @@ async function download(url, label) {
     received += value.length;
     $('status').textContent = `${label}を読み込んでいます（${(received / 1e6).toFixed(1)} MB）`;
   }
+  $('status').textContent = before;
   return new Blob(parts).arrayBuffer();
 }
 
@@ -201,6 +207,8 @@ function showFontNote(slots) {
 
 let swatches = [];
 const COLOR_LIMIT = 20;
+/** 初めからある色。engine/src/markup.rs と同じにする。 */
+const COLOR_VALUES = { 赤: '#c00000', 青: '#0b4f9e', 緑: '#1b6e3c', 橙: '#c05a00', 紫: '#6b3fa0', 茶: '#7a4a1e', 灰: '#666666' };
 const COLOR_NAME = /^[^[\]{}\n]{1,20}$/;
 const HEX = /^#[0-9a-f]{6}$/i;
 
@@ -254,15 +262,23 @@ function listColors() {
 
 /** 登録した色を、文字の色の選択肢と、色を選ぶ画面の候補に加える。 */
 function offerColors() {
-  for (const select of [$('color'), $('page-color'), $('frame-background'), $('frame-border')]) {
+  for (const select of [$('frame-background'), $('frame-border')]) {
     for (const option of [...select.options]) if (option.dataset.own) option.remove();
-    const first = select.options[select === $('color') ? 1 : 2];
+    const first = select.options[2];
     for (const { name } of swatches) {
       const option = new Option(name, name);
       option.dataset.own = 'true';
       select.add(option, first);
     }
   }
+  $('page-colors').replaceChildren(...[['', '本文の色', form.elements.textColor.value], ...swatches.map(({ name, value }) => [name, name, value]), ...Object.entries(COLOR_VALUES).map(([name, value]) => [name, name, value])].map(([value, name, shown]) => {
+    const button = Object.assign(document.createElement('button'), { type: 'button', title: name });
+    button.dataset.color = value;
+    const chip = document.createElement('i');
+    chip.style.background = shown;
+    button.append(chip, name);
+    return button;
+  }));
   $('swatches').replaceChildren(...swatches.map(({ name, value }) => new Option(name, value)));
 }
 
@@ -322,9 +338,14 @@ function keepTemplates() {
 function listTemplates() {
   $('templates').replaceChildren(...templates.map((template) => listItem(
     template.name,
-    ['使う', () => { writeForm(valuesOf(template.settings)); changed(0); }],
+    ['使う', () => applyStyle(template.name, valuesOf(template.settings))],
     ['書き出す', () => save({ url: URL.createObjectURL(new Blob([JSON.stringify(template, null, 2)], { type: 'application/json' })), name: `${template.name}.json` })],
-    ['消す', () => { templates = templates.filter((other) => other !== template); keepTemplates(); }],
+    ['消す', () => {
+      const before = templates;
+      templates = templates.filter((other) => other !== template);
+      keepTemplates();
+      toast(`ひな形「${template.name}」を消しました。`, ['元に戻す', () => { templates = before; keepTemplates(); }]);
+    }],
   )));
 }
 
@@ -335,7 +356,7 @@ function saveTemplate() {
   templates = [...templates.filter((template) => template.name !== name), makeTemplate(name, settingsOf(readForm()))];
   $('template-name').value = '';
   keepTemplates();
-  $('status').textContent = `ひな形「${name}」を保存しました。`;
+  toast(`ひな形「${name}」を保存しました。`);
 }
 
 async function openTemplate(file) {
@@ -351,14 +372,25 @@ async function openTemplate(file) {
   for (let i = 2; templates.some((other) => other.name === name); i++) name = `${base.slice(0, 55)}-${i}`;
   templates.push(makeTemplate(name, template.settings));
   keepTemplates();
-  writeForm(valuesOf(template.settings));
+  applyStyle(name, valuesOf(template.settings));
+}
+
+/** 文章を残したまま、体裁だけを替える。 */
+function applyStyle(name, values) {
+  stopEditing();
+  const before = past.states[past.now];
+  writeForm(values);
   changed(0);
+  if (past.states[past.now] === before) return toast(`今の体裁は「${name}」と同じです。`);
+  toast(`「${name}」の体裁にしました。`, undoLast());
 }
 
 // ---- 画像
 
 /** 原稿に書く名前から、識別子、元のデータ、画面に描く画像を引く。 */
 const images = new Map();
+/** 消した画像。取り消しで戻せるよう、画面を閉じるまで残す。 */
+const removedImages = new Map();
 const IMAGE_LIMIT = 30e6;
 
 const STORES = ['images', 'fonts', 'font-files', 'profiles'];
@@ -401,13 +433,13 @@ async function keepImage(name, blob) {
 }
 
 /** 画像を加え、原稿に書く。`place` は、画像ごとの置き方の記述。 */
-async function addImages(files, place = '', insert = insertLines) {
+async function addImages(files, place = '', insert = insertObject) {
   const lines = [];
   for (const file of files) {
     // 記法の区切りに使う文字は、名前から除く。同じ名前の画像は、番号を付けて分ける。
     const base = file.name.normalize('NFC').replace(/[()\[\]{}\n]/g, '_') || '画像.png';
     let name = base;
-    for (let i = 2; images.has(name); i++) name = base.replace(/(\.[^.]*)?$/, `-${i}$1`);
+    for (let i = 2; images.has(name) || removedImages.has(name); i++) name = base.replace(/(\.[^.]*)?$/, `-${i}$1`);
     try {
       if (file.size > IMAGE_LIMIT) throw new Error();
       await keepImage(name, file);
@@ -423,7 +455,11 @@ async function addImages(files, place = '', insert = insertLines) {
 }
 
 function listImages() {
-  $('images').replaceChildren(...[...images.keys()].map((name) => listItem(name, ['消す', () => {
+  const { text: { value: written } } = form.elements;
+  const unused = (name) => !written.includes(`](${name})`);
+  // 見本の挿絵は、使っている間だけ並べる。
+  $('images').replaceChildren(...[...images.keys()].filter((name) => name !== STATION || !unused(name)).map((name) => listItem(unused(name) ? `${name}（使っていません）` : name, ['消す', () => {
+    removedImages.set(name, images.get(name));
     images.delete(name);
     browserStore('images', 'readwrite', (store) => store.delete(name)).catch(() => {});
     // 原稿の中の、この画像だけの記述も消す。
@@ -435,63 +471,19 @@ function listImages() {
     }).join('\n');
     listImages();
     changed(0);
+    toast(`画像「${name}」を消しました。`, undoLast());
   }])));
 }
 
-/** カーソルのある行の次に入れる。取り消しの操作で戻せるよう、入力と同じ方法を使う。 */
-function insertLines(lines) {
-  const { text } = form.elements;
-  const end = text.value.indexOf('\n', text.selectionEnd);
-  const at = end < 0 ? text.value.length : end;
-  replaceText(at, at, `${at ? '\n' : ''}${lines}`);
-}
-
-let replacing = false;
-function replaceText(start, end, added) {
-  const { text } = form.elements;
-  text.focus();
-  text.setSelectionRange(start, end);
-  replacing = true;
-  if (!document.execCommand('insertText', false, added)) text.setRangeText(added, start, end, 'end');
-  replacing = false;
-  changed(0);
-}
-
-/** 選んだ文字を記号で囲む。段落をまたぐ書式はないので、行ごとに囲む。 */
-function wrapSelection(open, close) {
-  const { text } = form.elements;
-  const { selectionStart: start, selectionEnd: end } = text;
-  const chosen = text.value.slice(start, end) || '文字';
-  const wrapped = chosen.split('\n').map((line) => {
-    // 見出しや箇条書きの記号は、囲みの外に残す。
-    const [, mark, content] = line.match(/^(\s*(?:#{1,3}[ 　]|[-*+] |\d{1,3}[.)] )?)(.*)$/);
-    return content.trim() ? `${mark}${open}${content}${close}` : line;
-  }).join('\n');
-  replaceText(start, end, wrapped);
-  if (start === end) text.setSelectionRange(start + open.length, start + open.length + chosen.length);
-  else text.setSelectionRange(start, start + wrapped.length);
-}
-
-/** 選んだ行を箇条書きにする。すべての行に同じ記号があるときは外す。 */
-function toggleList(kind) {
-  const { text } = form.elements;
-  const start = text.value.lastIndexOf('\n', text.selectionStart - 1) + 1;
-  // 行末の改行まで選んだときは、選んでいない次の行を含めない。
-  const wholeLines = text.selectionEnd > text.selectionStart && text.value[text.selectionEnd - 1] === '\n';
-  const next = text.value.indexOf('\n', text.selectionEnd - (wholeLines ? 1 : 0));
-  const end = next < 0 ? text.value.length : next;
-  const lines = text.value.slice(start, end).split('\n');
-  const mark = kind === 'number' ? /^(\s*)\d{1,3}[.)] / : /^(\s*)[-*+] /;
-  const remove = lines.every((line) => !line.trim() || mark.test(line)) && lines.some((line) => line.trim());
-  let number = 0;
-  const changedLines = lines.map((line) => {
-    if (!line.trim() && lines.length > 1) return line;
-    if (remove) return line.replace(mark, '$1');
-    const [, space, content] = line.match(/^(\s*)(?:[-*+] |\d{1,3}[.)] )?(.*)$/);
-    return `${space}${kind === 'number' ? `${++number}.` : '-'} ${content}`;
-  }).join('\n');
-  replaceText(start, end, changedLines);
-  if (lines.length > 1) text.setSelectionRange(start, start + changedLines.length);
+/** 取り消しで原稿に戻った画像を、使えるようにする。 */
+function restoreImages(text) {
+  for (const [name, image] of removedImages) {
+    if (!text.includes(`](${name})`)) continue;
+    images.set(name, image);
+    removedImages.delete(name);
+    browserStore('images', 'readwrite', (store) => store.put(image.bytes, name)).catch(() => {});
+  }
+  listImages();
 }
 
 async function loadImages(options) {
@@ -582,7 +574,10 @@ function engineOptions(values) {
 
 function remember() {
   // 保存できない設定のブラウザーでも、編集と出力は続けられるようにする。
-  try { localStorage.setItem(STORE, JSON.stringify(readForm())); } catch {}
+  let kept = true;
+  try { localStorage.setItem(STORE, JSON.stringify(readForm())); } catch { kept = false; }
+  $('saved').hidden = false;
+  $('saved').textContent = kept ? 'このブラウザーに保存済み' : 'ブラウザーに保存できません。閉じる前に PDF を保存してください';
 }
 
 function recall() {
@@ -598,6 +593,8 @@ function recall() {
 // ---- 組版と表示
 
 let sheet = null;
+/** 今の設定では組めないので、最後に組めた紙面を見せている。 */
+let broken = true;
 let wanted = 0;
 let running = null;
 /** 次に組んだ後に、一度だけ見せる知らせ。 */
@@ -626,6 +623,8 @@ async function compose() {
   const chosen = chooseFonts(fonts, { body: values.family, heading: values.headings, latin: values.latin });
   const options = { ...engineOptions(values), ...chosen.options, spots: true, caret: unfinishedAt() };
   try {
+    const wrong = checkFields();
+    if (wrong) throw new Error(wrong);
     if (!worker) await startEngine();
     showFontNote(chosen.slots);
     await loadFonts(options, chosen.slots);
@@ -633,6 +632,7 @@ async function compose() {
     const result = await call('compose', { options });
     for (const [face, glyph, path] of result.outlines) outlines.set(`${face}/${glyph}`, new Path2D(path));
     sheet = { ...result, vertical: options.vertical, text: options.text, held: options.caret === undefined ? undefined : lineAt(options.text, options.caret).from };
+    broken = false;
     showWarning([
       told,
       chosen.missing.length && `書体のファイルがないので、初めからある書体で組んでいます: ${chosen.missing.join('、')}`,
@@ -643,12 +643,12 @@ async function compose() {
     if (notice === told && wanted === turn) notice = '';
     $('status').textContent = '';
     $('count').textContent = `${result.pages.length} ページ`;
+    showNow();
     showPages();
   } catch (error) {
-    sheet = null;
+    broken = true;
     $('status').textContent = '';
-    $('count').textContent = '';
-    $('pages').replaceChildren();
+    markField(error.message, options);
     showWarning(error.message);
     if (error.fatal) {
       worker.terminate();
@@ -656,12 +656,64 @@ async function compose() {
     }
   }
   sheetChanged();
-  $('save').disabled = $('print').disabled = $('press-open').disabled = !sheet;
+  $('pages').classList.toggle('stale', broken);
+  $('save').disabled = $('output-open').disabled = $('print').disabled = $('press-open').disabled = broken;
 }
 
+let closedWarning = '';
 function showWarning(message) {
-  $('warning').hidden = !message;
-  $('warning').textContent = message;
+  // 閉じた知らせは、内容が変わるまで出し直さない。
+  if (message !== closedWarning) closedWarning = '';
+  $('warning').hidden = !message || message === closedWarning;
+  $('warning').firstElementChild.textContent = message;
+}
+$('warning-close').addEventListener('click', () => {
+  closedWarning = $('warning').firstElementChild.textContent;
+  $('warning').hidden = true;
+});
+
+// ---- 使えない値の知らせ
+
+function clearFieldErrors() {
+  for (const field of form.querySelectorAll('[aria-invalid]')) {
+    field.removeAttribute('aria-invalid');
+    field.closest('label').querySelector('.field-error')?.remove();
+  }
+}
+
+function fieldError(name, message) {
+  const field = form.elements[name];
+  if (field.getAttribute('aria-invalid')) return;
+  field.setAttribute('aria-invalid', 'true');
+  const note = document.createElement('span');
+  note.className = 'field-error';
+  note.textContent = message;
+  field.closest('label').append(note);
+  // 畳んであると、直すところが見えない。
+  for (let up = field.closest('details'); up; up = up.parentElement.closest('details')) up.open = true;
+}
+
+const labelOf = (field) => field.closest('label').firstChild.textContent.replace(/（.*/, '').trim();
+
+/** 範囲の外の値があれば、その欄に示し、理由を返す。 */
+function checkFields() {
+  clearFieldErrors();
+  const wrong = [...form.querySelectorAll('input[type=number][name]')].filter((field) => !field.closest('[data-custom][hidden]') && (field.value === '' || field.validity.rangeUnderflow || field.validity.rangeOverflow));
+  for (const field of wrong) fieldError(field.name, `${field.min}〜${field.max} の値を入れてください`);
+  return wrong.length ? `${wrong.map((field) => `${labelOf(field)}（${field.min}〜${field.max}）`).join('、')}の値を直すと、紙面を組み直します。` : '';
+}
+
+/** 組めなかった理由が設定にあるとき、直す欄を示す。 */
+function markField(message, { vertical, width, height, marginTop, marginBottom, marginSide, gutter, fontSize, lineHeight, columns }) {
+  for (const [words, name] of [['下の余白を', 'marginBottom'], ['上の余白を', 'marginTop']]) if (message.includes(words)) return fieldError(name, message.match(/(\d+ mm 以上)/)?.[1] ?? message);
+  if (!message.startsWith('文字を置く場所')) return;
+  const point = 25.4 / 72;
+  const [across, along] = [3 * fontSize * lineHeight * point, (5 * columns + 2 * (columns - 1)) * fontSize * point];
+  const [wide, high] = vertical ? [across, along] : [along, across];
+  const most = Math.floor((width - gutter - wide) / 2);
+  if (marginSide > most && most >= 0) fieldError('marginSide', `${most} mm 以下にすると収まります`);
+  else if (marginTop + marginBottom > height - high) fieldError(marginTop > marginBottom ? 'marginTop' : 'marginBottom', `上と下を合わせて ${Math.max(0, Math.floor(height - high))} mm 以下にすると収まります`);
+  else fieldError(columns > 1 ? 'columns' : 'fontSize', '小さくすると収まります');
 }
 
 function draw(canvas, page, cssWidth) {
@@ -733,12 +785,10 @@ function pageWidth() {
   const view = $('pages');
   const style = getComputedStyle(view);
   const width = view.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-  const actual = sheet.width * CSS_PIXELS_PER_POINT;
-  if ($('zoom').value === 'actual') return actual;
-  if ($('zoom').value === 'width') return width;
-  // 縦に積む狭い画面では、一覧の高さが内容で決まるので画面の高さを使う。
-  const height = matchMedia('(max-width: 800px)').matches ? innerHeight * 0.8 : view.clientHeight - 40;
-  return Math.min(width, height * sheet.width / sheet.height);
+  const { value } = $('zoom');
+  if (Number(value)) return sheet.width * CSS_PIXELS_PER_POINT * value / 100;
+  if (value === 'width') return width;
+  return Math.min(width, (view.clientHeight - 48) * sheet.width / sheet.height);
 }
 
 /** 枠の置き方に直したほうがよい点があるとき、その枠の角に印を出す。 */
@@ -795,6 +845,30 @@ function showPages() {
     watcher.observe(page);
   });
   view.scrollTop = scrollTop;
+  const percent = Math.round(width / sheet.width / CSS_PIXELS_PER_POINT * 100);
+  for (const [value, name] of [['page', 'ページ全体'], ['width', '幅に合わせる']]) {
+    const option = $('zoom').querySelector(`[value=${value}]`);
+    option.textContent = $('zoom').value === value ? `${name} ${percent}%` : name;
+  }
+}
+
+/** 今の大きさから、一段だけ拡大か縮小する。 */
+function zoomBy(direction) {
+  if (!sheet) return;
+  const now = $('pages').firstElementChild.clientWidth / sheet.width / CSS_PIXELS_PER_POINT * 100;
+  const steps = [...$('zoom').options].map(({ value }) => Number(value)).filter(Boolean).sort((a, b) => a - b);
+  const next = direction > 0 ? steps.find((step) => step > now + 2) : steps.findLast((step) => step < now - 2);
+  // 狭い画面では大きさの一覧を出さないので、途中で幅に合う大きさを通る。
+  const fit = ($('pages').clientWidth - 24) / sheet.width / CSS_PIXELS_PER_POINT * 100;
+  if (narrow.matches && (direction > 0 ? now < fit - 2 && !(next < fit) : now > fit + 2 && !(next > fit))) return setZoom('width');
+  if (next) setZoom(next);
+}
+
+function setZoom(value) {
+  const select = $('zoom');
+  if (![...select.options].some((option) => option.value === `${value}`)) select.add(new Option(`${value}%`, value));
+  select.value = `${value}`;
+  resizePages();
 }
 
 /** 表示の大きさだけを変える。 */
@@ -811,7 +885,7 @@ async function makePdf(write = () => call('pdf'), suffix = '') {
   stopEditing();
   clearTimeout(timer);
   await refresh();
-  if (!sheet) return null;
+  if (broken) return null;
   const bytes = await write();
   const title = (sheet.title ?? '').replace(/[\\/:*?"<>|\s]+/g, ' ').trim().slice(0, 60);
   return { url: URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), name: `${title || '文書'}${suffix}.pdf` };
@@ -825,7 +899,7 @@ async function output(button, use, ...how) {
   } catch (error) {
     showWarning(error.message);
   } finally {
-    button.disabled = !sheet;
+    button.disabled = broken;
   }
 }
 
@@ -837,6 +911,7 @@ function save({ url, name }) {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  toast(`「${name}」を書き出しました。`);
 }
 
 /** ブラウザーの PDF 表示を使って印刷する。直接開けないブラウザーのために、PDF を開くリンクも出す。 */
@@ -847,11 +922,11 @@ function print({ url }) {
     link.href = url;
     link.target = '_blank';
     link.textContent = 'PDF を開く';
-    $('status').replaceChildren(message, link);
+    toast(message, link);
   };
-  const manual = 'PDF を開いて印刷してください。 ';
+  const manual = 'PDF を開いて印刷してください。';
   if (navigator.pdfViewerEnabled === false) return offerLink(manual);
-  offerLink('印刷の画面が開かないとき: ');
+  offerLink('印刷の画面が開かないときは、PDF から印刷できます。');
   const frame = document.createElement('iframe');
   frame.title = '印刷用の PDF';
   // display: none では PDF を読み込まないブラウザーがある。
@@ -873,9 +948,16 @@ $('print').addEventListener('click', () => output($('print'), print));
 
 // ---- 入力
 
-$('add-image').addEventListener('click', () => $('image-file').click());
+$('add-image').addEventListener('click', () => {
+  // ファイルを選ぶ画面を開くと編集が終わるので、入れるところを先に決めておく。
+  imagePlace = insertionPoint();
+  $('image-file').click();
+});
+let imagePlace;
 $('image-file').addEventListener('change', async ({ target }) => {
-  await addImages([...target.files]);
+  const at = imagePlace;
+  imagePlace = undefined;
+  await addImages([...target.files], '', (lines) => insertObject(lines, at));
   target.value = '';
 });
 $('add-font').addEventListener('click', () => $('font-file').click());
@@ -904,21 +986,14 @@ $('template-file').addEventListener('change', async ({ target }) => {
   if (target.files[0]) await openTemplate(target.files[0]);
   target.value = '';
 });
-$('bold').addEventListener('click', () => wrapSelection('**', '**'));
 $('text').addEventListener('keydown', (event) => {
   if (event.key.toLowerCase() !== 'b' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
   event.preventDefault();
-  wrapSelection('**', '**');
+  toggleBold();
 });
-$('color').addEventListener('change', ({ target }) => {
-  const color = target.value;
-  target.value = '';
-  if (color) wrapSelection('[', `]{${color}}`);
-});
-for (const button of form.querySelectorAll('[data-list]')) button.addEventListener('click', () => toggleList(button.dataset.list));
-$('add-table').addEventListener('click', () => insertLines('| 項目 | 内容 | 数 |\n|---|---|--:|\n| 一つ目 |  | 1 |\n| 二つ目 |  | 2 |'));
-
-$('add-break').addEventListener('click', () => insertLines('==='));
+$('add-table').addEventListener('click', () => insertObject('| 項目 | 内容 | 数 |\n|---|---|--:|\n| 一つ目 |  | 1 |\n| 二つ目 |  | 2 |'));
+$('add-rule').addEventListener('click', () => insertObject('---'));
+$('add-break').addEventListener('click', () => insertObject('==='));
 
 const pictures = (transfer) => [...(transfer?.files ?? [])].filter((file) => file.type.startsWith('image/'));
 $('text').addEventListener('paste', (event) => {
@@ -929,12 +1004,14 @@ $('text').addEventListener('paste', (event) => {
   addImages(files);
 });
 for (const type of ['dragover', 'dragleave', 'drop']) {
-  $('text').addEventListener(type, (event) => {
-    if (!event.dataTransfer?.types.includes('Files')) return;
-    event.preventDefault();
-    $('text').classList.toggle('dropping', type === 'dragover');
-    if (type === 'drop') addImages(pictures(event.dataTransfer));
-  });
+  for (const place of [$('text'), $('pages')]) {
+    place.addEventListener(type, (event) => {
+      if (!event.dataTransfer?.types.includes('Files')) return;
+      event.preventDefault();
+      place.classList.toggle('dropping', type === 'dragover');
+      if (type === 'drop') addImages(pictures(event.dataTransfer));
+    });
+  }
 }
 
 let timer;
@@ -944,6 +1021,7 @@ function changed(delay) {
     for (const field of form.querySelectorAll(`[data-${name}]`)) field.hidden = !shown;
   }
   keepHistory();
+  listImages();
   followText();
   remember();
   clearTimeout(timer);
@@ -952,29 +1030,44 @@ function changed(delay) {
 
 form.addEventListener('submit', (event) => event.preventDefault());
 form.addEventListener('input', (event) => {
-  past.typed = event.target.name === 'text' && !replacing;
-  changed(event.target.name === 'text' ? 150 : 60);
+  if (event.target.name) changed(60);
+});
+$('text').addEventListener('input', () => {
+  past.typed = true;
+  changed(150);
 });
 
-const samples = {};
-async function choose(name) {
-  samples[name] ??= await (await fetch(assets[name])).text();
-  // 自分の文章を入れているときは、書式だけを替える。
-  const text = form.elements.text.value.trim();
-  const replace = !text || Object.values(samples).some((sample) => sample.trim() === text);
-  writeForm({ ...PRESETS[name], ...(replace && { text: samples[name] }) });
-  $('pages').scrollTop = 0;
+const PRESET_NAMES = { booklet: '縦書きの冊子', report: '横書きの報告書' };
+for (const button of form.querySelectorAll('[data-preset]')) {
+  button.addEventListener('click', () => applyStyle(PRESET_NAMES[button.dataset.preset], PRESETS[button.dataset.preset]));
+}
+
+/** 新しい文書にする。前の文書には、取り消しで戻れる。 */
+function openDocument(text, preset) {
+  stopEditing();
+  writeForm({ ...PRESETS[preset], ...FRESH, text });
+  $('pages').scrollTop = $('pages').scrollLeft = 0;
   changed(0);
 }
-for (const button of form.querySelectorAll('[data-preset]')) {
-  button.addEventListener('click', () => choose(button.dataset.preset).catch((error) => showWarning(error.message)));
+
+async function openSample(name) {
+  // 見本の挿絵は、ほかの画像と同じように扱う。
+  if (name === 'booklet' && !images.has(STATION)) {
+    removedImages.delete(STATION);
+    await keepImage(STATION, await (await fetch(assets.station)).blob());
+    browserStore('images', 'readwrite', (store) => store.put(images.get(STATION).bytes, STATION)).catch(() => {});
+    listImages();
+  }
+  const text = await (await fetch(assets[name])).text();
+  openDocument(name === 'booklet' ? text.replace('\n', `\n![](${STATION}){x=左 y=下 width=62%}\n`) : text, name);
 }
+const STATION = '始発の駅.png';
 
 $('zoom').addEventListener('change', resizePages);
 let resizing;
 addEventListener('resize', () => {
   clearTimeout(resizing);
-  resizing = setTimeout(resizePages, 100);
+  resizing = setTimeout(() => { if (sheet) resizePages(); }, 100);
 });
 
 // edit.js も読み込んでから始める。
@@ -984,6 +1077,7 @@ addEventListener('DOMContentLoaded', () => start().catch((error) => {
 }));
 
 async function start() {
+  offerColors();
   const saved = recall();
   try {
     templates = JSON.parse(localStorage.getItem(TEMPLATES)) ?? [];
@@ -1001,12 +1095,11 @@ async function start() {
     for (const [index, name] of names.entries()) await keepImage(name, new Blob([contents[index]])).catch(() => {});
     listImages();
   } catch {}
-  // 見本のままなら、もう一方のひな形を選んだときに文章も替える。
-  await Promise.all(['booklet', 'report'].map(async (name) => { samples[name] = await (await fetch(assets[name])).text(); }));
   if (saved?.text !== undefined) {
     writeForm({ ...PRESETS.booklet, ...saved });
     changed(0);
   } else {
-    await choose('booklet');
+    await openSample('booklet');
+    showWelcome();
   }
 }

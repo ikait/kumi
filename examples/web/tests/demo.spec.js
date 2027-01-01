@@ -10,9 +10,33 @@ async function ready(page, url = '/') {
   const problems = [];
   page.on('pageerror', (error) => problems.push(error.message));
   await page.goto(url);
-  await expect(page.locator('#save')).toBeEnabled({ timeout: 30_000 });
+  await openAll(page);
   return problems;
 }
+
+/** 畳んである欄をすべて開き、案内を閉じる。 */
+async function openAll(page) {
+  await expect(page.locator('#save')).toBeEnabled({ timeout: 30_000 });
+  await page.evaluate(() => {
+    closeWelcome();
+    for (const id of narrow.matches ? [] : ['source', 'panel']) toggle(id, true);
+    for (const part of document.querySelectorAll('#panel details')) part.open = true;
+  });
+}
+
+/** 一覧を開いて選ぶ。 */
+async function choose(page, id) {
+  await page.evaluate((id) => document.querySelector(id).closest('[popover]').showPopover(), id);
+  await page.click(id);
+}
+
+/** 紙面の選択を外し、右の欄を体裁に戻す。 */
+const leave = (page) => page.evaluate(() => stopEditing());
+
+const pickColor = async (page, name) => {
+  await page.click('#page-color');
+  await page.locator('#page-colors').getByRole('button', { name, exact: true }).click();
+};
 
 /** 設定を変えた後、組み直しが終わるまで待つ。 */
 async function settled(page) {
@@ -65,7 +89,9 @@ async function inkDifference(page, file, info) {
 for (const [preset, size] of [['booklet', '419.5'], ['report', '595.2']]) {
   test(`${preset}: 画面と PDF が一致する`, async ({ page }, info) => {
     const problems = await ready(page);
-    await page.click(`[data-preset=${preset}]`);
+    await page.evaluate((name) => openSample(name), preset);
+    // 挿絵の濃さで、文字の位置の違いが目立たなくなるのを防ぐ。
+    await page.evaluate(() => { $('text').value = $('text').value.replace(/!\[\].*\n/, ''); changed(0); });
     await settled(page);
     await expect(page.locator('#warning')).toBeHidden();
     const { file, name } = await savePdf(page, info);
@@ -89,14 +115,14 @@ test('貼り付けた文章と設定が紙面に反映され、次に開いた�
   await page.fill('#text', '# 題名\n春はあけぼの。やうやう白くなりゆく山ぎは。');
   await settled(page);
   expect(await page.evaluate(() => sheet.pages[0].text)).toContain('春はあけぼの。');
-  await page.locator('.segments span', { hasText: '横書き' }).click();
+  await page.check('[name=direction][value=horizontal]');
   await page.selectOption('[name=paper]', 'custom');
   await page.fill('[name=width]', '100');
   await page.fill('[name=height]', '80');
   await settled(page);
   expect(await page.evaluate(() => [sheet.vertical, Math.round(sheet.width), Math.round(sheet.height)])).toEqual([false, 283, 227]);
   await page.reload();
-  await expect(page.locator('#save')).toBeEnabled({ timeout: 30_000 });
+  await openAll(page);
   await expect(page.locator('#text')).toHaveValue(/春はあけぼの/);
   await expect(page.locator('[name=width]')).toHaveValue('100');
   // 自分の文章は、ひな形を替えても消さない。
@@ -124,7 +150,7 @@ test('表と画像を入れると、画面と PDF の両方に出て、次に開
   const problems = await ready(page);
   await page.click('[data-preset=report]');
   await page.fill('#text', '# 図表');
-  await page.click('#add-table');
+  await choose(page, '#add-table');
   await page.setInputFiles('#image-file', [
     { name: '写真.jpg', mimeType: 'image/jpeg', buffer: await picture(page, 'image/jpeg') },
     { name: '写真(2).webp', mimeType: 'image/webp', buffer: await picture(page, 'image/webp') },
@@ -138,7 +164,7 @@ test('表と画像を入れると、画面と PDF の両方に出て、次に開
   expect((await inkDifference(page, file, info)).difference).toBeLessThan(0.05);
 
   await page.reload();
-  await expect(page.locator('#save')).toBeEnabled({ timeout: 30_000 });
+  await openAll(page);
   await expect(page.locator('#warning')).toBeHidden();
   expect(await page.evaluate(() => sheet.pages.flatMap((page) => page.images).length)).toBe(2);
   await page.getByRole('button', { name: '写真.jpg を消す' }).click();
@@ -153,26 +179,27 @@ test('表と画像を入れると、画面と PDF の両方に出て、次に開
 test('太字、色、箇条書きのボタンで原稿を変え、画面と PDF に同じ色で出す', async ({ page }, info) => {
   await ready(page);
   await page.click('[data-preset=report]');
+  await page.click('[data-palette^="#000000"]');
   const text = page.locator('#text');
   await text.fill('# 題名\n大事な予定\n一つ目\n二つ目');
   const select = (start, end) => text.evaluate((field, range) => { field.focus(); field.setSelectionRange(...range); }, [start, end]);
   await select(5, 8);
-  await page.click('#bold');
-  await page.selectOption('#color', '赤');
+  await page.click('#page-bold');
+  await pickColor(page, '赤');
   await expect(text).toHaveValue('# 題名\n[**大事な**]{赤}予定\n一つ目\n二つ目');
   const end = (await text.inputValue()).length;
   await select(end - 7, end);
-  await page.click('[data-list=number]');
+  await page.click('#text-tools [data-kind=number]');
   await expect(text).toHaveValue(/予定\n1\. 一つ目\n2\. 二つ目$/);
-  await page.click('[data-list=number]');
+  await page.click('#text-tools [data-kind=number]');
   await expect(text).toHaveValue(/予定\n一つ目\n二つ目$/);
   // 行末の改行まで選んでも、次の行は変えない。
   await select(end - 7, end - 3);
-  await page.click('[data-list=number]');
+  await page.click('#text-tools [data-kind=number]');
   await expect(text).toHaveValue(/予定\n1\. 一つ目\n二つ目$/);
-  await page.click('[data-list=number]');
+  await page.click('#text-tools [data-kind=number]');
   await select(end - 7, end);
-  await page.click('[data-list=bullet]');
+  await page.click('#text-tools [data-kind=bullet]');
   await expect(text).toHaveValue(/予定\n- 一つ目\n- 二つ目$/);
   await page.locator('[name=headingColor]').fill('#0b4f9e');
   await settled(page);
@@ -205,27 +232,27 @@ test('画像を貼り付けやドラッグで入れる', async ({ page }) => {
   await ready(page);
   await page.fill('#text', '文章。');
   const png = (await picture(page, 'image/png')).toString('base64');
-  for (const type of ['paste', 'drop']) {
-    await page.evaluate(async ({ type, png }) => {
+  for (const [type, place] of [['paste', '#text'], ['drop', '#text'], ['drop', '#pages']]) {
+    await page.evaluate(async ({ type, png, place }) => {
       const blob = await (await fetch(`data:image/png;base64,${png}`)).blob();
       const transfer = new DataTransfer();
-      transfer.items.add(new File([blob], `${type}.png`, { type: 'image/png' }));
+      transfer.items.add(new File([blob], `${type}${place.slice(1)}.png`, { type: 'image/png' }));
       const event = type === 'paste' ? new Event('paste', { cancelable: true, bubbles: true }) : new DragEvent('drop', { cancelable: true, bubbles: true, dataTransfer: transfer });
       if (type === 'paste') Object.defineProperty(event, 'clipboardData', { value: transfer });
-      document.querySelector('#text').dispatchEvent(event);
-    }, { type, png });
-    await expect(page.locator('#text')).toHaveValue(new RegExp(`\\(${type}\\.png\\)`));
+      document.querySelector(place).dispatchEvent(event);
+    }, { type, png, place });
+    await expect(page.locator('#text')).toHaveValue(new RegExp(`\\(${type}${place.slice(1)}\\.png\\)`));
   }
   await settled(page);
-  expect(await page.evaluate(() => sheet.pages.flatMap((page) => page.images).length)).toBe(2);
+  expect(await page.evaluate(() => sheet.pages.flatMap((page) => page.images).length)).toBe(3);
 });
 
 test('表紙、目次、柱、改ページを付け、次に開いたときも残る', async ({ page }, info) => {
   await ready(page);
   await page.click('[data-preset=report]');
   await page.fill('#text', '# 一章\n本文。\n## 節\n本文。');
-  await page.click('#add-break');
-  await expect(page.locator('#text')).toHaveValue(/\n===$/);
+  await choose(page, '#add-break');
+  await expect(page.locator('#text')).toHaveValue(/\n===\n$/);
   await page.fill('#text', '# 一章\n本文。\n## 節\n本文。\n===\n# 二章\n本文。');
   await expect(page.locator('.page')).toHaveCount(2);
   await expect(page.locator('[name=author]')).toBeHidden();
@@ -244,6 +271,7 @@ test('表紙、目次、柱、改ページを付け、次に開いたときも�
   expect(name).toBe('報告書の題名.pdf');
   expect(fs.readFileSync(file).includes('/Outlines')).toBe(true);
   await page.reload();
+  await openAll(page);
   await expect(page.locator('.page')).toHaveCount(4);
   // ひな形を替えても、表紙と目次は外さない。
   await page.click('[data-preset=booklet]');
@@ -397,7 +425,7 @@ test('紙面の上で、段落の種類、太字、色、表を変える', async
   expect(await around(page)).toBe('〔終わり。〕');
   await page.click('#page-bold');
   await expect(page.locator('#page-bold')).toHaveAttribute('aria-pressed', 'true');
-  await page.selectOption('#page-color', '赤');
+  await pickColor(page, '赤');
   await page.selectOption('#page-kind', 'h2');
   await expect(page.locator('#text')).toHaveValue(/\n## \[\*\*終わり。\*\*\]\{赤\}$/);
   // 選んだ文字の置き換えは、一回で取り消せる。次の段落の先頭まで選んでも、その段落は変えない。
@@ -445,7 +473,7 @@ test('紙面の上で、段落の種類、太字、色、表を変える', async
   await settled(page);
   await page.waitForTimeout(600);
   await page.mouse.click(...await spotOf(page, '終わ'), { clickCount: 3 });
-  await page.selectOption('#page-color', { label: '本文の色' });
+  await pickColor(page, '本文の色');
   await page.click('#page-bold');
   await expect(page.locator('#text')).toHaveValue(/\n## 終わり。$/);
 
@@ -485,10 +513,13 @@ test('紙面の上で、段落の種類、太字、色、表を変える', async
   await page.keyboard.press('Delete');
   await expect(page.locator('#text')).toHaveValue('| 項目 |\n|---|\n| -- |\n| 終了 |');
 
-  // 文章の欄に移ると、紙面の編集を終える。
+  // 原稿の欄に移っても道具を使え、どちらからも離れると編集を終える。
   await page.click('#text');
+  expect(await page.evaluate(() => source)).toBe(true);
+  await page.evaluate(() => document.activeElement.blur());
   await expect(page.locator('.caret')).toHaveCount(0);
-  await expect(page.locator('#page-bold')).toBeDisabled();
+  await expect(page.locator('#text-tools')).toBeHidden();
+  await expect(page.locator('#page-hint')).toBeVisible();
   expect(problems).toEqual([]);
 });
 
@@ -497,52 +528,75 @@ test('紙面の上で、一部の文字の大きさと書体を変え、リン�
   await page.click('[data-preset=report]');
   await page.fill('#text', '前の行。\n\n売上は二倍です。\n\n次の行。');
   await settled(page);
-  const press = async (field, value) => {
-    await page.fill(field, value);
-    await page.press(field, 'Enter');
-  };
   const choose = async (text, count) => {
     await page.mouse.click(...await spotOf(page, text));
     for (let i = 0; i < count; i++) await page.keyboard.press('Shift+ArrowRight');
   };
-  await expect(page.locator('#page-size')).toBeDisabled();
+  await leave(page);
+  await expect(page.locator('#page-size')).toBeHidden();
   await choose('二倍', 2);
-  await expect(page.locator('#page-size')).toHaveValue('100');
-  await press('#page-size', '200');
+  await expect(page.locator('#page-size')).toHaveValue('10.5');
+  await page.fill('#page-size', '21');
+  await page.press('#page-size', 'Enter');
+  await page.click('#more-open');
   await page.selectOption('#page-font', 'ゴシック');
-  await page.selectOption('#page-color', '赤');
+  await page.keyboard.press('Escape');
+  await pickColor(page, '赤');
   await expect(page.locator('#text')).toHaveValue(/\n売上は\[二倍\]\{赤 size=200% font=ゴシック\}です。\n/);
   await settled(page);
   expect(await around(page)).toContain('二倍〕');
-  await expect(page.locator('#page-size')).toHaveValue('200');
+  await expect(page.locator('#page-size')).toHaveValue('21');
   await expect(page.locator('#page-font')).toHaveValue('ゴシック');
+  await expect(page.locator('#page-colors [aria-pressed=true]')).toHaveText('赤');
   // 書式の違う文字をまとめて選んだときは、どちらの大きさも示さない。
   await choose('上は', 3);
   await expect(page.locator('#page-size')).toHaveValue('');
-  await expect(page.locator('#page-link-open')).toBeHidden();
 
   // 選んだ文字にリンクを付ける。押せない URL は理由を示す。
+  const link = async (value) => {
+    await page.click('#page-link-edit');
+    await page.fill('#page-link', value);
+    await page.press('#page-link', 'Enter');
+  };
   await choose('次の', 2);
-  await press('#page-link', 'javascript:alert(1)');
-  await expect(page.locator('#warning')).toContainText('リンクには');
+  await link('javascript:alert(1)');
+  await expect(page.locator('#link-note')).toContainText('リンクには');
   await expect(page.locator('#page-link')).toHaveValue('javascript:alert(1)');
   await expect(page.locator('#text')).toHaveValue(/\n次の行。$/);
-  await press('#page-link', 'example.com/a(b)');
+  await page.fill('#page-link', 'example.com/a(b)');
+  await page.click('#page-link-set');
   await expect(page.locator('#text')).toHaveValue(/\n\[次の\]\(https:\/\/example\.com\/a%28b%29\)行。$/);
+  await expect(page.locator('#link-menu')).toBeHidden();
   await settled(page);
-  await expect(page.locator('#warning')).toBeHidden();
+  await page.click('#page-link-edit');
   await expect(page.locator('#page-link-open')).toHaveAttribute('href', 'https://example.com/a%28b%29');
+  await page.keyboard.press('Escape');
   const { file } = await savePdf(page, info);
   expect(fs.readFileSync(file).includes('(https://example.com/a')).toBe(true);
   expect((await inkDifference(page, file, info)).difference).toBeLessThan(0.2);
-  // リンクの中にカーソルを置くだけで、全体の行き先を替えられる。欄を空にすると外れる。
+  // リンクの中にカーソルを置くだけで、全体の行き先を替えられる。
   await choose('次の', 0);
   await page.keyboard.press('ArrowRight');
-  await press('#page-link', 'taro@example.com');
+  await link('taro@example.com');
   await expect(page.locator('#text')).toHaveValue(/\n\[次の\]\(mailto:taro@example\.com\)行。$/);
   await settled(page);
-  await press('#page-link', '');
+  await page.click('#page-link-edit');
+  await page.click('#page-link-remove');
   await expect(page.locator('#text')).toHaveValue(/\n次の行。$/);
+
+  // ルビと傍点は、覚えにくい記号を書かなくても付けられる。
+  await settled(page);
+  await choose('売上', 2);
+  await page.click('#more-open');
+  await page.fill('#page-ruby', 'うりあげ');
+  await page.press('#page-ruby', 'Enter');
+  await expect(page.locator('#text')).toHaveValue(/\n｜売上《うりあげ》は/);
+  await settled(page);
+  await choose('次の', 1);
+  await page.click('#more-open');
+  await page.check('#page-dots');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#text')).toHaveValue(/\n《《次》》の行。$/);
 
   // 引用は、改行しても続き、空の行で終わる。
   await settled(page);
@@ -552,14 +606,14 @@ test('紙面の上で、一部の文字の大きさと書体を変え、リン�
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
   await page.keyboard.type('続き');
-  await expect(page.locator('#text')).toHaveValue(/^> 前の行。\n> 続き\n\n売上は/);
+  await expect(page.locator('#text')).toHaveValue(/^> 前の行。\n> 続き\n\n｜売上《うりあげ》は/);
   await settled(page);
   const [quoted, plain] = [await spotOf(page, '続き'), await spotOf(page, '売上')];
   expect(quoted[0] - plain[0]).toBeGreaterThan(10);
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
   await page.keyboard.type('外');
-  await expect(page.locator('#text')).toHaveValue(/^> 前の行。\n> 続き\n外\n\n売上は/);
+  await expect(page.locator('#text')).toHaveValue(/^> 前の行。\n> 続き\n外\n\n｜売上《うりあげ》は/);
   expect(problems).toEqual([]);
 });
 
@@ -939,7 +993,7 @@ test('囲みの始まりと終わりを、紙面での編集で壊さない', as
   const edit = async (from, to, action) => {
     await page.fill('#text', text);
     await settled(page);
-    await page.evaluate(([from, to]) => { startEditing(); select(from, to); }, [from, to]);
+    await page.evaluate(([from, to]) => { source = false; startEditing(); select(from, to); }, [from, to]);
     await action();
     await settled(page);
     return manuscript(page);
@@ -954,7 +1008,7 @@ test('囲みの始まりと終わりを、紙面での編集で壊さない', as
   expect(await edit(at('中の一'), at('中の一'), press('Backspace'))).toBe(text);
   expect(await edit(at('\n[囲み終'), at('\n[囲み終'), press('Delete'))).toBe(text);
   expect(await edit(at('後の'), at('後の'), press('Backspace'))).toBe(text);
-  expect(await page.evaluate(() => ({ editing, picked, focus: document.activeElement.id, warning: $('warning').textContent }))).toEqual({ editing: true, picked: { start: at('[囲み]') }, focus: 'typing', warning: '' });
+  expect(await page.evaluate(() => ({ editing, picked, focus: document.activeElement.id, warning: $('warning').firstElementChild.textContent }))).toEqual({ editing: true, picked: { start: at('[囲み]') }, focus: 'typing', warning: '' });
   await expect(page.locator('.picked')).toBeVisible();
   expect(await edit(at('後の'), at('後の'), press('Backspace', 'Backspace'))).toBe('前の段落。\n後の段落。');
   // 題名の途中で改行すると、残りは最初の段落になる。
@@ -1012,6 +1066,7 @@ test('写真を本文から離して置き、ほかのページと表紙に移�
   await expect(page.locator('#frame-note')).toContainText('9 ページがない');
 
   // 表紙の全体に敷いても、表紙の文字を選べる。
+  await leave(page);
   await page.check('[name=cover]');
   await settled(page);
   await page.click('.notice');
@@ -1031,7 +1086,7 @@ test('写真を本文から離して置き、ほかのページと表紙に移�
 
   // 本文の中に戻す。
   await page.mouse.click(...await onScreen(page, 0, 30, 30));
-  await page.click('#frame-return');
+  await page.click('#place-flow');
   await settled(page);
   expect(await manuscript(page)).toMatch(/!\[\]\(写真\.png\)\n/);
   expect(problems).toEqual([]);
@@ -1041,16 +1096,20 @@ test('囲みを入れるボタンと、表紙に写真を敷くボタンを使�
   const problems = await ready(page);
   await page.click('[data-preset=report]');
   await page.fill('#text', '題名\n一つ目。\n二つ目。\n| 甲 | 乙 |\n| 1 | 2 |\n終わり。');
+  await settled(page);
   await page.evaluate(() => { const at = $('text').value.indexOf('一つ'); $('text').setSelectionRange(at, at + 7); });
-  await page.click('#add-box');
+  await choose(page, '#add-box');
   await settled(page);
   expect(await manuscript(page)).toContain('題名\n[囲み]{x=右 y=上}\n一つ目。\n二つ目。\n[囲み終わり]\n| 甲');
-  await page.evaluate(() => { const at = $('text').value.indexOf('甲'); $('text').setSelectionRange(at, at); });
-  await page.click('#add-box');
+  await page.evaluate(() => { const at = $('text').value.indexOf('甲'); select(at); });
+  await choose(page, '#add-box');
   await settled(page);
-  expect(await manuscript(page)).toContain('| 1 | 2 |\n[囲み] 題名{x=右 y=上}\nここに文章を書きます。\n[囲み終わり]\n終わり。');
-  // 同じところに置いた二つの囲みは、重なりを知らせる。
+  expect(await manuscript(page)).toContain('| 1 | 2 |\n[囲み] 題名{x=右 y=下}\nここに文章を書きます。\n[囲み終わり]\n終わり。');
+  // 新しい囲みは空いている隅に入る。同じところに動かすと、重なりを知らせる。
+  await expect(page.locator('.notice')).toHaveCount(0);
+  await page.evaluate(() => { stopEditing(); $('text').value = $('text').value.replace('y=下', 'y=上'); changed(0); });
   await expect(page.locator('.notice').first()).toHaveAttribute('title', /重なって/);
+  await leave(page);
   await page.check('[name=cover]');
   await page.setInputFiles('#cover-file', { name: '表紙.png', mimeType: 'image/png', buffer: await picture(page, 'image/png') });
   await expect.poll(() => manuscript(page)).toMatch(/終わり。\n!\[\]\(表紙\.png\)\{page=表紙 全面\}$/);
@@ -1065,7 +1124,7 @@ test('グラフを加えて数値を直し、紙面の上でも選んで変え�
   for (const preset of ['booklet', 'report']) {
     await page.click(`[data-preset=${preset}]`);
     await page.fill('#text', '前の文章。');
-    await page.click('#add-chart');
+    await choose(page, '#add-chart');
     await page.fill('#chart-title', '来館者（人）');
     await page.selectOption('#chart-kind', '折れ線グラフ');
     await page.locator('#chart-grid input').nth(2).focus();
@@ -1082,7 +1141,7 @@ test('グラフを加えて数値を直し、紙面の上でも選んで変え�
     await page.getByLabel('2行目の系列2').fill('95');
     await page.getByLabel('3行目を消す').click();
     await expect(page.locator('#chart-note')).toBeHidden();
-    const chart = '[折れ線グラフ] 来館者（人）\n| 項目 | 数 |  |\n|---|--:|--:|\n| 4月 | 1,200 | 80 |\n| 5月 | 1,500 | 95 |';
+    const chart = `[折れ線グラフ] 来館者（人）${preset === 'booklet' ? '{width=45%}' : ''}\n| 項目 | 数 |  |\n|---|--:|--:|\n| 4月 | 1,200 | 80 |\n| 5月 | 1,500 | 95 |`;
     await expect(text).toHaveValue(`前の文章。\n${chart}`);
     await page.click('#chart-close');
     await settled(page);
@@ -1090,7 +1149,7 @@ test('グラフを加えて数値を直し、紙面の上でも選んで変え�
 
     // 開いてから閉じるまでは、一回で取り消す。
     await page.click('#page-undo');
-    await expect(text).toHaveValue(/^前の文章。\n\[棒グラフ\]\n[^]*三つ目 \| 25 \|$/);
+    await expect(text).toHaveValue(/^前の文章。\n\[棒グラフ\][^]*三つ目 \| 25 \|$/);
     await page.click('#page-redo');
     await expect(text).toHaveValue(`前の文章。\n${chart}`);
     await settled(page);
@@ -1118,7 +1177,7 @@ test('グラフを加えて数値を直し、紙面の上でも選んで変え�
     await expect(page.locator('#chart')).toBeVisible();
     await page.keyboard.press('Escape');
     await settled(page);
-    await page.click('#chart-remove');
+    await page.click('#object-remove');
     await expect(text).toHaveValue('前の文章。\n後の文章。');
   }
 
@@ -1126,7 +1185,7 @@ test('グラフを加えて数値を直し、紙面の上でも選んで変え�
   const table = '| 品名 | 数 |\n|---|--:|\n| 本 | 3 |';
   await page.fill('#text', `${table}\n終わり`);
   await page.evaluate(() => $('text').setSelectionRange(4, 4));
-  await page.click('#add-chart');
+  await choose(page, '#add-chart');
   await page.click('#chart-close');
   await expect(text).toHaveValue(`${table}\n[棒グラフ]\n${table}\n終わり`);
   await settled(page);
@@ -1134,9 +1193,9 @@ test('グラフを加えて数値を直し、紙面の上でも選んで変え�
   // つないだセルは、グラフの一行の見出しと、一つずつの数値に直す。
   await page.fill('#text', '| 月 | 来館者 | < |\n| ^ | 本館 | 分館 |\n|---|--:|--:|\n| 4月 | 3 | < |\n終わり');
   await page.evaluate(() => $('text').setSelectionRange(4, 4));
-  await page.click('#add-chart');
+  await choose(page, '#add-chart');
   await page.click('#chart-close');
-  await expect(text).toHaveValue(/\n\[棒グラフ\]\n\| 月 \| 本館 \| 分館 \|\n\|---\|--:\|--:\|\n\| 4月 \| 3 \| +\|\n終わり$/);
+  await expect(text).toHaveValue(/\n\[棒グラフ\]\n\| 月 \| 本館 \|\n\|---\|--:\|\n\| 4月 \| 3 \|\n終わり$/);
 
   // 見出しを示す行がない表でも、題名を変えるだけでは数値を失わない。
   for (const [rows, kept] of [
@@ -1192,7 +1251,7 @@ test('書体と色を加え、ひな形として保存し、ほかの文章に�
   // 組んでいる途中に起きたことも、次に組み直した後まで知らせる。
   await page.evaluate(() => { refresh(); notice = '途中の知らせ'; changed(0); });
   await settled(page);
-  await expect(page.locator('#warning')).toHaveText('途中の知らせ');
+  await expect(page.locator('#warning p')).toHaveText('途中の知らせ');
   await expect(page.locator('#fonts li')).toHaveText([/Noto Serif JP/, /組みの検査/]);
   await page.selectOption('[name=family]', 'Noto Serif JP');
   await expect(page.locator('#font-note')).toContainText('「Noto Serif JP」の太字は、初めからある書体で組みます');
@@ -1213,7 +1272,8 @@ test('書体と色を加え、ひな形として保存し、ほかの文章に�
     const at = $('text').value.indexOf('文');
     $('text').setSelectionRange(at, at + 1);
   });
-  await page.selectOption('#color', '社の赤');
+  await page.locator('#text').focus();
+  await pickColor(page, '社の赤');
   await expect(page.locator('#text')).toHaveValue(/本B\[文\]\{社の赤\}/);
   await settled(page);
   expect(await looks(page)).toMatchObject({
@@ -1224,7 +1284,6 @@ test('書体と色を加え、ひな形として保存し、ほかの文章に�
   expect((await inkDifference(page, file, info)).difference).toBeLessThan(0.2);
 
   // 書き出した内容は、MCP サーバーの検査でも同じファイルを読んで確かめる。
-  await page.click('#template-tools summary');
   await page.fill('#template-name', '会社の報告書');
   await page.click('#template-save');
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '会社の報告書 を書き出す' }).click()]);
@@ -1243,7 +1302,7 @@ test('書体と色を加え、ひな形として保存し、ほかの文章に�
   await page.click('[data-preset=booklet]');
   await settled(page);
   await page.reload();
-  await expect(page.locator('#save')).toBeEnabled({ timeout: 30_000 });
+  await openAll(page);
   await page.fill('#text', '本B[文]{社の赤}');
   await page.getByRole('button', { name: '会社の報告書 を使う' }).click();
   await settled(page);
@@ -1267,7 +1326,6 @@ test('書体と色を加え、ひな形として保存し、ほかの文章に�
 
 test('ひな形を使うと、定型の用紙も、保存したときの設定に戻る', async ({ page }) => {
   const problems = await ready(page);
-  await page.click('#template-tools summary');
   for (const preset of ['booklet', 'report']) {
     await page.click(`[data-preset=${preset}]`);
     await page.selectOption('[name=columns]', '4');
@@ -1297,11 +1355,242 @@ test('ひな形を使うと、定型の用紙も、保存したときの設定�
   expect(problems).toEqual([]);
 });
 
+test('設定、ひな形、画像の削除も、文章を失わずに取り消せる', async ({ page }) => {
+  const problems = await ready(page);
+  await page.fill('#text', '自分で書いた長い文章です。');
+  await page.selectOption('[name=paper]', '210x297');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('[name=paper]')).toHaveValue('148x210');
+  await expect(page.locator('#text')).toHaveValue('自分で書いた長い文章です。');
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(page.locator('[name=paper]')).toHaveValue('210x297');
+  await page.fill('[name=marginTop]', '40');
+  await page.click('[data-preset=booklet]');
+  await expect(page.locator('[name=marginTop]')).toHaveValue('20');
+  await page.locator('#toast').getByRole('button', { name: '元に戻す' }).click();
+  await expect(page.locator('[name=marginTop]')).toHaveValue('40');
+  await expect(page.locator('[name=paper]')).toHaveValue('210x297');
+  await page.setInputFiles('#image-file', { name: '写真.png', mimeType: 'image/png', buffer: await picture(page, 'image/png') });
+  await expect(page.locator('#text')).toHaveValue(/写真/);
+  await settled(page);
+  await page.getByRole('button', { name: '写真.png を消す' }).click();
+  await expect(page.locator('#text')).toHaveValue('自分で書いた長い文章です。');
+  await page.click('#page-undo');
+  await settled(page);
+  await expect(page.locator('#text')).toHaveValue(/写真/);
+  await expect(page.locator('#warning')).toBeHidden();
+  expect(await page.evaluate(() => sheet.pages.flatMap((page) => page.images).length)).toBe(1);
+  expect(problems).toEqual([]);
+});
+
+test('入れた物は、今見ている紙面の近くに入り、選んだ状態になる', async ({ page }) => {
+  const problems = await ready(page);
+  await page.click('[data-preset=report]');
+  await page.fill('#text', Array.from({ length: 150 }, (_, i) => `${i}番目の段落です。`).join('\n'));
+  await settled(page);
+  await leave(page);
+  await page.locator('.page').nth(2).evaluate((shown) => shown.scrollIntoView());
+  for (const [id, shown] of [['#add-table', '#table-tools'], ['#add-box', '#frame-tools'], ['#add-chart', '#chart-tools']]) {
+    await choose(page, id);
+    if (id === '#add-chart') await page.click('#chart-close');
+    await settled(page);
+    await expect(page.locator(shown)).toBeVisible();
+    await expect(page.locator('.page .picked, .page .caret').first()).toBeInViewport();
+    await page.keyboard.press('Escape');
+  }
+  const text = await manuscript(page);
+  expect(text.indexOf('| 項目')).toBeGreaterThan(text.indexOf('40番目'));
+  expect(problems).toEqual([]);
+});
+
+test('文章を貼り付けて始め、見本と白紙からも前の文書に戻れる', async ({ page }) => {
+  const problems = [];
+  page.on('pageerror', (error) => problems.push(error.message));
+  await page.goto('/');
+  await expect(page.locator('#save')).toBeEnabled({ timeout: 30_000 });
+  await page.click('#welcome-paste');
+  await expect(page.locator('#paste-use')).toBeDisabled();
+  await page.fill('#paste-text', '# 議事録\n決まったこと。');
+  await page.click('#paste-use');
+  await expect(page.locator('#welcome')).toBeHidden();
+  await expect(page.locator('#doc-title')).toHaveText('議事録');
+  await expect(page.locator('#text')).toHaveValue('# 議事録\n決まったこと。');
+  // 短い行は見出しに、点で始まる行は箇条書きにし、貼ったままにも戻せる。
+  const letter = '会報 第12号\n\n秋の集まりには、三十人が参加しました。\n次の集まりについて\n次の集まりは、十二月に図書館の二階で開きます。申し込みは要りません。\n\n持ち物\n・筆記用具\n・上着\n\n山田 太郎';
+  await choose(page, '#new-paste');
+  await page.fill('#paste-text', letter);
+  await page.click('#paste-use');
+  await expect(page.locator('#text')).toHaveValue('# 会報 第12号\n\n秋の集まりには、三十人が参加しました。\n## 次の集まりについて\n次の集まりは、十二月に図書館の二階で開きます。申し込みは要りません。\n\n## 持ち物\n- 筆記用具\n- 上着\n\n山田 太郎');
+  await expect(page.locator('#doc-title')).toHaveText('会報 第12号');
+  await page.getByRole('button', { name: '貼ったままに戻す' }).click();
+  await expect(page.locator('#text')).toHaveValue(letter);
+  // 全体が入れ替わる取り消しの後は、何も選ばない。
+  await page.click('#page-undo');
+  await expect(page.locator('#text')).toHaveValue('# 議事録\n決まったこと。');
+  expect(await page.evaluate(() => $('text').selectionStart === $('text').selectionEnd)).toBe(true);
+  for (const id of ['#sample-report', '#new-blank']) {
+    await choose(page, id);
+    await expect(page.locator('#text')).not.toHaveValue(/議事録/);
+    await page.locator('#toast button').click();
+    await expect(page.locator('#toast')).toBeHidden();
+    await expect(page.locator('#text')).toHaveValue('# 議事録\n決まったこと。');
+  }
+  await page.reload();
+  await expect(page.locator('#save')).toBeEnabled({ timeout: 30_000 });
+  await expect(page.locator('#welcome')).toBeHidden();
+  expect(problems).toEqual([]);
+});
+
+test('体裁の見出しは、どこを押しても開き、同じ体裁では取り消しを勧めない', async ({ page }) => {
+  const problems = await ready(page);
+  for (const section of await page.locator('details.section').all()) await section.evaluate((details) => { details.open = false; });
+  for (const share of [0.1, 0.3, 0.5, 0.7, 0.97]) {
+    for (const id of ['paper', 'layout', 'letters', 'colors', 'cover', 'running']) {
+      const summary = page.locator(`#section-${id} > summary`);
+      const { width, height } = await summary.boundingBox();
+      await summary.click({ position: { x: width * share, y: height / 2 } });
+      await expect(page.locator(`#section-${id}`)).toHaveAttribute('open', '');
+      await summary.click({ position: { x: width * share, y: height / 2 } });
+    }
+  }
+  await page.click('[data-preset=report]');
+  await expect(page.locator('#toast button')).toBeVisible();
+  await page.click('[data-preset=report]');
+  await expect(page.locator('#toast button')).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
+test('貼り付けた文章の種類に合わせて、見出しを付けるか、そのままにする', async ({ page }) => {
+  await ready(page);
+  const dress = (text) => page.evaluate((text) => dressUp(text), text);
+  // 年度で始まる題名と、番号の付いた章。所属、氏名、日付は本文のままにする。
+  const report = (await dress('2026年度 事業報告書\n総務部 山田太郎\n2027年1月15日\n\n1. はじめに\n事業の拡大に取り組みました。\n2. 実績\n・新規の契約が十二件\n(1) 売上\n一割増えました。'));
+  expect(report.text).toBe('# 2026年度 事業報告書\n総務部 山田太郎\n2027年1月15日\n\n## 1. はじめに\n事業の拡大に取り組みました。\n## 2. 実績\n- 新規の契約が十二件\n### (1) 売上\n一割増えました。');
+  expect(report.count).toEqual({ headings: 4, items: 1, tables: 0 });
+  expect((await dress('令和8年度 事業報告\n1. 概要\n本年度は増えました。')).text).toBe('# 令和8年度 事業報告\n## 1. 概要\n本年度は増えました。');
+  expect((await dress('懇親会のご案内\n\n1. 日時\n1月20日 14時\n2. 場所\n本館の三階')).text).toBe('# 懇親会のご案内\n\n## 1. 日時\n1月20日 14時\n## 2. 場所\n本館の三階');
+  // 「■」は、同じ印が続くときだけ箇条書きにする。
+  expect((await dress('定例会議 議事録\n\n■議題\n1. 予算\n2. 新製品\n\n■決定事項\n・据え置く\n・四月に出す\n【次回】\n二月に開く。')).text).toBe('# 定例会議 議事録\n\n## 議題\n1. 予算\n2. 新製品\n\n## 決定事項\n- 据え置く\n- 四月に出す\n## 次回\n二月に開く。');
+  expect((await dress('持ち物です。\n■筆記用具\n■上着')).text).toBe('持ち物です。\n- 筆記用具\n- 上着');
+  expect((await dress('打ち合わせメモ\n\n予算の件\n日程の件')).text).toBe('# 打ち合わせメモ\n\n予算の件\n日程の件');
+  expect((await dress('会報\n\n活動報告\n(1) 里山歩き\n晴れでした。')).text).toBe('# 会報\n\n## 活動報告\n### (1) 里山歩き\n晴れでした。');
+  // 表計算ソフトから写した表。
+  const sheets = await dress('売上です。\n品目\t数\tメモ\nりんご\t1,200\ta|b\nみかん\t\t');
+  expect(sheets.text).toBe('売上です。\n| 品目 | 数 | メモ |\n|---|--:|---|\n| りんご | 1,200 | a\\|b |\n| みかん |  |  |');
+  expect(sheets.count.tables).toBe(1);
+  for (const plain of [
+    '山田 太郎 様\n\n拝啓\n時下ますますご清祥のこととお喜び申し上げます。\n敬具',
+    '雨の朝\n窓の外は雨\n\n歩き出す\n傘の中',
+    '用意する物は次の通りです。\n1. 筆記用具\n2. 上着\n3. 弁当\n\n雨の日は休みです。',
+    '**太字**のある文章\n\n本文です。',
+  ]) expect((await dress(plain)).text).toBe(plain);
+});
+
+test('図表をどの順に続けて入れても、混ざらない', async ({ page }) => {
+  const problems = await ready(page);
+  const kinds = ['table', 'chart', 'box', 'rule', 'break'];
+  const shapes = () => page.evaluate(() => {
+    const text = $('text').value;
+    const found = [];
+    for (let at = 0; at <= text.length;) {
+      const line = lineAt(text, at);
+      const chart = chartAt(text, at);
+      const rows = ['table', 'rule'].includes(line.kind) && !chart ? tableLines(text, line) : null;
+      if (chart) found.push(`chart ${chart.rows.length}`);
+      else if (rows) found.push(`table ${rows.length}`);
+      else if (text.slice(line.from, line.to).trim()) found.push(text.slice(line.from, line.to).slice(0, 4));
+      at = (chart?.to ?? rows?.at(-1).to ?? line.to) + 1;
+    }
+    return found;
+  });
+  const alone = { table: ['table 4'], chart: ['chart 5'], box: ['[囲み]', 'ここに文', '[囲み終'], rule: ['---'], break: ['==='] };
+  for (const first of kinds) {
+    for (const second of kinds) {
+      await page.evaluate(() => { stopEditing(); $('text').value = '本文。\n次。\n| 後 | 表 |\n| 1 | 2 |'; changed(0); });
+      await settled(page);
+      await page.evaluate(() => { source = false; startEditing(); select(1); });
+      for (const kind of [first, second]) {
+        await page.evaluate((kind) => { $(`add-${kind}`).click(); if (kind === 'chart') $('chart').close(); }, kind);
+        await settled(page);
+      }
+      const now = await shapes();
+      // 表の次のグラフは、表の数値を写す。
+      const wanted = [...alone[first], ...(`${first} ${second}` === 'table chart' ? ['chart 4'] : alone[second]), 'table 2', '本文。', '次。'];
+      expect([...now].sort(), `${first} の次に ${second}`).toEqual(wanted.sort());
+      expect(await page.evaluate(() => sheet.pages.flatMap(({ boxes }) => boxes.flatMap(([, , , , troubles]) => troubles)))).toEqual([]);
+    }
+  }
+  expect(problems).toEqual([]);
+});
+
+test('編集を終えてから続けて入れても、入れた順に並ぶ', async ({ page }) => {
+  const problems = await ready(page);
+  await page.fill('#text', '一つ目の段落。\n二つ目の段落。\n三つ目の段落。');
+  await settled(page);
+  await page.evaluate(() => { source = false; startEditing(); select(2); });
+  await choose(page, '#add-chart');
+  await page.click('#chart-close');
+  for (const id of ['#add-table', '#add-box']) {
+    await settled(page);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    expect(await page.evaluate(() => editing)).toBe(false);
+    await choose(page, id);
+  }
+  await expect(page.locator('#text')).toHaveValue(/^一つ目の段落。\n\[棒グラフ\][^]*\| 三つ目[^]*\n\n\| 項目 \| 内容[^]*二つ目[^]*\[囲み\][^]*\[囲み終わり\]\n二つ目の段落。/);
+  expect(problems).toEqual([]);
+});
+
+test('拡大を勧めるのは一度だけで、拡大した後も続けて打てる', async ({ page }) => {
+  const problems = await ready(page);
+  await page.evaluate(() => openSample('report'));
+  await settled(page);
+  await leave(page);
+  await page.setViewportSize({ width: 900, height: 700 });
+  await page.selectOption('#zoom', 'page');
+  await page.mouse.click(...await spotOf(page, '本報告は'));
+  await page.getByRole('button', { name: '拡大する' }).click();
+  await expect(page.locator('.caret')).toBeInViewport();
+  await page.keyboard.type('追記');
+  await expect(page.locator('#text')).toHaveValue(/追記/);
+  await expect(page.locator('#text-tools')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test('表の直後の囲みは表を壊さず、編集を終えた後は選んでいた文字を囲まない', async ({ page }) => {
+  const problems = await ready(page);
+  await page.fill('#text', '一行目。\n二行目。');
+  await settled(page);
+  await page.evaluate(() => { source = false; startEditing(); select(0, 3); });
+  await page.keyboard.press('Escape');
+  await choose(page, '#add-box');
+  await expect(page.locator('#text')).toHaveValue(/^一行目。\n[^]*\[囲み\] 題名/);
+  await page.fill('#text', '一行目。');
+  await settled(page);
+  await choose(page, '#add-table');
+  await settled(page);
+  await choose(page, '#add-box');
+  await expect(page.locator('#text')).toHaveValue(/\| 二つ目 \|[^\n]*\n\[囲み\] 題名/);
+  // 表からグラフを作るときは、数値のない列を除く。
+  await page.fill('#text', '| 月 | 担当 | 数 |\n|---|---|--:|\n| 四月 | 山田 | 30 |');
+  await page.evaluate(() => { source = false; startEditing(); select($('text').value.indexOf('四月')); });
+  await choose(page, '#add-chart');
+  await expect(page.locator('#text')).toHaveValue(/\[棒グラフ\] \{width=45%\}\n\| 月 \| 数 \|\n\|---\|--:\|\n\| 四月 \| 30 \|$/);
+  expect(problems).toEqual([]);
+});
+
 test('使えない設定は理由を示し、直すと元に戻る', async ({ page }) => {
   await ready(page);
   await page.fill('[name=marginSide]', '100');
   await expect(page.locator('#warning')).toContainText('余白');
   await expect(page.locator('#save')).toBeDisabled();
+  // 紙面は最後に組めたまま残し、直す欄に使える値を示す。
+  await expect(page.locator('.page').first()).toBeVisible();
+  await expect(page.locator('[name=marginSide]')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('.field-error')).toContainText('mm 以下');
+  await page.fill('[name=marginTop]', '500');
+  await expect(page.locator('.field-error')).toContainText('0〜200');
+  await page.fill('[name=marginTop]', '20');
   await page.fill('[name=marginSide]', '18');
   await expect(page.locator('#save')).toBeEnabled();
   await expect(page.locator('#warning')).toBeHidden();
@@ -1321,7 +1610,7 @@ test('入稿用の PDF を、塗り足しとトンボを付けて CMYK で保存
     await download.saveAs(file);
     return { file, about: execFileSync('pdfinfo', ['-box', file]).toString() };
   };
-  await page.click('#press-open');
+  await choose(page, '#press-open');
   await expect(page.locator('#press-size')).toHaveText('仕上がり 148 × 210 mm、6 ページ');
   await expect(page.locator('#press-issues')).toContainText(/1 ページ目解像度が \d+ ppi/);
   await expect(page.locator('#press-issues')).toContainText('あと 2 ページ必要です');
@@ -1343,6 +1632,11 @@ test('入稿用の PDF を、塗り足しとトンボを付けて CMYK で保存
   expect(await at(37, 60)).toBeLessThan(200);
   expect(await at(30, 60)).toBe(255);
 
+  // 保存し終えると窓を閉じ、紙面の上で知らせる。
+  await expect(page.locator('#press')).toBeHidden();
+  await expect(page.locator('#toast')).toContainText('_入稿用.pdf');
+  await expect(page.locator('#status')).toBeEmpty();
+  await choose(page, '#press-open');
   // 印刷所の指定は、次に開いたときも残る。
   await page.setInputFiles('#press-file', path.join(root, 'examples/web/engine/tests/press/test-cmyk.icc'));
   await expect(page.locator('#press-profile option:checked')).toHaveText('Kumi test CMYK');
@@ -1350,13 +1644,14 @@ test('入稿用の PDF を、塗り足しとトンボを付けて CMYK で保存
   await page.fill('#press-bleed', '5');
   await page.locator('#press-bleed').blur();
   await page.reload();
-  await expect(page.locator('#press-open')).toBeEnabled({ timeout: 30_000 });
-  await page.click('#press-open');
+  await openAll(page);
+  await choose(page, '#press-open');
   await expect(page.locator('#press-profile option:checked')).toHaveText('Kumi test CMYK');
   const second = await saved();
   expect(second.about).toMatch(/MediaBox:\s+0\.00\s+0\.00\s+447\.8/);
   expect(fs.readFileSync(second.file).includes('(Custom)')).toBe(true);
 
+  await choose(page, '#press-open');
   await page.setInputFiles('#press-file', { name: 'wrong.icc', mimeType: 'application/octet-stream', buffer });
   await expect(page.locator('#press-note')).toContainText('CMYK');
   await page.fill('#press-bleed', '30');
@@ -1380,8 +1675,8 @@ test('印刷の画面を開くか、PDF を開くリンクを出す', async ({ p
     });
   });
   await ready(page);
-  await page.click('#print');
-  const link = page.locator('#status a');
+  await choose(page, '#print');
+  const link = page.locator('#toast a');
   await expect(link).toHaveText('PDF を開く');
   expect(await link.evaluate(async (a) => (await (await fetch(a.href)).text()).slice(0, 5))).toBe('%PDF-');
   if (browserName === 'chromium' && await page.evaluate(() => navigator.pdfViewerEnabled)) {
@@ -1394,9 +1689,37 @@ test('スマートフォンの幅で横にはみ出さない', async ({ page }) 
   await ready(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
   // 欄の右端が、隠れた部分に出ていない。
+  await page.click('#panel-open');
   await page.click('#add-color');
-  expect(await page.evaluate(() => Math.max(...[...form.querySelectorAll('input, select, button, textarea')].map((field) => field.getBoundingClientRect().right)))).toBeLessThanOrEqual(375);
+  expect(await page.evaluate(() => Math.max(...[...form.querySelectorAll('input, select, button, textarea')].filter((field) => field.offsetParent).map((field) => field.getBoundingClientRect().right)))).toBeLessThanOrEqual(375);
   await expect(page.locator('.page').first()).toBeAttached();
+});
+
+test('スマートフォンでは紙面を先に見せ、指で選んで直し、いつでも保存できる', async ({ browser, browserName }) => {
+  test.skip(browserName === 'firefox', 'Firefox では、スマートフォンの画面をまねできない。');
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, baseURL: 'http://127.0.0.1:8123' });
+  const page = await context.newPage();
+  await page.goto('/');
+  await expect(page.locator('#save')).toBeEnabled({ timeout: 30_000 });
+  await expect(page.locator('.page').first()).toBeInViewport({ ratio: 0.5 });
+  await page.touchscreen.tap(...await spotOf(page, '駅前の時計', 0.5));
+  await settled(page);
+  await expect(page.locator('#text-tools')).toBeVisible();
+  for (const id of ['#save', '#page-undo', '#page-done', '#more-open']) await expect(page.locator(id)).toBeInViewport({ ratio: 1 });
+  // 端のつまみで、選ぶ範囲を広げる。
+  await page.evaluate(() => { const at = $('text').value.indexOf('駅前'); select(at, at + 2); });
+  await expect(page.locator('.selection-end')).toHaveCount(2);
+  const [x, y] = await page.locator('.selection-end').last().evaluate((end) => { const { left, top } = end.getBoundingClientRect(); return [left, top]; });
+  await page.locator('.selection-end').last().dispatchEvent('pointerdown', { clientX: x, clientY: y, pointerId: 1, pointerType: 'touch' });
+  await page.evaluate(([x, y]) => {
+    for (const type of ['pointermove', 'pointerup']) dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y + 45, pointerId: 1, pointerType: 'touch' }));
+  }, [x, y]);
+  expect(await page.evaluate(() => { const { start, end } = selection(); return $('text').value.slice(start, end).length; })).toBeGreaterThan(3);
+  await page.tap('#page-done');
+  await page.tap('#panel-open');
+  await expect(page.locator('#panel')).toBeInViewport();
+  await expect(page.locator('.page').first()).toBeInViewport();
+  await context.close();
 });
 
 test('一つの HTML にまとめた版は、ファイルを開くだけで動く', async ({ page }, info) => {

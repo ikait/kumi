@@ -146,7 +146,9 @@ $('press-save').addEventListener('click', async () => {
   $('press-save').disabled = true;
   try {
     const pdf = await makePdf(writePress, '_入稿用');
-    if (pdf) save(pdf);
+    if (!pdf) return;
+    $('press').close();
+    save(pdf);
   } catch (error) {
     pressNote(error.message);
   } finally {
